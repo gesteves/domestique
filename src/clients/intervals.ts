@@ -50,6 +50,7 @@ import type {
   ActivityPowerHR,
 } from '../types/index.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
+import { normalizeActivityTypeToSport } from '../utils/workout-utils.js';
 import {
   formatDuration,
   formatDistance,
@@ -550,6 +551,8 @@ interface IntervalsActivity {
 
 interface IntervalsWellness {
   id: string; // Date in YYYY-MM-DD format (used as primary key)
+  /** Intervals.icu's estimated FTP, W' and Pmax per sport on this day */
+  sportInfo?: Array<{ type?: string; eftp?: number | null; wPrime?: number | null; pMax?: number | null }> | null;
   ctl: number;
   atl: number;
   rampRate?: number;
@@ -960,6 +963,22 @@ export function secondsToSampleIndex(time: number[], seconds: number): number {
  */
 const ATHLETE_SETTINGS_TTL_MS = 15 * 60 * 1000;
 
+/**
+ * Intervals.icu's estimated FTP per sport from a wellness record's
+ * `sportInfo`, keyed by Domestique sport name (e.g. cycling, running).
+ */
+export function estimatedFtpBySport(
+  sportInfo: IntervalsWellness['sportInfo']
+): Array<{ sport: string; eftp: string }> | undefined {
+  const rows = (sportInfo ?? [])
+    .filter((info) => info.type && info.eftp != null && info.eftp > 0)
+    .map((info) => {
+      const sport = normalizeActivityTypeToSport(normalizeActivityType(info.type!));
+      return { sport: sport === 'other' ? info.type! : sport, eftp: formatPower(info.eftp!) };
+    });
+  return rows.length > 0 ? rows : undefined;
+}
+
 export class IntervalsClient {
   private config: IntervalsConfig;
   private authHeader: string;
@@ -1019,6 +1038,11 @@ export class IntervalsClient {
       return response.forecasts ?? [];
     }, ATHLETE_SETTINGS_TTL_MS);
   }
+
+  private fetchGearCached = memoize(
+    () => this.fetch<IntervalsGear[]>('/gear', undefined, { operation: 'fetch gear' }),
+    ATHLETE_SETTINGS_TTL_MS
+  );
 
   private fetchCustomItemsCached = memoize(
     () => this.fetch<IntervalsCustomItem[]>('/custom-item'),
@@ -1167,7 +1191,7 @@ export class IntervalsClient {
    * retired gear flagged. Distance and time are lifetime totals.
    */
   async getGear(): Promise<GearItem[]> {
-    const gear = await this.fetch<IntervalsGear[]>('/gear', undefined, { operation: 'fetch gear' });
+    const gear = await this.fetchGearCached();
     return (gear ?? [])
       .filter((g) => !g.component && g.name)
       .map((g) => ({
@@ -2623,6 +2647,23 @@ export class IntervalsClient {
     }
   }
 
+  /**
+   * The name of an activity's gear. Activities usually carry only the gear's
+   * id, so the name comes from the athlete's gear list (cached).
+   */
+  private async resolveGearName(gear: IntervalsActivity['gear']): Promise<string | undefined> {
+    if (!gear) return undefined;
+    if (gear.name) return gear.name;
+    if (!gear.id) return undefined;
+    try {
+      const list = await this.fetchGearCached();
+      return (list ?? []).find((g) => g.id === gear.id)?.name || undefined;
+    } catch (error) {
+      logWarn('Intervals', 'Error fetching gear; activity will omit gear', error);
+      return undefined;
+    }
+  }
+
   private async normalizeActivity(
     activity: IntervalsActivity,
     options?: { skipExpensiveCalls?: boolean }
@@ -2650,6 +2691,7 @@ export class IntervalsClient {
     // Fetch sport settings for zone normalization
     const sportSettings = await this.getSportSettings();
     const matchingSport = this.findMatchingSportSettings(activity.type, sportSettings);
+    const gearName = await this.resolveGearName(activity.gear);
 
     // Calculate coasting percentage if we have both values
     const coastingPercentage =
@@ -2955,7 +2997,7 @@ export class IntervalsClient {
       interval_groups: intervalGroups,
 
       // Equipment and labels
-      gear: activity.gear?.name || undefined,
+      gear: gearName,
       device: activity.device_name || undefined,
       tags: activity.tags?.length ? activity.tags : undefined,
 
@@ -3039,18 +3081,24 @@ export class IntervalsClient {
       newest: endDate,
     });
 
-    const data: DailyTrainingLoad[] = wellness.map((w) => ({
-      date: w.id, // id is the date in YYYY-MM-DD format
-      ctl: w.ctl,
-      atl: w.atl,
-      tsb: w.ctl - w.atl,
-      ramp_rate: w.rampRate,
-      ctl_load: w.ctlLoad,
-      atl_load: w.atlLoad,
-    }));
+    const data: DailyTrainingLoad[] = wellness.map((w) => {
+      const eftp = estimatedFtpBySport(w.sportInfo);
+      return {
+        date: w.id, // id is the date in YYYY-MM-DD format
+        ctl: w.ctl,
+        atl: w.atl,
+        tsb: w.ctl - w.atl,
+        ramp_rate: w.rampRate,
+        ctl_load: w.ctlLoad,
+        atl_load: w.atlLoad,
+        ...(eftp ? { eftp } : {}),
+      };
+    });
 
     // Calculate summary from unrounded values, then round the daily series
-    const summary = this.calculateTrainingLoadSummary(data);
+    const summary: TrainingLoadSummary = this.calculateTrainingLoadSummary(data);
+    const latestEftp = [...data].reverse().find((d) => d.eftp)?.eftp;
+    if (latestEftp) summary.current_eftp = latestEftp;
     const roundedData: DailyTrainingLoad[] = data.map((d) => ({
       ...d,
       ctl: roundTo(d.ctl, 1),
@@ -3561,7 +3609,7 @@ export class IntervalsClient {
    * no match.
    */
   async findGearByName(name: string): Promise<{ id: string; name: string } | { id: null; available: string[] }> {
-    const gear = await this.fetch<IntervalsGear[]>('/gear', undefined, { operation: 'fetch gear' });
+    const gear = await this.fetchGearCached();
     const candidates = (gear ?? []).filter((g) => !g.component && g.id && g.name);
     const wanted = name.trim().toLowerCase();
     const match = candidates.find((g) => g.name!.toLowerCase() === wanted);

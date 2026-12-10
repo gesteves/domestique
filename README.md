@@ -53,7 +53,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `delete_calendar_event` - Delete a Domestique-created calendar entry.
 
 ### Analysis
-- `get_training_load_trends` - CTL, ATL, TSB, ramp rate, and ACWR over time, daily or weekly, projected forward from planned workouts.
+- `get_training_load_trends` - CTL, ATL, TSB, ramp rate, ACWR, and estimated FTP by sport over time, daily or weekly, projected forward from planned workouts.
 - `get_workout_details` - All details for one workout: intervals, notes, weather, zones, and matched Whoop strain, plus stats for any section of it and power vs. heart rate.
 - `get_activity_streams` - Recorded second-by-second data (power, heart rate, cadence, speed, altitude, GPS, and more) for all or part of a workout.
 

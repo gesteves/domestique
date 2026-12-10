@@ -784,6 +784,8 @@ export interface WeeklyTrainingLoad {
   ctl_change: number;
   load: number;
   projected?: boolean;
+  /** Intervals.icu's estimated FTP per sport at the end of the week */
+  eftp?: EstimatedFtp[];
 }
 
 /** Domestique's projection of CTL/ATL/TSB from planned workouts. */
@@ -1018,6 +1020,14 @@ export interface DailyTrainingLoad {
   planned_load?: number;
   /** True for days after today, projected by Domestique from planned workouts */
   projected?: boolean;
+  /** Intervals.icu's estimated FTP per sport on this day */
+  eftp?: EstimatedFtp[];
+}
+
+/** Intervals.icu's estimated FTP for one sport. */
+export interface EstimatedFtp {
+  sport: string;
+  eftp: string;
 }
 
 export type CTLTrend = 'increasing' | 'stable' | 'decreasing';
@@ -1034,6 +1044,8 @@ export interface TrainingLoadSummary {
   // Acute:Chronic Workload Ratio for injury risk (ideally 0.8-1.3)
   acwr: number;
   acwr_status: ACWRStatus;
+  /** Intervals.icu's latest estimated FTP per sport in the range */
+  current_eftp?: EstimatedFtp[];
 }
 
 export interface TrainingLoadTrends {

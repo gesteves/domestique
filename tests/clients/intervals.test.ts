@@ -928,6 +928,48 @@ describe('IntervalsClient', () => {
       ]);
     });
 
+    it('resolves an activity gear id to its name from the gear list', async () => {
+      const activity = { ...mockActivity, gear: { id: 'b9', name: null } };
+      mockFetch.mockImplementation(async (url: string) => {
+        const path = new URL(url).pathname;
+        const body = path.endsWith('/gear')
+          ? [{ id: 'b9', name: 'Salsa Journeyman' }, { id: 's1', name: 'HOKA Clifton 10' }]
+          : path.startsWith('/api/v1/activity/')
+            ? activity
+            : path.endsWith('/sport-settings')
+              ? mockSportSettings
+              : path.endsWith('/custom-item')
+                ? []
+                : { athlete: { id: 'i12345', timezone: 'UTC' } };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+      const result = await client.getActivity('i220648019');
+
+      expect(result.gear).toBe('Salsa Journeyman');
+    });
+
+    it('omits gear when its id is not in the gear list', async () => {
+      const activity = { ...mockActivity, gear: { id: 'gone' } };
+      mockFetch.mockImplementation(async (url: string) => {
+        const path = new URL(url).pathname;
+        const body = path.endsWith('/gear')
+          ? [{ id: 'b9', name: 'Salsa Journeyman' }]
+          : path.startsWith('/api/v1/activity/')
+            ? activity
+            : path.endsWith('/sport-settings')
+              ? mockSportSettings
+              : path.endsWith('/custom-item')
+                ? []
+                : { athlete: { id: 'i12345', timezone: 'UTC' } };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+      const result = await client.getActivity('i220648019');
+
+      expect(result.gear).toBeUndefined();
+    });
+
     it('should not fetch custom field definitions when the activity has no custom fields', async () => {
       mockFetch
         .mockResolvedValueOnce({
@@ -1966,6 +2008,36 @@ describe('IntervalsClient', () => {
       await expect(
         client.updateWellness('2026-05-07', { CoreHeatAdaptationScore: 72 })
       ).rejects.toThrow();
+    });
+  });
+
+  describe('estimated FTP in training load', () => {
+    it('adds estimated FTP per sport to training load rows and the summary', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            {
+              id: '2026-12-08', ctl: 67.1, atl: 61.8, rampRate: -2.2, ctlLoad: 99, atlLoad: 99,
+              sportInfo: [{ type: 'Ride', eftp: 249.4 }, { type: 'Run', eftp: 341 }, { type: 'Swim', eftp: null }],
+            },
+            {
+              id: '2026-12-09', ctl: 67.9, atl: 66.9, rampRate: -1.7, ctlLoad: 100, atlLoad: 100,
+              sportInfo: [{ type: 'Ride', eftp: 248 }],
+            },
+            { id: '2026-12-10', ctl: 66.3, atl: 58, rampRate: -2.9, ctlLoad: 0, atlLoad: 0 },
+          ]),
+      });
+
+      const result = await client.getTrainingLoadTrends('2026-12-08', '2026-12-10');
+
+      expect(result.data?.[0].eftp).toEqual([
+        { sport: 'cycling', eftp: '249 W' },
+        { sport: 'running', eftp: '341 W' },
+      ]);
+      expect(result.data?.[1].eftp).toEqual([{ sport: 'cycling', eftp: '248 W' }]);
+      expect(result.data?.[2].eftp).toBeUndefined();
+      expect(result.summary.current_eftp).toEqual([{ sport: 'cycling', eftp: '248 W' }]);
     });
   });
 

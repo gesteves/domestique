@@ -417,6 +417,11 @@ const StrainDataZ = z.object({
 // Fitness / training load
 // ============================================
 
+const EstimatedFtpZ = z.object({
+  sport: z.string().describe('Sport the estimate is for (cycling, running, or the Intervals.icu activity type)'),
+  eftp: z.string().describe('FTP estimated by Intervals.icu from recent efforts in this sport'),
+});
+
 const DailyTrainingLoadZ = z.object({
   date: z.string().optional().describe('Date of fitness metrics'),
   ctl: z.number().optional().describe('Chronic Training Load (fitness) — 42-day exponentially weighted average of daily TSS'),
@@ -427,6 +432,7 @@ const DailyTrainingLoadZ = z.object({
   atl_load: z.number().optional().describe("Weighted contribution to ATL from this day's training"),
   planned_load: z.number().optional().describe('Planned load for a projected day, from TrainerRoad and Intervals.icu planned workouts'),
   projected: z.boolean().optional().describe('True for days after today, projected by Domestique from planned workouts rather than reported by Intervals.icu'),
+  eftp: z.array(EstimatedFtpZ).optional().describe("Intervals.icu's estimated FTP per sport on this day. Not on projected days"),
 }).passthrough();
 
 const WeeklyTrainingLoadZ = z.object({
@@ -438,6 +444,7 @@ const WeeklyTrainingLoadZ = z.object({
   ctl_change: z.number().optional().describe("Change in CTL since the end of the previous week (or since the first day of the range, for the first week)"),
   load: z.number().optional().describe('Total load for the week (planned load for projected days)'),
   projected: z.boolean().optional().describe('True when any day of the week is projected'),
+  eftp: z.array(EstimatedFtpZ).optional().describe("Intervals.icu's estimated FTP per sport on the week's last reported day"),
 }).passthrough();
 
 const TrainingLoadProjectionZ = z.object({
@@ -461,6 +468,7 @@ const TrainingLoadSummaryZ = z.object({
   peak_ctl_date: z.string().optional().describe('Date when peak CTL was reached'),
   acwr: z.number().optional().describe('Acute:Chronic Workload Ratio = ATL/CTL. Optimal: 0.8-1.3. Caution: 1.3-1.5. High injury risk: >1.5'),
   acwr_status: z.string().optional().describe('ACWR risk assessment: optimal, low_risk, caution, or high_risk'),
+  current_eftp: z.array(EstimatedFtpZ).optional().describe("Intervals.icu's most recent estimated FTP per sport in the range"),
 }).passthrough();
 
 const FitnessMetricsZ = z.object({

@@ -84,6 +84,7 @@ export function groupTrainingLoadByWeek(data: DailyTrainingLoad[]): WeeklyTraini
     const previous = weeks[weeks.length - 1];
     const baseCtl = previous ? previous.ctl : days[0].ctl;
     const load = days.reduce((sum, d) => sum + (d.projected ? d.planned_load ?? 0 : d.ctl_load ?? 0), 0);
+    const eftp = [...days].reverse().find((d) => d.eftp)?.eftp;
     weeks.push({
       week_start: current.start,
       end_date: last.date,
@@ -93,6 +94,7 @@ export function groupTrainingLoadByWeek(data: DailyTrainingLoad[]): WeeklyTraini
       ctl_change: round1(last.ctl - baseCtl),
       load: Math.round(load),
       ...(days.some((d) => d.projected) ? { projected: true } : {}),
+      ...(eftp ? { eftp } : {}),
     });
   };
   for (const day of data) {
