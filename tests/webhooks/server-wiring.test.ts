@@ -74,10 +74,13 @@ describe('server wiring for the Whoop webhook', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(fakeWhoop.getUserId).toHaveBeenCalled();
-    // The kicked sweep may already have dropped the not-found workout; either
-    // way the webhook reached the queue.
-    await vi.waitFor(() => expect(fakeWhoop.getWorkoutById).toHaveBeenCalledWith('w-1'));
-    expect(await redis.zScore(PENDING_KEY, 'w-1')).toBeNull();
+    // The webhook reached the queue: the kicked sweep looks the workout up,
+    // finds it gone, and drops the entry. Wait for the drop itself; the lookup
+    // happens before it, while the entry is still leased.
+    await vi.waitFor(async () => {
+      expect(fakeWhoop.getWorkoutById).toHaveBeenCalledWith('w-1');
+      expect(await redis.zScore(PENDING_KEY, 'w-1')).toBeNull();
+    });
   });
 
   it('serves /mcp alongside the webhook', async () => {
