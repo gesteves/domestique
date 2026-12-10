@@ -10,6 +10,16 @@ primary_region = "iad"
 [env]
   PORT = "3000"
   NODE_ENV = "production"
+  # SQLite database for sign-in, invites and MCP OAuth (used only once
+  # INTERVALS_CLIENT_ID is set). Lives on the volume below.
+  DATABASE_PATH = "/data/domestique.db"
+
+# Create once before the first deploy with this section:
+#   fly volumes create domestique_data --region iad --size 1
+# SQLite means one machine; keep it to the one volume.
+[mounts]
+  source = "domestique_data"
+  destination = "/data"
 
 [http_service]
   internal_port = 3000

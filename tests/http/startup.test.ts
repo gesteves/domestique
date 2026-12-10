@@ -40,7 +40,11 @@ describe('getApp', () => {
   it('creates the app once per process', () => {
     const first = getApp();
     expect(getApp()).toBe(first);
-    expect(vi.mocked(ToolRegistry)).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds tool registries on first use, not at startup', () => {
+    getApp();
+    expect(vi.mocked(ToolRegistry)).not.toHaveBeenCalled();
   });
 });
 

@@ -55,8 +55,9 @@ export function renderPrivacyPage(): string {
 
     <h2 class="text-lg font-semibold text-gray-900 mt-6 mb-2">What is stored</h2>
     <p class="mb-3">
-      Domestique stores the access tokens and settings needed to connect your accounts (such as OAuth
-      tokens and your TrainerRoad calendar URL) on its server, hosted on Fly.io. Training data is fetched
+      Domestique stores your name and Intervals.icu athlete ID, along with the access tokens and settings
+      needed to connect your accounts (such as OAuth tokens, encrypted, and your TrainerRoad calendar URL),
+      on its server, hosted on Fly.io. Training data is fetched
       when it is needed rather than copied into a database; a small amount of derived data, such as
       training-phase markers and calendar-note categories, is cached so that it does not have to be
       recomputed.

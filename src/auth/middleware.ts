@@ -89,6 +89,18 @@ export function validateEnvironment(): void {
     required.push('WHOOP_CLIENT_SECRET', 'REDIS_URL');
   }
 
+  // Signing in with Intervals.icu (and the MCP OAuth server) needs a
+  // database, a secret, and the public URL.
+  if (process.env.INTERVALS_CLIENT_ID) {
+    required.push('INTERVALS_CLIENT_SECRET', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'DATABASE_PATH');
+  }
+
+  // The Intervals.icu webhook only makes sense with sign-in, and the
+  // analysis queue it feeds lives in Redis.
+  if (process.env.INTERVALS_WEBHOOK_SECRET) {
+    required.push('INTERVALS_CLIENT_ID', 'REDIS_URL');
+  }
+
   const missing = required.filter((key) => !process.env[key]);
 
   if (missing.length > 0) {
@@ -103,6 +115,7 @@ export function validateEnvironment(): void {
  * Note: Whoop tokens are loaded from Redis, not env vars.
  */
 export function getConfig() {
+  const authEnabled = Boolean(process.env.INTERVALS_CLIENT_ID);
   return {
     port: parseInt(process.env.PORT ?? '3000', 10),
     mcpAuthToken: process.env.MCP_AUTH_TOKEN!,
@@ -123,6 +136,23 @@ export function getConfig() {
           clientSecret: process.env.WHOOP_CLIENT_SECRET!,
         }
       : null,
+    // Sign-in with Intervals.icu and the MCP OAuth server. Until
+    // INTERVALS_CLIENT_ID is set, the server runs as before: MCP_AUTH_TOKEN
+    // and the owner's API key only.
+    auth: authEnabled
+      ? {
+          baseUrl: process.env.BETTER_AUTH_URL!,
+          secret: process.env.BETTER_AUTH_SECRET!,
+          databasePath: process.env.DATABASE_PATH!,
+          intervals: {
+            clientId: process.env.INTERVALS_CLIENT_ID!,
+            clientSecret: process.env.INTERVALS_CLIENT_SECRET!,
+          },
+        }
+      : null,
+    // Body secret of the Intervals.icu webhook. When set, the analysis is
+    // started by Intervals.icu ACTIVITY_UPLOADED instead of Whoop.
+    intervalsWebhookSecret: authEnabled ? (process.env.INTERVALS_WEBHOOK_SECRET ?? null) : null,
     // The Claude Code routine fired for each new swim, ride, or run.
     workoutAnalysis:
       process.env.WORKOUT_ANALYSIS_ROUTINE_URL && process.env.WORKOUT_ANALYSIS_ROUTINE_TOKEN

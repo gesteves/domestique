@@ -642,6 +642,18 @@ describe('IntervalsClient', () => {
       expect(auth).toMatch(/^Basic /);
     });
 
+    it('sends an OAuth access token as a Bearer token', async () => {
+      const oauthClient = new IntervalsClient({ accessToken: 'oauth-token', athleteId: 'i12345' });
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(mockSportSettings) });
+
+      await oauthClient.getActivities('2024-12-14', '2024-12-15');
+
+      const callOptions = mockFetch.mock.calls[0][1] as RequestInit;
+      expect((callOptions.headers as Record<string, string>).Authorization).toBe('Bearer oauth-token');
+    });
+
     it('should throw error on API failure', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
