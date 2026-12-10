@@ -63,3 +63,22 @@ export type GetUpcomingActivitiesInput = z.infer<typeof GetUpcomingActivitiesPar
 export type GetTodaysActivitiesInput = z.infer<typeof GetTodaysActivitiesParams>;
 export type GetActivityTotalsInput = z.infer<typeof GetActivityTotalsParams>;
 export type ActivityTypeFilter = 'workouts' | 'races';
+
+/** A window of a recorded activity, in minutes from its start. */
+export interface ActivityWindowInput {
+  from_minute?: number;
+  to_minute?: number;
+  last_minutes?: number;
+}
+
+export interface GetWorkoutDetailsInput extends ActivityWindowInput {
+  activity_id: string;
+  include_power_hr?: boolean;
+}
+
+export interface GetActivityStreamsInput extends ActivityWindowInput {
+  activity_id: string;
+  channels?: Array<import('../utils/streams.js').StreamChannel>;
+  points?: number;
+  every_second?: boolean;
+}

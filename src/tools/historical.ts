@@ -1,10 +1,23 @@
 import { logWarn } from '../utils/logger.js';
-import { IntervalsClient, type IntervalsTotalsRow } from '../clients/intervals.js';
+import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from '../clients/intervals.js';
 import { WhoopClient } from '../clients/whoop.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
 import { enrichWorkoutsWithWhoop, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
+import { normalizeActivityType } from '../utils/activity-matcher.js';
+import {
+  availableChannels,
+  buildBuckets,
+  buildChannelOutputs,
+  resolveStreamWindow,
+  sampleRange,
+  DEFAULT_STREAM_CHANNELS,
+  DEFAULT_STREAM_POINTS,
+  MAX_EVERY_SECOND_WINDOW_SECONDS,
+  MAX_STREAM_POINTS,
+  STREAM_TYPE_BY_CHANNEL,
+} from '../utils/streams.js';
 import {
   parseDurationToHours,
   parseDurationToSeconds,
@@ -20,6 +33,8 @@ import {
   formatHR,
   formatDistance,
   formatLength,
+  formatPace,
+  roundTo,
   withUnit,
 } from '../utils/format-units.js';
 import type {
@@ -48,11 +63,16 @@ import type {
   SportTotals,
   Annotation,
   ActivityType,
+  ActivityStreamsResponse,
+  ActivityPowerHR,
+  WorkoutInterval,
 } from '../types/index.js';
 import type {
   GetActivityHistoryInput,
   GetRecoveryTrendsInput,
   GetActivityTotalsInput,
+  GetActivityStreamsInput,
+  GetWorkoutDetailsInput,
 } from './types.js';
 /** Internal per-distance best with the raw time, before unit formatting. */
 interface RawPaceBest {
@@ -202,6 +222,18 @@ function sumScalarStats(stats: ScalarActivityStats[]): ScalarActivityStats {
 function countUnavailable(activities: NormalizedWorkout[]): number {
   return activities.filter((a) => a.unavailable).length;
 }
+
+/** Which season a curve tool covers, as Intervals.icu defines seasons. */
+type CurveSeason = 'current' | 'previous';
+
+/** Readable names for the models Intervals.icu fits to best-effort curves. */
+const CURVE_MODEL_LABELS: Record<string, string> = {
+  MS_2P: 'Monod-Scherrer (2-parameter)',
+  MORTON_3P: 'Morton (3-parameter)',
+  FFT_CURVES: 'FFT curves',
+  ECP: 'Extended CP',
+  CS: 'Critical speed',
+};
 
 export class HistoricalTools {
   constructor(
@@ -392,6 +424,103 @@ export class HistoricalTools {
     return enriched;
   }
 
+  /**
+   * get_workout_details: the workout, plus stats for a section of it when a
+   * window is given and Intervals.icu's power vs. HR analysis when asked.
+   */
+  async getWorkoutDetailsResponse(params: GetWorkoutDetailsInput): Promise<{
+    workout: WorkoutWithWhoop;
+    segment?: WorkoutInterval;
+    power_hr?: ActivityPowerHR;
+  }> {
+    const workout = await this.getWorkoutDetails(params.activity_id);
+    const hasWindow = params.from_minute != null || params.to_minute != null || params.last_minutes != null;
+    const [segment, powerHr] = await Promise.all([
+      hasWindow
+        ? this.intervals.getActivitySegment(params.activity_id, params)
+        : Promise.resolve(undefined),
+      params.include_power_hr
+        ? this.intervals.getActivityPowerVsHR(params.activity_id, workout.activity_type ?? '')
+        : Promise.resolve(undefined),
+    ]);
+    return {
+      workout,
+      ...(segment ? { segment } : {}),
+      ...(powerHr ? { power_hr: powerHr } : {}),
+    };
+  }
+
+  // ============================================
+  // Activity streams
+  // ============================================
+
+  /**
+   * Recorded per-sample data for one activity, for a window of it, averaged
+   * into at most `points` points (or one point per sample for short windows
+   * with `every_second`), in the athlete's units.
+   */
+  async getActivityStreams(params: GetActivityStreamsInput): Promise<ActivityStreamsResponse> {
+    const meta = await this.intervals.getActivityStreamMetadata(params.activity_id);
+    if (meta.unavailable_reason) {
+      throw new Error(`Streams aren't available for this activity: ${meta.unavailable_reason}`);
+    }
+    const activityType = meta.type ?? '';
+    const available = availableChannels(meta.stream_types);
+    const requested = params.channels?.length ? Array.from(new Set(params.channels)) : DEFAULT_STREAM_CHANNELS;
+    const channels = requested.filter((c) => available.includes(c));
+    const unavailable = params.channels?.length ? requested.filter((c) => !available.includes(c)) : [];
+
+    const streams = await this.intervals.getActivityStreams(
+      params.activity_id,
+      channels.map((c) => STREAM_TYPE_BY_CHANNEL[c])
+    );
+    const timeData = streams.find((s) => s.type === 'time')?.data;
+    const time = (timeData ?? []).filter((t): t is number => typeof t === 'number');
+    if (time.length === 0 || time.length !== (timeData?.length ?? 0)) {
+      throw new Error('This activity has no recorded time stream, so its streams can\'t be read.');
+    }
+
+    const { start, end } = resolveStreamWindow(time[time.length - 1], params);
+    const range = sampleRange(time, start, end);
+    if (!range) {
+      throw new Error('No samples were recorded in that window.');
+    }
+    const windowSeconds = end - start;
+    if (params.every_second && windowSeconds > MAX_EVERY_SECOND_WINDOW_SECONDS) {
+      throw new Error(
+        `every_second is limited to windows of ${MAX_EVERY_SECOND_WINDOW_SECONDS / 60} minutes or less; narrow the window or use points.`
+      );
+    }
+    const points = params.every_second
+      ? range.last - range.first + 1
+      : Math.min(params.points ?? DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS);
+    const buckets = buildBuckets(range.first, range.last, points);
+
+    const outputs = [
+      { name: 'elapsed_time', unit: 's', values: buckets.map(([from]) => time[from]) },
+      ...channels.flatMap((channel) => {
+        const stream = streams.find((s) => s.type === STREAM_TYPE_BY_CHANNEL[channel]);
+        return stream ? buildChannelOutputs(channel, stream, buckets, activityType) : [];
+      }),
+    ];
+
+    return {
+      activity_id: params.activity_id,
+      activity_type: meta.type ? normalizeActivityType(meta.type) : undefined,
+      name: meta.name,
+      window: {
+        start: formatDuration(start),
+        end: formatDuration(end),
+        duration: formatDuration(windowSeconds),
+      },
+      points: buckets.length,
+      point_interval: withUnit(buckets.length > 0 ? windowSeconds / buckets.length : 0, 's', 1),
+      channels: outputs,
+      available_channels: available,
+      ...(unavailable.length > 0 ? { unavailable_channels: unavailable } : {}),
+    };
+  }
+
   // ============================================
   // Performance Curves
   // ============================================
@@ -429,14 +558,15 @@ export class HistoricalTools {
    * Optionally compare to a previous time period.
    */
   async getPowerCurve(params: {
-    oldest: string;
+    oldest?: string;
     newest?: string;
+    season?: CurveSeason;
     durations?: number[];
     compare_to_oldest?: string;
     compare_to_newest?: string;
   }): Promise<PowerCurvesResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+    const { startDate, endDate, curve } = await this.resolveCurveRange(params, timezone, 'power', 'Ride');
 
     const durations = params.durations || this.DEFAULT_POWER_DURATIONS;
 
@@ -451,12 +581,25 @@ export class HistoricalTools {
     // Calculate summary for key durations
     const summary = this.calculatePowerSummary(activities, apiDurations);
 
+    const modelCurve = curve ?? (await this.fetchCurveModels('power', startDate, endDate, 'Ride'));
+    const models = (modelCurve?.power_models ?? [])
+      .filter((m) => m.criticalPower != null || m.ftp != null)
+      .map((m) => ({
+        model: (m.type && CURVE_MODEL_LABELS[m.type]) || m.type || 'unknown',
+        ...(m.criticalPower != null ? { critical_power: formatPower(m.criticalPower) } : {}),
+        ...(m.wPrime != null ? { w_prime: formatEnergyKJ(m.wPrime / 1000) } : {}),
+        ...(m.pMax != null ? { pmax: formatPower(m.pMax) } : {}),
+        ...(m.ftp != null ? { ftp: formatPower(m.ftp) } : {}),
+      }));
+
     const response: PowerCurvesResponse = {
       period: buildPeriod(startDate, endDate),
+      ...(params.season ? { season: params.season } : {}),
       sport: 'cycling',
       activity_count: activities.length,
       durations_analyzed: apiDurations.map((d) => formatDurationLabel(d)),
       summary,
+      ...(models.length > 0 ? { models } : {}),
       comparison: null,
     };
 
@@ -483,6 +626,57 @@ export class HistoricalTools {
     }
 
     return response;
+  }
+
+  /**
+   * Resolve a curve tool's date range: the athlete's current or previous
+   * season (as Intervals.icu defines it, clamped to today), or oldest/newest.
+   * For a season, also returns that curve's fitted models.
+   */
+  private async resolveCurveRange(
+    params: { oldest?: string; newest?: string; season?: CurveSeason },
+    timezone: string,
+    kind: 'power' | 'pace' | 'hr',
+    type: string,
+    gap?: boolean
+  ): Promise<{ startDate: string; endDate: string; curve?: AthleteCurveInfo }> {
+    if (params.season) {
+      const curve = await this.intervals.getAthleteCurve(kind, params.season === 'current' ? 's0' : 's1', type, { gap });
+      if (!curve?.start_date || !curve.end_date) {
+        throw new Error(
+          `Intervals.icu has no ${params.season} season for this athlete. Pass oldest/newest instead.`
+        );
+      }
+      const today = getTodayInTimezone(timezone);
+      return {
+        startDate: curve.start_date,
+        endDate: curve.end_date > today ? today : curve.end_date,
+        curve,
+      };
+    }
+    if (!params.oldest) {
+      throw new Error('Pass oldest (a start date) or season.');
+    }
+    return parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+  }
+
+  /**
+   * Fetch the models Intervals.icu fits to the athlete's best-effort curve
+   * over a date range. Best-effort: logs and returns null on failure.
+   */
+  private async fetchCurveModels(
+    kind: 'power' | 'pace',
+    startDate: string,
+    endDate: string,
+    type: string,
+    gap?: boolean
+  ): Promise<AthleteCurveInfo | null> {
+    try {
+      return await this.intervals.getAthleteCurve(kind, `r.${startDate}.${endDate}`, type, { gap });
+    } catch (error) {
+      logWarn('HistoricalTools', `Couldn't fetch the ${kind} curve model fit`, error);
+      return null;
+    }
   }
 
   /**
@@ -609,8 +803,9 @@ export class HistoricalTools {
    * Optionally compare to a previous time period.
    */
   async getPaceCurve(params: {
-    oldest: string;
+    oldest?: string;
     newest?: string;
+    season?: CurveSeason;
     sport: 'running' | 'swimming';
     distances?: number[];
     gap?: boolean;
@@ -618,10 +813,9 @@ export class HistoricalTools {
     compare_to_newest?: string;
   }): Promise<PaceCurvesResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
-
     const isSwimming = params.sport === 'swimming';
     const type = isSwimming ? 'Swim' : 'Run';
+    const { startDate, endDate, curve } = await this.resolveCurveRange(params, timezone, 'pace', type, params.gap);
     const defaultDistances = isSwimming
       ? this.DEFAULT_SWIMMING_DISTANCES
       : this.DEFAULT_RUNNING_DISTANCES;
@@ -640,13 +834,25 @@ export class HistoricalTools {
     // Calculate summary for key distances
     const summary = this.calculatePaceSummary(activities, apiDistances, isSwimming);
 
+    const modelCurve = curve ?? (await this.fetchCurveModels('pace', startDate, endDate, type, params.gap));
+    const models = (modelCurve?.pace_models ?? [])
+      .filter((m) => m.criticalSpeed != null && m.criticalSpeed > 0)
+      .map((m) => ({
+        model: (m.type && CURVE_MODEL_LABELS[m.type]) || m.type || 'unknown',
+        critical_pace: formatPace(1000 / m.criticalSpeed!, isSwimming),
+        ...(m.dPrime != null ? { d_prime: formatLength(m.dPrime) } : {}),
+        ...(m.r2 != null ? { fit_r2: roundTo(m.r2, 3) } : {}),
+      }));
+
     const response: PaceCurvesResponse = {
       period: buildPeriod(startDate, endDate),
+      ...(params.season ? { season: params.season } : {}),
       sport: params.sport,
       gap_adjusted,
       activity_count: activities.length,
       distances_analyzed: apiDistances.map((d) => this.formatDistanceLabel(d)),
       summary: this.formatPaceSummary(summary),
+      ...(models.length > 0 ? { models } : {}),
       comparison: null,
     };
 
@@ -797,15 +1003,17 @@ export class HistoricalTools {
    * Optionally compare to a previous time period.
    */
   async getHRCurve(params: {
-    oldest: string;
+    oldest?: string;
     newest?: string;
+    season?: CurveSeason;
     sport?: 'cycling' | 'running' | 'swimming';
     durations?: number[];
     compare_to_oldest?: string;
     compare_to_newest?: string;
   }): Promise<HRCurvesResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+    const seasonType = params.sport === 'running' ? 'Run' : params.sport === 'swimming' ? 'Swim' : 'Ride';
+    const { startDate, endDate } = await this.resolveCurveRange(params, timezone, 'hr', seasonType);
 
     const durations = params.durations || this.DEFAULT_HR_DURATIONS;
 
@@ -828,6 +1036,7 @@ export class HistoricalTools {
 
     const response: HRCurvesResponse = {
       period: buildPeriod(startDate, endDate),
+      ...(params.season ? { season: params.season } : {}),
       sport: params.sport || null,
       activity_count: activities.length,
       durations_analyzed: apiDurations.map((d) => formatDurationLabel(d)),

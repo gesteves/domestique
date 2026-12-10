@@ -71,6 +71,7 @@ vi.mock('../../src/clients/intervals.js', () => ({
       getPowerCurves: vi.fn().mockResolvedValue({ durations: [300], activities: [] }),
       getHRCurves: vi.fn().mockResolvedValue({ durations: [300], activities: [] }),
       getPaceCurves: vi.fn().mockResolvedValue({ distances: [5000], activities: [] }),
+      getAthleteCurve: vi.fn().mockResolvedValue(null),
       getAthleteProfile: vi.fn().mockResolvedValue({ id: 'i1' }),
     };
   }),

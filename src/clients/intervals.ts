@@ -45,6 +45,7 @@ import type {
   WeatherLocation,
   Race,
   RacePriority,
+  ActivityPowerHR,
 } from '../types/index.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
 import {
@@ -99,6 +100,7 @@ import { IntervalsApiError, type ErrorContext } from '../errors/index.js';
 import { httpRequestJson, httpRequestVoid } from './http.js';
 import { logApiCall, logWarn } from '../utils/logger.js';
 import { memoize } from '../utils/memo.js';
+import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js';
 import { subDays, format, parseISO } from 'date-fns';
 
 const INTERVALS_API_BASE = 'https://intervals.icu/api/v1';
@@ -255,6 +257,49 @@ const MAPPED_ACTIVITY_CUSTOM_FIELDS = new Set([
   'FormIntervalPacing',
   'CarbIntakeRate',
 ]);
+
+/** Response of GET /activity/{id}/power-vs-hr (fields used here). */
+interface IntervalsPowerVsHRPlot {
+  bucketSize?: number;
+  warmup?: number;
+  cooldown?: number;
+  elapsedTime?: number;
+  hrLag?: number;
+  powerHr?: number;
+  powerHrFirst?: number;
+  powerHrSecond?: number;
+  decoupling?: number;
+  powerHrZ2?: number;
+  avgCadenceZ2?: number;
+}
+
+/** A curve from GET /athlete/{id}/{power,pace,hr}-curves (fields used here). */
+interface IntervalsAthleteCurve {
+  id?: string;
+  start_date_local?: string;
+  end_date_local?: string;
+  powerModels?: Array<{
+    type?: string;
+    criticalPower?: number;
+    wPrime?: number;
+    pMax?: number;
+    ftp?: number;
+  }>;
+  paceModels?: Array<{
+    type?: string;
+    criticalSpeed?: number;
+    dPrime?: number;
+    r2?: number;
+  }>;
+}
+
+/** The date range and fitted models of one athlete curve. */
+export interface AthleteCurveInfo {
+  start_date?: string;
+  end_date?: string;
+  power_models: NonNullable<IntervalsAthleteCurve['powerModels']>;
+  pace_models: NonNullable<IntervalsAthleteCurve['paceModels']>;
+}
 
 interface IntervalsSportSettings {
   id: number;
@@ -3013,6 +3058,42 @@ export class IntervalsClient {
   }
 
   /**
+   * Get one of the athlete's best-effort curves without its data points: its
+   * date range and the models Intervals.icu fits to it (power: CP, W', Pmax,
+   * FTP; pace: critical speed and D'). Returns null when there's no such curve.
+   *
+   * @param kind - Which curve family
+   * @param curve - Curve id: s0 (current season), s1 (previous season), or
+   *   r.YYYY-MM-DD.YYYY-MM-DD (date range)
+   * @param type - Intervals.icu sport, e.g. Ride, Run, Swim
+   */
+  async getAthleteCurve(
+    kind: 'power' | 'pace' | 'hr',
+    curve: string,
+    type: string,
+    options?: { gap?: boolean }
+  ): Promise<AthleteCurveInfo | null> {
+    const modelField = kind === 'power' ? ',list.powerModels' : kind === 'pace' ? ',list.paceModels' : '';
+    const params: Record<string, string> = {
+      curves: curve,
+      type,
+      fields: `list.id,list.start_date_local,list.end_date_local${modelField}`,
+    };
+    if (kind === 'pace' && options?.gap) params.gap = 'true';
+    const response = await this.fetch<{ list?: IntervalsAthleteCurve[] }>(`/${kind}-curves`, params, {
+      operation: `fetch ${kind} curve ${curve}`,
+    });
+    const found = response?.list?.[0];
+    if (!found) return null;
+    return {
+      start_date: found.start_date_local?.slice(0, 10),
+      end_date: found.end_date_local?.slice(0, 10),
+      power_models: found.powerModels ?? [],
+      pace_models: found.paceModels ?? [],
+    };
+  }
+
+  /**
    * Get pace curves for activities in a date range.
    * Returns best time at each distance for each activity.
    */
@@ -3317,6 +3398,95 @@ export class IntervalsClient {
    * Returns null when the activity has no time stream (e.g. a manual entry
    * with no recorded data); API errors propagate.
    */
+  /**
+   * Stats for part of an activity, computed by Intervals.icu the way it
+   * computes an interval's. The window is in minutes from the start; it is
+   * converted to sample indices through the activity's time stream.
+   */
+  async getActivitySegment(
+    activityId: string,
+    window: { from_minute?: number; to_minute?: number; last_minutes?: number }
+  ): Promise<WorkoutInterval> {
+    const [time, activity] = await Promise.all([
+      this.fetchTimeStream(activityId),
+      this.fetchActivity<IntervalsActivity>(activityId, '', { operation: 'fetch activity' }),
+    ]);
+    if (!time) {
+      throw new Error('This activity has no recorded time stream, so a section of it can\'t be analyzed.');
+    }
+    const { start, end } = resolveStreamWindow(time[time.length - 1], window);
+    const startIndex = secondsToSampleIndex(time, start);
+    const endIndex = secondsToSampleIndex(time, end);
+    if (endIndex <= startIndex) {
+      throw new Error('That section is too short to analyze.');
+    }
+    const raw = await this.fetchActivity<IntervalsRawInterval>(
+      activityId,
+      `/interval-stats?start_index=${startIndex}&end_index=${endIndex}`,
+      { operation: 'fetch activity segment stats' }
+    );
+    return this.normalizeInterval(raw, activity.type ?? '', activity.pool_length ?? undefined);
+  }
+
+  /**
+   * Intervals.icu's power vs. heart rate analysis for an activity: the
+   * power-to-HR ratio overall and per half, aerobic decoupling, and the Z2
+   * ratio. Returns null when the activity has no power and HR to compare.
+   */
+  async getActivityPowerVsHR(activityId: string, activityType: string): Promise<ActivityPowerHR | null> {
+    const plot = await this.fetchActivity<IntervalsPowerVsHRPlot | null>(activityId, '/power-vs-hr', {
+      operation: 'fetch activity power vs HR',
+    });
+    if (!plot || plot.powerHr == null) return null;
+    return {
+      power_hr: roundTo(plot.powerHr, 2),
+      power_hr_first_half: roundTo(plot.powerHrFirst, 2),
+      power_hr_second_half: roundTo(plot.powerHrSecond, 2),
+      decoupling: plot.decoupling != null ? formatPercent(plot.decoupling, 1) : undefined,
+      power_hr_z2: roundTo(plot.powerHrZ2, 2),
+      cadence_z2: plot.avgCadenceZ2 != null ? formatCadence(plot.avgCadenceZ2, activityType) : undefined,
+      hr_lag: plot.hrLag != null ? withUnit(plot.hrLag, 's') : undefined,
+      warmup_excluded: plot.warmup ? formatDuration(plot.warmup) : undefined,
+      cooldown_excluded: plot.cooldown ? formatDuration(plot.cooldown) : undefined,
+    };
+  }
+
+  /**
+   * Get the raw activity record's stream metadata: its Intervals.icu type,
+   * name, recorded stream types and Strava-stub note.
+   */
+  async getActivityStreamMetadata(activityId: string): Promise<{
+    type?: string;
+    name?: string;
+    stream_types?: string[];
+    unavailable_reason?: string;
+  }> {
+    const activity = await this.fetchActivity<IntervalsActivity>(activityId, '', {
+      operation: 'fetch activity',
+    });
+    return {
+      type: activity.type,
+      name: activity.name,
+      stream_types: activity.stream_types,
+      unavailable_reason: activity.source === 'STRAVA' && activity._note ? activity._note : undefined,
+    };
+  }
+
+  /**
+   * Get recorded streams for an activity. The `time` stream (elapsed seconds
+   * per sample) is always included.
+   * @param types - Intervals.icu stream types, e.g. watts, heartrate, latlng
+   */
+  async getActivityStreams(activityId: string, types: string[]): Promise<RawActivityStream[]> {
+    const query = Array.from(new Set(['time', ...types]))
+      .map((type) => `types=${encodeURIComponent(type)}`)
+      .join('&');
+    const streams = await this.fetchActivity<RawActivityStream[]>(activityId, `/streams?${query}`, {
+      operation: 'fetch activity streams',
+    });
+    return Array.isArray(streams) ? streams : [];
+  }
+
   private async fetchTimeStream(activityId: string): Promise<number[] | null> {
     const streams = await this.fetchActivity<Array<{ type: string; data: number[] | null }>>(
       activityId,

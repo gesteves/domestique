@@ -968,6 +968,110 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('getActivitySegment', () => {
+    it('converts the window to sample indices and normalizes the stats', async () => {
+      const time = Array.from({ length: 3601 }, (_, i) => i * 2); // 2 h at 0.5 Hz
+      mockFetch.mockImplementation(async (url: string) => {
+        const u = new URL(url);
+        const body = u.pathname.endsWith('/streams')
+          ? [{ type: 'time', data: time }]
+          : u.pathname.endsWith('/interval-stats')
+            ? { id: 0, type: 'WORK', start_time: 6000, end_time: 7200, moving_time: 1200, distance: 10000, average_watts: 250, average_heartrate: 150 }
+            : { id: 'i1', type: 'Ride' };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+      const segment = await client.getActivitySegment('i1', { last_minutes: 20 });
+
+      const statsUrl = new URL(mockFetch.mock.calls.map(([u]) => u as string).find((u) => u.includes('interval-stats'))!);
+      // 7200 s total; last 20 min = 6000..7200 s = samples 3000..3600
+      expect(statsUrl.searchParams.get('start_index')).toBe('3000');
+      expect(statsUrl.searchParams.get('end_index')).toBe('3600');
+      expect(segment.average_power).toBe('250 W');
+      expect(segment.average_hr).toBe('150 bpm');
+    });
+
+    it('fails clearly without a time stream', async () => {
+      mockFetch.mockImplementation(async (url: string) => {
+        const body = new URL(url).pathname.endsWith('/streams') ? [] : { id: 'i1', type: 'Ride' };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+      await expect(client.getActivitySegment('i1', { from_minute: 5 })).rejects.toThrow('time stream');
+    });
+  });
+
+  describe('getActivityPowerVsHR', () => {
+    it('formats the power vs HR analysis', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({
+          powerHr: 1.5432, powerHrFirst: 1.6, powerHrSecond: 1.52, decoupling: 4.98,
+          powerHrZ2: 1.41, avgCadenceZ2: 88, hrLag: 30, warmup: 600, cooldown: 0,
+        }),
+      });
+
+      const result = await client.getActivityPowerVsHR('i1', 'Ride');
+
+      expect(new URL(mockFetch.mock.calls[0][0]).pathname).toBe('/api/v1/activity/i1/power-vs-hr');
+      expect(result).toEqual({
+        power_hr: 1.54,
+        power_hr_first_half: 1.6,
+        power_hr_second_half: 1.52,
+        decoupling: '5.0%',
+        power_hr_z2: 1.41,
+        cadence_z2: '88 rpm',
+        hr_lag: '30 s',
+        warmup_excluded: '0:10:00',
+        cooldown_excluded: undefined,
+      });
+    });
+
+    it('returns null when there is nothing to compare', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) });
+      expect(await client.getActivityPowerVsHR('i1', 'Run')).toBeNull();
+    });
+  });
+
+  describe('getAthleteCurve', () => {
+    it('requests only the range and model fields', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({
+          list: [{
+            id: 's0',
+            start_date_local: '2024-11-04T00:00:00',
+            end_date_local: '2025-11-02T00:00:00',
+            powerModels: [{ type: 'MORTON_3P', criticalPower: 281 }],
+          }],
+        }),
+      });
+
+      const curve = await client.getAthleteCurve('power', 's0', 'Ride');
+
+      const url = new URL(mockFetch.mock.calls[0][0]);
+      expect(url.pathname).toBe('/api/v1/athlete/i12345/power-curves');
+      expect(url.searchParams.get('curves')).toBe('s0');
+      expect(url.searchParams.get('type')).toBe('Ride');
+      expect(url.searchParams.get('fields')).toBe('list.id,list.start_date_local,list.end_date_local,list.powerModels');
+      expect(curve).toEqual({
+        start_date: '2024-11-04',
+        end_date: '2025-11-02',
+        power_models: [{ type: 'MORTON_3P', criticalPower: 281 }],
+        pace_models: [],
+      });
+    });
+
+    it('passes gap for pace curves and returns null when there is no curve', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ list: [] }) });
+
+      expect(await client.getAthleteCurve('pace', 's1', 'Run', { gap: true })).toBeNull();
+      const url = new URL(mockFetch.mock.calls[0][0]);
+      expect(url.pathname).toBe('/api/v1/athlete/i12345/pace-curves');
+      expect(url.searchParams.get('gap')).toBe('true');
+      expect(url.searchParams.get('fields')).toContain('list.paceModels');
+    });
+  });
+
   describe('getTotals', () => {
     it('requests the totals endpoint with comma-separated fields and groupBy=all by default', async () => {
       const response = {

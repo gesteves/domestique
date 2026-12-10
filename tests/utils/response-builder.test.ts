@@ -31,6 +31,14 @@ describe('response-builder', () => {
       expect(result.structuredContent).toEqual(data);
     });
 
+    it('keeps nulls inside numeric series so values stay aligned', async () => {
+      const data = { channels: [{ name: 'heart_rate', values: [120, null, 125], note: null }], tags: ['a', null] };
+
+      const result = await buildToolResponse({ data });
+
+      expect(result.structuredContent).toEqual({ channels: [{ name: 'heart_rate', values: [120, null, 125] }], tags: ['a'] });
+    });
+
     it('strips null and undefined values from data to save tokens', async () => {
       const data = {
         value: null,

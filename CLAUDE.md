@@ -60,6 +60,7 @@ Tool responses use **unit-in-value** strings.
 - Use the helpers in `src/utils/format-units.ts`: `formatPower`, `formatHR`, `formatWeight`, `formatHeight`, `formatStride`, `formatPercent`, `formatTemperature`, `formatLength`, `formatEnergy`, `formatEnergyKJ`, `formatCadence`, `formatMass`, `formatHRV`, `formatVO2max`, `formatBP`, plus `withUnit` for one-offs. `formatStride` for stride length, `formatHeight` only for athlete stature, `formatLength` for elevation/altitude.
 - Field descriptions in `.describe()` must **not** name units. Describe the metric (`'Average heart rate'`), not the unit. Formatters consult athlete prefs via `runWithUnitPreferences` in `src/utils/unit-context.ts`, so values change per user — unit-named descriptions go stale.
 - Bare numerics only for unitless scores (TSS, CTL/ATL/TSB, IF, RPE, 1–4 wellness scales) and counts (`activities`, `lengths`, `steps`).
+- **Exception: streams.** Per-sample arrays (`get_activity_streams`) can't be unit-in-value strings. Each channel is `{ name, unit, values: number[] }`, with values converted to the athlete's units and the unit stated once in `unit`. Gaps are `null` and keep their position: `removeNullFields` leaves nulls inside numeric arrays. Helpers live in `src/utils/streams.ts`.
 
 ## MCP Compatibility
 

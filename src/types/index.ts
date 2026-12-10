@@ -1677,10 +1677,14 @@ export interface PowerCurveComparison {
 // Full power curves response
 export interface PowerCurvesResponse {
   period: Period;
+  /** Set when the range is the athlete's current or previous season */
+  season?: 'current' | 'previous';
   sport: string;
   activity_count: number;
   durations_analyzed: string[]; // Human-readable labels
   summary: PowerCurveSummary;
+  /** Models Intervals.icu fits to the best-effort curve over the range */
+  models?: Array<{ model: string; critical_power?: string; w_prime?: string; pmax?: string; ftp?: string }>;
   // null when compare_to_* params were not supplied (omitted from the response, since nulls are stripped).
   comparison: {
     previous_period: Period;
@@ -1745,11 +1749,15 @@ export interface PaceCurveComparison {
 // Full pace curves response
 export interface PaceCurvesResponse {
   period: Period;
+  /** Set when the range is the athlete's current or previous season */
+  season?: 'current' | 'previous';
   sport: string;
   gap_adjusted: boolean;
   activity_count: number;
   distances_analyzed: string[];
   summary: PaceCurveSummary;
+  /** Critical-speed models Intervals.icu fits to the best-effort curve over the range */
+  models?: Array<{ model: string; critical_pace: string; d_prime?: string; fit_r2?: number }>;
   // null when compare_to_* params were not supplied (omitted from the response, since nulls are stripped).
   comparison: {
     previous_period: Period;
@@ -1802,6 +1810,8 @@ export interface HRCurveComparison {
 // Full HR curves response
 export interface HRCurvesResponse {
   period: Period;
+  /** Set when the range is the athlete's current or previous season */
+  season?: 'current' | 'previous';
   sport: string | null;
   activity_count: number;
   durations_analyzed: string[];
@@ -1899,4 +1909,34 @@ export interface ActivityTotalsResponse {
   by_sport: {
     [sport: string]: SportTotals;
   };
+}
+
+/** Response of get_activity_streams. */
+export interface ActivityStreamsResponse {
+  activity_id: string;
+  activity_type?: ActivityType;
+  name?: string;
+  window: {
+    start: string;
+    end: string;
+    duration: string;
+  };
+  points: number;
+  point_interval: string;
+  channels: Array<{ name: string; unit: string; values: Array<number | null> }>;
+  available_channels: string[];
+  unavailable_channels?: string[];
+}
+
+/** Intervals.icu power vs. heart rate analysis of one activity. */
+export interface ActivityPowerHR {
+  power_hr?: number;
+  power_hr_first_half?: number;
+  power_hr_second_half?: number;
+  decoupling?: string;
+  power_hr_z2?: number;
+  cadence_z2?: string;
+  hr_lag?: string;
+  warmup_excluded?: string;
+  cooldown_excluded?: string;
 }
