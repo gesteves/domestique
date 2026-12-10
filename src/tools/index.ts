@@ -257,6 +257,7 @@ export class ToolRegistry {
   private historicalTools: HistoricalTools;
   private planningTools: PlanningTools;
   private intervalsClient: IntervalsClient;
+  private whoopClient: WhoopClient | null;
   // Track optional client presence so registerTools can skip tools whose data
   // source isn't connected — better to hide a tool than register one that
   // returns empty results without explanation.
@@ -268,6 +269,7 @@ export class ToolRegistry {
     const intervalsClient = new IntervalsClient(config.intervals);
     this.intervalsClient = intervalsClient;
     const whoopClient = config.whoop ? new WhoopClient(config.whoop) : null;
+    this.whoopClient = whoopClient;
     const trainerroadClient = config.trainerroad
       ? new TrainerRoadClient(config.trainerroad)
       : null;
@@ -350,6 +352,16 @@ export class ToolRegistry {
       // shapes match by construction; TS can't prove it at this boundary.
       wrapped as Parameters<typeof server.registerTool>[2]
     );
+  }
+
+  /** The shared Intervals.icu client, for code outside the tools (the webhook). */
+  getIntervalsClient(): IntervalsClient {
+    return this.intervalsClient;
+  }
+
+  /** The shared Whoop client, or null when Whoop isn't configured. */
+  getWhoopClient(): WhoopClient | null {
+    return this.whoopClient;
   }
 
   /**

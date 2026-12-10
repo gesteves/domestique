@@ -4,6 +4,7 @@ import {
   areActivityTypesCompatible,
   matchActivities,
   findMatchingWhoopActivity,
+  findMatchingIntervalsActivity,
 } from '../../src/utils/activity-matcher.js';
 import type { NormalizedWorkout, StrainActivity } from '../../src/types/index.js';
 
@@ -322,6 +323,53 @@ describe('activity-matcher', () => {
       const result = findMatchingWhoopActivity(workout, activities);
 
       expect(result?.id).toBe('a1');
+    });
+  });
+
+  describe('findMatchingIntervalsActivity', () => {
+    const whoop = {
+      id: 'w1',
+      activity_type: 'Cycling',
+      start_time: '2026-07-09T08:00:00-06:00',
+    } as StrainActivity;
+    const icu = (id: string, start: string, type: NormalizedWorkout['activity_type'] = 'Cycling', extra: Partial<NormalizedWorkout> = {}) =>
+      ({ id, start_time: start, activity_type: type, source: 'intervals.icu', ...extra }) as NormalizedWorkout;
+
+    it('returns the activity that starts within five minutes with a compatible type', () => {
+      const match = findMatchingIntervalsActivity(whoop, [
+        icu('far', '2026-07-09T08:30:00-06:00'),
+        icu('near', '2026-07-09T08:03:00-06:00'),
+      ]);
+      expect(match?.id).toBe('near');
+    });
+
+    it('compares instants across timezone offsets', () => {
+      expect(findMatchingIntervalsActivity(whoop, [icu('utc', '2026-07-09T14:02:00Z')])?.id).toBe('utc');
+    });
+
+    it('prefers the closest start, then an exact type over Other', () => {
+      expect(
+        findMatchingIntervalsActivity(whoop, [
+          icu('two', '2026-07-09T08:02:00-06:00'),
+          icu('one', '2026-07-09T08:01:00-06:00'),
+        ])?.id
+      ).toBe('one');
+      expect(
+        findMatchingIntervalsActivity(whoop, [
+          icu('other', '2026-07-09T08:00:00-06:00', 'Other'),
+          icu('exact', '2026-07-09T08:04:00-06:00'),
+        ])?.id
+      ).toBe('exact');
+    });
+
+    it('returns null for a different type, a start too far away, or a Strava-only activity', () => {
+      expect(findMatchingIntervalsActivity(whoop, [icu('run', '2026-07-09T08:00:00-06:00', 'Running')])).toBeNull();
+      expect(findMatchingIntervalsActivity(whoop, [icu('late', '2026-07-09T08:06:00-06:00')])).toBeNull();
+      expect(
+        findMatchingIntervalsActivity(whoop, [
+          icu('strava', '2026-07-09T08:00:00-06:00', undefined, { unavailable: true }),
+        ])
+      ).toBeNull();
     });
   });
 });

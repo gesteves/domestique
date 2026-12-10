@@ -400,6 +400,12 @@ interface CachedTokenState {
   loadedAt: number;
 }
 
+/** Result of {@link WhoopClient.getWorkoutById}. */
+export type WhoopWorkoutLookup =
+  | { status: 'not_found' }
+  | { status: 'unscored' }
+  | { status: 'scored'; workout: StrainActivity };
+
 export class WhoopClient {
   private config: WhoopConfig;
   private tokens: CachedTokenState;
@@ -1217,6 +1223,50 @@ export class WhoopClient {
       return null;
     }
   }
+
+  /**
+   * Get one workout by its UUID.
+   * @param workoutId - The Whoop workout UUID, as a webhook payload carries it.
+   * @returns `not_found` on a 404 (deleted, or another user's workout),
+   *   `unscored` until Whoop has scored it, else the normalized workout.
+   * @throws WhoopApiError on any other failure.
+   */
+  async getWorkoutById(workoutId: string): Promise<WhoopWorkoutLookup> {
+    let workout: WhoopWorkout;
+    try {
+      workout = await this.fetch<WhoopWorkout>(
+        `/activity/workout/${encodeURIComponent(workoutId)}`,
+        undefined,
+        { operation: 'fetch workout by id', resource: workoutId }
+      );
+    } catch (error) {
+      if (error instanceof WhoopApiError && error.statusCode === 404) {
+        return { status: 'not_found' };
+      }
+      throw error;
+    }
+    if (workout.score_state !== 'SCORED' || !workout.score) {
+      return { status: 'unscored' };
+    }
+    return { status: 'scored', workout: await this.normalizeWorkout(workout) };
+  }
+
+  /**
+   * Get the user_id of the authenticated Whoop account. The webhook receiver
+   * compares it with the payload's user_id. Cached for a day.
+   */
+  async getUserId(): Promise<number> {
+    return this.fetchUserIdCached();
+  }
+
+  private fetchUserIdCached = memoize(async (): Promise<number> => {
+    const profile = await this.fetch<{ user_id: number }>(
+      '/user/profile/basic',
+      undefined,
+      { operation: 'fetch user profile' }
+    );
+    return profile.user_id;
+  }, 24 * 60 * 60 * 1000);
 
   // ============================================
   // Normalization Helpers

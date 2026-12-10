@@ -182,3 +182,30 @@ export function findMatchingWhoopActivity(
 ): StrainActivity | null {
   return findBestMatch(workout, whoopActivities);
 }
+
+/**
+ * Find the Intervals.icu activity for one Whoop workout: the reverse of
+ * {@link findMatchingWhoopActivity}, with the same rules. Among the
+ * candidates that match, it picks the closest start, and prefers an exact
+ * type over an 'Other' wildcard. Unavailable (Strava-only) activities never match.
+ */
+export function findMatchingIntervalsActivity(
+  whoopActivity: StrainActivity,
+  intervalsWorkouts: NormalizedWorkout[]
+): NormalizedWorkout | null {
+  const whoopStart = parseISO(whoopActivity.start_time).getTime();
+  let best: NormalizedWorkout | null = null;
+  let bestRank: [number, number] | null = null;
+  for (const workout of intervalsWorkouts) {
+    if (!findBestMatch(workout, [whoopActivity])) continue;
+    const rank: [number, number] = [
+      workout.activity_type === whoopActivity.activity_type ? 0 : 1,
+      Math.abs(parseISO(workout.start_time).getTime() - whoopStart),
+    ];
+    if (!bestRank || rank[0] < bestRank[0] || (rank[0] === bestRank[0] && rank[1] < bestRank[1])) {
+      best = workout;
+      bestRank = rank;
+    }
+  }
+  return best;
+}

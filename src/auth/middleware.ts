@@ -133,6 +133,14 @@ export function getConfig() {
           clientSecret: process.env.WHOOP_CLIENT_SECRET!,
         }
       : null,
+    // The Claude Code routine fired for each new swim, ride, or run.
+    workoutAnalysis:
+      process.env.WORKOUT_ANALYSIS_ROUTINE_URL && process.env.WORKOUT_ANALYSIS_ROUTINE_TOKEN
+        ? {
+            url: process.env.WORKOUT_ANALYSIS_ROUTINE_URL,
+            token: process.env.WORKOUT_ANALYSIS_ROUTINE_TOKEN,
+          }
+        : null,
     trainerRoad: process.env.TRAINERROAD_CALENDAR_URL
       ? {
           calendarUrl: process.env.TRAINERROAD_CALENDAR_URL,

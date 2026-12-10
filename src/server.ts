@@ -5,6 +5,9 @@ import { validateToken, createOriginValidator, getConfig } from './auth/middlewa
 import { ToolRegistry } from './tools/index.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from './utils/request-logger.js';
 import { logInfo, logError } from './utils/logger.js';
+import { createWhoopWebhookHandler, type WhoopEventHandlers } from './webhooks/whoop.js';
+import { WorkoutAnalysisQueue } from './webhooks/workout-analysis-queue.js';
+import { WorkoutAnalysisRoutineClient } from './clients/workout-analysis-routine.js';
 
 export interface ServerOptions {
   port: number;
@@ -64,6 +67,39 @@ export async function createServer(options: ServerOptions): Promise<express.Expr
     onerror: (error) => logError('Server', 'Error handling MCP request', error),
   });
   const validateOrigin = createOriginValidator(config.mcpAllowedOrigins);
+
+  // Whoop webhook receiver. Registered BEFORE the global express.json() so
+  // the route's express.raw() sees the unparsed body the HMAC is computed over.
+  const whoopClient = toolRegistry.getWhoopClient();
+  let workoutAnalysisQueue: WorkoutAnalysisQueue | null = null;
+  if (whoopClient && config.whoop) {
+    const handlers: WhoopEventHandlers = {};
+    if (config.workoutAnalysis) {
+      const queue = new WorkoutAnalysisQueue({
+        whoop: whoopClient,
+        intervals: toolRegistry.getIntervalsClient(),
+        routine: new WorkoutAnalysisRoutineClient(config.workoutAnalysis),
+      });
+      workoutAnalysisQueue = queue;
+      handlers['workout.updated'] = [
+        async (payload) => {
+          await queue.enqueue(payload.id);
+          queue.kick();
+        },
+      ];
+    }
+    app.post(
+      '/webhooks/whoop',
+      express.raw({ type: '*/*', limit: '64kb' }),
+      createWhoopWebhookHandler({
+        whoop: whoopClient,
+        clientSecret: config.whoop.clientSecret,
+        handlers,
+      })
+    );
+  }
+  // startServer starts the sweep; tests that build the app don't.
+  app.locals.workoutAnalysisQueue = workoutAnalysisQueue;
 
   app.use(express.json());
 
@@ -212,6 +248,12 @@ export async function createServer(options: ServerOptions): Promise<express.Expr
 
 export async function startServer(options: ServerOptions): Promise<void> {
   const app = await createServer(options);
+
+  const queue = app.locals.workoutAnalysisQueue as WorkoutAnalysisQueue | null;
+  if (queue) {
+    queue.start();
+    logInfo('Server', 'Workout analysis queue started');
+  }
 
   app.listen(options.port, () => {
     logInfo('Server', `Domestique MCP server running on port ${options.port}`);
