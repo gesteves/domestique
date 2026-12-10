@@ -1230,6 +1230,108 @@ describe('HistoricalTools', () => {
       );
     });
 
+    describe('with Intervals.icu totals', () => {
+      const stravaRun: NormalizedWorkout = {
+        id: 's1',
+        start_time: '2024-12-14T07:00:00+00:00',
+        activity_type: 'Running',
+        name: 'Strava run',
+        source: 'strava',
+        unavailable: true,
+        unavailable_reason: 'STRAVA activities are not available via the API',
+      };
+
+      const row = (activities: number, fields: Record<string, number>) => ({
+        totals: {
+          activities,
+          activity: Object.fromEntries(
+            Object.entries(fields).map(([k, total]) => [k, { count: activities, total }])
+          ),
+        },
+      });
+
+      it('uses Intervals.icu totals so Strava imports are counted', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue([...mockActivities, stravaRun]);
+        vi.mocked(mockIntervalsClient.getTotals).mockImplementation(async ({ type }) => {
+          if (type === 'Run') {
+            // 0:45 run + 1:00 Strava run; 8.5 km + 10 km
+            return row(2, { moving_time: 6300, distance: 18500, icu_training_load: 110, calories: 1100, total_elevation_gain: 150 });
+          }
+          if (type === 'Ride') {
+            return row(2, { moving_time: 12600, distance: 105500, icu_training_load: 210, calories: 2100, total_elevation_gain: 1400, icu_joules: 2600000, coasting_time: 1500 });
+          }
+          return row(4, { moving_time: 18900, distance: 124000, icu_training_load: 320, calories: 3200, total_elevation_gain: 1550, icu_joules: 2600000, coasting_time: 1500 });
+        });
+
+        const result = await tools.getActivityTotals({ oldest: '2024-12-01', newest: '2024-12-15' });
+
+        expect(result.totals.activities).toBe(4);
+        expect(result.totals.duration).toBe('5:15:00');
+        expect(result.totals.distance).toBe('124.0 km');
+        expect(result.totals.load).toBe(320);
+        expect(result.totals.activities_without_zones).toBe(1);
+
+        expect(result.by_sport.running.activities).toBe(2);
+        expect(result.by_sport.running.duration).toBe('1:45:00');
+        expect(result.by_sport.running.distance).toBe('18.5 km');
+        expect(result.by_sport.running.load).toBe(110);
+        expect(result.by_sport.running.activities_without_zones).toBe(1);
+        // Zones still come from the activities with detail
+        expect(result.by_sport.running.zones.pace?.map((z) => z.time)).toEqual(['0:15:00', '0:30:00']);
+
+        expect(result.by_sport.cycling.activities_without_zones).toBeUndefined();
+        expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(
+          expect.objectContaining({ oldest: '2024-12-01', newest: '2024-12-15', groupBy: 'all', type: undefined })
+        );
+      });
+
+      it('falls back to the activity list when the totals cover different activities', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockActivities);
+        // A sport-settings group wider than Domestique's sport: 3 activities, not 2
+        vi.mocked(mockIntervalsClient.getTotals).mockImplementation(async ({ type }) =>
+          type === 'Ride' ? row(3, { moving_time: 99999 }) : row(type ? 1 : 4, { moving_time: 99999 })
+        );
+
+        const result = await tools.getActivityTotals({ oldest: '2024-12-01', newest: '2024-12-15' });
+
+        // Ride totals rejected: the per-activity sum is kept
+        expect(result.by_sport.cycling.duration).toBe('3:30:00');
+        // Run totals match (1 activity) and are used
+        expect(result.by_sport.running.duration).toBe('27:46:39');
+        // Overall count (4) doesn't match the list (3): sum of the sports
+        expect(result.totals.duration).toBe('31:16:39');
+      });
+
+      it('falls back to the activity list when the totals call fails', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockActivities);
+        vi.mocked(mockIntervalsClient.getTotals).mockRejectedValue(new Error('boom'));
+
+        const result = await tools.getActivityTotals({ oldest: '2024-12-01', newest: '2024-12-15' });
+
+        expect(result.totals.duration).toBe('4:15:00');
+        expect(result.by_sport.cycling.duration).toBe('3:30:00');
+      });
+
+      it('sums per-sport totals when a sports filter is given', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockActivities);
+        vi.mocked(mockIntervalsClient.getTotals).mockResolvedValue(
+          row(2, { moving_time: 12600, distance: 105500, icu_training_load: 210 })
+        );
+
+        const result = await tools.getActivityTotals({
+          oldest: '2024-12-01',
+          newest: '2024-12-15',
+          sports: ['cycling'],
+        });
+
+        expect(mockIntervalsClient.getTotals).toHaveBeenCalledTimes(1);
+        expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(expect.objectContaining({ type: 'Ride' }));
+        expect(result.totals.duration).toBe('3:30:00');
+        expect(result.totals.distance).toBe('105.5 km');
+        expect(result.totals.load).toBe(210);
+      });
+    });
+
     it('orders zones by their position in the zone list, not by name', async () => {
       // Names that a name-matching sort would scramble: HR "Aerobic" sorts
       // after "Anaerobic"; pace "Zone 5a" matches nothing.

@@ -708,9 +708,11 @@ describe('IntervalsClient', () => {
       expect(result[0].unavailable).toBe(true);
       expect(result[0].unavailable_reason).toBe('STRAVA activities are not available via the API');
 
+      // Type and name survive so the stub can be bucketed by sport
+      expect(result[0].activity_type).toBe('Running');
+      expect(result[0].name).toBe('Morning Run');
+
       // All other fields should be undefined
-      expect(result[0].activity_type).toBeUndefined();
-      expect(result[0].name).toBeUndefined();
       expect(result[0].duration).toBeUndefined();
       expect(result[0].tss).toBeUndefined();
       expect(result[0].distance).toBeUndefined();
@@ -871,6 +873,79 @@ describe('IntervalsClient', () => {
       expect(result.form_interval_pacing).toBe(51);
     });
 
+    it('should surface power-model, W\' balance, gear and custom fields', async () => {
+      const activity = {
+        ...mockActivity,
+        icu_pm_cp: 264.6,
+        icu_pm_w_prime: 18450,
+        icu_pm_p_max: 980,
+        icu_max_wbal_depletion: 14200,
+        icu_joules_above_ftp: 85400,
+        polarization_index: 1.234,
+        total_elevation_loss: 512.4,
+        gear: { id: 'b123', name: 'Canyon Aeroad', distance: 1000 },
+        device_name: 'Garmin Edge 840',
+        tags: ['race-sim'],
+        FormScore: 40, // mapped field: stays out of custom_fields
+        WhoopWorkoutStrain: 14.567,
+        GutFeel: 'good',
+        Undefined: 3, // no definition: left out
+      };
+      const customItems = [
+        { id: 1, type: 'ACTIVITY_FIELD', name: 'Whoop Strain', content: { code: 'WhoopWorkoutStrain' } },
+        { id: 2, type: 'ACTIVITY_FIELD', name: 'Gut Feel', content: { code: 'GutFeel' } },
+        { id: 3, type: 'ACTIVITY_FIELD', name: 'Form Score', content: { code: 'FormScore' } },
+        { id: 4, type: 'INPUT_FIELD', name: 'Heat Adaptation Score', content: { code: 'HeatAdaptationScore' } },
+      ];
+      mockFetch.mockImplementation(async (url: string) => {
+        const path = new URL(url).pathname;
+        const body = path.endsWith('/custom-item')
+          ? customItems
+          : path.startsWith('/api/v1/activity/')
+            ? activity
+            : path.endsWith('/sport-settings')
+              ? mockSportSettings
+              : { athlete: { id: 'i12345', timezone: 'UTC' } };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+      const result = await client.getActivity('i113367711');
+
+      expect(result.activity_cp).toBe('265 W');
+      expect(result.w_prime).toBe('18 kJ');
+      expect(result.pmax).toBe('980 W');
+      expect(result.max_wbal_depletion).toBe('14 kJ');
+      expect(result.work_above_ftp).toBe('85 kJ');
+      expect(result.polarization_index).toBe(1.23);
+      expect(result.elevation_loss).toBe('512 m');
+      expect(result.gear).toBe('Canyon Aeroad');
+      expect(result.device).toBe('Garmin Edge 840');
+      expect(result.tags).toEqual(['race-sim']);
+      expect(result.form_score).toBe(40);
+      expect(result.custom_fields).toEqual([
+        { name: 'Whoop Strain', value: 14.57 },
+        { name: 'Gut Feel', value: 'good' },
+      ]);
+    });
+
+    it('should not fetch custom field definitions when the activity has no custom fields', async () => {
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve(mockActivity),
+        })
+        .mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve(mockSportSettings),
+        });
+
+      const result = await client.getActivity('i113367711');
+
+      expect(result.custom_fields).toBeUndefined();
+      const paths = mockFetch.mock.calls.map(([url]) => new URL(url as string).pathname);
+      expect(paths.some((p) => p.endsWith('/custom-item'))).toBe(false);
+    });
+
     it('should leave FORM Goggles fields undefined when not present on the activity', async () => {
       mockFetch
         .mockResolvedValueOnce({
@@ -890,6 +965,34 @@ describe('IntervalsClient', () => {
       expect(result.form_time_to_neutral).toBeUndefined();
       expect(result.form_set_pacing).toBeUndefined();
       expect(result.form_interval_pacing).toBeUndefined();
+    });
+  });
+
+  describe('getTotals', () => {
+    it('requests the totals endpoint with comma-separated fields and groupBy=all by default', async () => {
+      const response = {
+        groupBy: 'all',
+        rows: [],
+        totals: { activities: 2, activity: { moving_time: { count: 2, total: 5400 } } },
+      };
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(response) });
+
+      const result = await client.getTotals({
+        oldest: '2024-12-01',
+        newest: '2024-12-15',
+        activityFields: ['moving_time', 'distance'],
+        type: 'Ride',
+      });
+
+      expect(result.totals?.activity?.moving_time?.total).toBe(5400);
+      const url = new URL(mockFetch.mock.calls[0][0]);
+      expect(url.pathname).toBe('/api/v1/athlete/i12345/totals');
+      expect(url.searchParams.get('oldest')).toBe('2024-12-01');
+      expect(url.searchParams.get('newest')).toBe('2024-12-15');
+      expect(url.searchParams.get('groupBy')).toBe('all');
+      expect(url.searchParams.get('activityFields')).toBe('moving_time,distance');
+      expect(url.searchParams.get('type')).toBe('Ride');
+      expect(url.searchParams.has('wellnessFields')).toBe(false);
     });
   });
 

@@ -90,12 +90,16 @@ export interface NormalizedWorkout {
   ftp?: string; // e.g., "250 W"
   eftp?: string;
   activity_eftp?: string;
-  w_prime?: string; // e.g., "18000 J"
+  activity_cp?: string; // Critical power from this activity's power model, e.g. "265 W"
+  w_prime?: string; // W' from this activity's power model, e.g. "18 kJ"
   pmax?: string;
   lthr?: string; // e.g., "165 bpm"
+  polarization_index?: number;
 
   // Energy expenditure
   work?: string; // e.g., "1234 kJ"
+  work_above_ftp?: string; // e.g., "85 kJ"
+  max_wbal_depletion?: string; // Largest W' balance drop, e.g. "14 kJ"
   carbs_used?: string; // e.g., "180 g"
   carbs_intake?: string;
   carb_intake_rate?: string; // e.g., "75 g/h"; sourced from the Intervals.icu CarbIntakeRate custom field
@@ -145,6 +149,15 @@ export interface NormalizedWorkout {
   form_time_to_neutral?: number; // Time-to-neutral after inhaling
   form_set_pacing?: number; // Pacing consistency within a set
   form_interval_pacing?: number; // Pacing consistency within an interval
+
+  // The athlete's other Intervals.icu custom activity fields, by display name
+  custom_fields?: Array<{ name: string; value: string | number | boolean }>;
+
+  // Equipment and labels
+  gear?: string; // Gear name, e.g. "Canyon Aeroad"
+  device?: string; // Recording device, e.g. "Garmin Edge 840"
+  tags?: string[];
+  elevation_loss?: string; // e.g., "850 m"
 
   // Altitude
   average_altitude?: string; // e.g., "1234 m"
@@ -1839,6 +1852,8 @@ export interface SportTotals {
   sweet_spot_time?: string;
   /** Total coasting/recovery time (cycling only) */
   coasting?: string;
+  /** Activities whose detail (e.g. Strava imports) is missing from the zone distributions and Sweet Spot time. Only present if > 0. */
+  activities_without_zones?: number;
   /** Zone distributions for this sport */
   zones: {
     /** Power zone distribution (if available for this sport) */
@@ -1877,6 +1892,8 @@ export interface ActivityTotalsResponse {
     work?: string;
     /** Total coasting/recovery time (e.g., "3:45:00") */
     coasting: string;
+    /** Activities whose detail (e.g. Strava imports) is missing from the per-sport zone distributions. Only present if > 0. */
+    activities_without_zones?: number;
   };
   /** Breakdown by sport type */
   by_sport: {

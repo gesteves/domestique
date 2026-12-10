@@ -494,7 +494,7 @@ export class ToolRegistry {
     register({
       name: 'get_activity_totals',
       title: 'Activity Totals',
-      description: `Aggregate training totals over a date range — duration, distance, climbing, training load, calories — broken down per sport, with HR/power/pace zone distributions for each. Use for volume summaries (last 90 days, last year), polarized-vs-threshold balance checks, or cross-sport comparisons. Optional \`sports\` array filters which disciplines are included. Zone names reflect the athlete's current sport settings (e.g., "Endurance", "Sweet Spot"); date parameters accept ISO YYYY-MM-DD or natural language.`,
+      description: `Aggregate training totals over a date range — duration, distance, climbing, training load, calories — broken down per sport, with HR/power/pace zone distributions for each. Use for volume summaries (last 90 days, last year), polarized-vs-threshold balance checks, or cross-sport comparisons. Optional \`sports\` array filters which disciplines are included. Zone names reflect the athlete's current sport settings (e.g., "Endurance", "Sweet Spot"); date parameters accept ISO YYYY-MM-DD or natural language. Totals include activities imported from Strava, but their zones can't be read: \`activities_without_zones\` says how many are left out of the zone distributions.`,
       inputSchema: {
         oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
         newest: z.string().optional().describe('End date (defaults to today)'),

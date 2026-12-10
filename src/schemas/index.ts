@@ -205,9 +205,13 @@ const WorkoutSummaryZ = z.object({
   ftp: z.string().optional().describe('FTP used for this activity'),
   eftp: z.string().optional().describe('FTP estimated by Intervals.icu for the user'),
   activity_eftp: z.string().optional().describe('FTP estimated by Intervals.icu from this activity alone'),
-  w_prime: z.string().optional().describe("W' (W prime), anaerobic work capacity"),
-  pmax: z.string().optional().describe('Highest instant power producible for a very short duration'),
+  activity_cp: z.string().optional().describe("Critical power estimated by Intervals.icu from this activity's power model"),
+  w_prime: z.string().optional().describe("W' (W prime), anaerobic work capacity, from this activity's power model"),
+  pmax: z.string().optional().describe("Highest instant power producible for a very short duration, from this activity's power model"),
   work: z.string().optional().describe('Total work done'),
+  work_above_ftp: z.string().optional().describe('Work done above FTP'),
+  max_wbal_depletion: z.string().optional().describe("Largest drop in W' balance during the activity: how deep into anaerobic capacity the hardest effort went"),
+  polarization_index: z.number().optional().describe('Polarization index of the time-in-zone distribution; above 2.0 indicates a polarized distribution'),
   lthr: z.string().optional().describe('Lactate Threshold Heart Rate at time of activity'),
 
   average_heart_rate: z.string().optional().describe('Average heart rate across the entire activity'),
@@ -235,6 +239,7 @@ const WorkoutSummaryZ = z.object({
   tsb_at_activity: z.number().optional().describe('TSB (form) at time of activity'),
 
   elevation_gain: z.string().optional().describe('Elevation gain during the activity'),
+  elevation_loss: z.string().optional().describe('Elevation lost (descent) during the activity'),
   average_altitude: z.string().optional().describe('Average altitude'),
   min_altitude: z.string().optional().describe('Minimum altitude'),
   max_altitude: z.string().optional().describe('Maximum altitude'),
@@ -259,6 +264,15 @@ const WorkoutSummaryZ = z.object({
   form_time_to_neutral: z.number().optional().describe("FORM Goggles time-to-neutral score (0-100, higher is better) — how quickly the head returns to neutral after inhaling, vs the swimmer's 5-swim average"),
   form_set_pacing: z.number().optional().describe('FORM Goggles set pacing score (0-100, higher is better) — pacing consistency within a set'),
   form_interval_pacing: z.number().optional().describe('FORM Goggles interval pacing score (0-100, higher is better) — pacing consistency within an interval'),
+
+  custom_fields: z.array(z.object({
+    name: z.string().describe('Display name of the custom field in Intervals.icu'),
+    value: z.union([z.string(), z.number(), z.boolean()]).describe("Value on this activity, with the field's unit when it has one"),
+  }).passthrough()).optional().describe("The athlete's other Intervals.icu custom activity fields that have a value on this activity, by display name"),
+
+  gear: z.string().optional().describe('Name of the gear (bike, shoes) used'),
+  device: z.string().optional().describe('Device that recorded the activity'),
+  tags: z.array(z.string()).optional().describe('Tags on the activity in Intervals.icu'),
 
   is_indoor: z.boolean().optional().describe('Whether activity was indoor'),
   is_commute: z.boolean().optional().describe('Whether activity was marked as a commute'),
@@ -671,6 +685,7 @@ const SportTotalsZ = z.object({
   work: z.string().optional().describe('Work done for this sport (only present if > 0)'),
   coasting: z.string().optional().describe('Total coasting time for this sport (cycling only)'),
   sweet_spot_time: z.string().optional().describe('Total time in the Sweet Spot band. Overlaps the Tempo and Threshold power zones, so it is not part of zones.power'),
+  activities_without_zones: z.number().optional().describe('Activities (e.g. Strava imports) counted in this sport\'s totals whose detail the API withholds, so they are missing from the zone distributions and Sweet Spot time. Only present if > 0'),
   zones: z.object({
     power: z.array(ZoneTotalEntryZ).optional().describe('Power zone distribution (if available for this sport)'),
     pace: z.array(ZoneTotalEntryZ).optional().describe('Pace zone distribution (if available for this sport)'),
@@ -882,6 +897,7 @@ export const activityTotalsOutputSchema = {
     calories: z.string().optional().describe('Total calories burned'),
     work: z.string().optional().describe('Total work done (only present if > 0)'),
     coasting: z.string().optional().describe('Total coasting/recovery time'),
+    activities_without_zones: z.number().optional().describe('Activities (e.g. Strava imports) counted in these totals whose detail the API withholds, so they are missing from the per-sport zone distributions. Only present if > 0'),
   }).passthrough().describe('Aggregated totals across all activities. Zone breakdowns are per-sport in by_sport[*].zones, since zones differ by sport'),
   by_sport: z.record(z.string(), SportTotalsZ).describe('Breakdown by sport type. Keys are sport names (cycling, running, swimming, etc.)'),
 } as const;

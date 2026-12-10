@@ -199,6 +199,63 @@ interface IntervalsWeatherConfig {
 }
 
 // Sport settings from /sport-settings endpoint
+/** Count, sum, mean and population standard deviation of one field over a group. */
+export interface IntervalsTotalsStats {
+  count?: number;
+  total?: number;
+  avg?: number;
+  stddev?: number;
+}
+
+/** One group (or the whole range) from GET /athlete/{id}/totals. */
+export interface IntervalsTotalsRow {
+  date?: string;
+  activities?: number;
+  activity?: Record<string, IntervalsTotalsStats>;
+  wellness?: Record<string, IntervalsTotalsStats>;
+}
+
+/** Response of GET /athlete/{id}/totals. */
+export interface IntervalsTotals {
+  unknownActivityFields?: string[];
+  unknownWellnessFields?: string[];
+  oldest?: string;
+  newest?: string;
+  groupBy?: 'day' | 'week' | 'month' | 'year' | 'all';
+  rows?: IntervalsTotalsRow[];
+  totals?: IntervalsTotalsRow;
+}
+
+/** A custom item (chart, custom field, etc.) from GET /athlete/{id}/custom-item. */
+interface IntervalsCustomItem {
+  id?: number;
+  type?: string; // e.g. ACTIVITY_FIELD, INPUT_FIELD (wellness), INTERVAL_FIELD
+  name?: string;
+  description?: string;
+  content?: { code?: unknown; units?: unknown; [key: string]: unknown };
+}
+
+/** A custom field definition, keyed by its code in API payloads. */
+export interface CustomFieldDefinition {
+  code: string;
+  name: string;
+  units?: string;
+}
+
+/**
+ * Activity custom fields Domestique already emits under their own names
+ * (FORM swim scores, carb intake rate); left out of `custom_fields`.
+ */
+const MAPPED_ACTIVITY_CUSTOM_FIELDS = new Set([
+  'FormScore',
+  'FormHeadPitch',
+  'FormPeakHeadRoll',
+  'FormTimeToNeutral',
+  'FormSetPacing',
+  'FormIntervalPacing',
+  'CarbIntakeRate',
+]);
+
 interface IntervalsSportSettings {
   id: number;
   athlete_id: string;
@@ -283,8 +340,15 @@ interface IntervalsActivity {
 
   // Advanced power metrics
   icu_joules_above_ftp?: number;
-  icu_max_wbal_depletion?: number;
+  icu_max_wbal_depletion?: number; // Largest W' balance drop, in joules
   polarization_index?: number;
+
+  // Elevation lost (descent)
+  total_elevation_loss?: number;
+
+  // Equipment and labels
+  gear?: { id?: string; name?: string; distance?: number; primary?: boolean };
+  tags?: string[];
 
   // Gradient adjusted pace & stride
   gap?: number; // gradient adjusted speed (m/s)
@@ -843,6 +907,11 @@ export class IntervalsClient {
     }, ATHLETE_SETTINGS_TTL_MS);
   }
 
+  private fetchCustomItemsCached = memoize(
+    () => this.fetch<IntervalsCustomItem[]>('/custom-item'),
+    ATHLETE_SETTINGS_TTL_MS
+  );
+
   constructor(config: IntervalsConfig) {
     this.config = config;
     // Intervals.icu uses API key as password with "API_KEY" as username
@@ -978,6 +1047,26 @@ export class IntervalsClient {
     }
 
     return result;
+  }
+
+  /**
+   * Get the athlete's custom activity fields (type ACTIVITY_FIELD) with the
+   * code they're stored under on activities. Memoized; returns [] on error so
+   * activity normalization never fails because of it.
+   */
+  async getActivityCustomFields(): Promise<CustomFieldDefinition[]> {
+    try {
+      const items = await this.fetchCustomItemsCached();
+      return items.flatMap((item) => {
+        const code = item.content?.code;
+        if (item.type !== 'ACTIVITY_FIELD' || typeof code !== 'string' || !code || !item.name) return [];
+        const units = item.content?.units;
+        return [{ code, name: item.name, ...(typeof units === 'string' && units.trim() ? { units: units.trim() } : {}) }];
+      });
+    } catch (error) {
+      logWarn('Intervals', 'Error fetching custom fields; activities will omit custom_fields', error);
+      return [];
+    }
   }
 
   /**
@@ -1846,6 +1935,47 @@ export class IntervalsClient {
   }
 
   /**
+   * Get Intervals.icu's own totals of activity (and optionally wellness)
+   * fields over a date range. Unlike summing the activities list, this
+   * includes activities imported from Strava, whose detail the API withholds.
+   *
+   * @param params.oldest - Local date (YYYY-MM-DD) of the oldest data to include
+   * @param params.newest - Local date (YYYY-MM-DD) of the newest data to include, inclusive
+   * @param params.activityFields - Activity fields to total, e.g. moving_time, distance
+   * @param params.wellnessFields - Wellness fields to total, e.g. restingHR, sleepSecs
+   * @param params.groupBy - Row grouping; defaults to 'all' (one row for the range)
+   * @param params.type - Intervals.icu activity type; selects the athlete's
+   *   sport-settings group that contains it (e.g. 'Ride' also covers VirtualRide)
+   */
+  async getTotals(params: {
+    oldest: string;
+    newest: string;
+    activityFields?: string[];
+    wellnessFields?: string[];
+    groupBy?: 'day' | 'week' | 'month' | 'year' | 'all';
+    type?: string;
+  }): Promise<IntervalsTotals> {
+    const query: Record<string, string> = {
+      oldest: params.oldest,
+      newest: params.newest,
+      groupBy: params.groupBy ?? 'all',
+    };
+    if (params.activityFields?.length) query.activityFields = params.activityFields.join(',');
+    if (params.wellnessFields?.length) query.wellnessFields = params.wellnessFields.join(',');
+    if (params.type) query.type = params.type;
+
+    const totals = await this.fetch<IntervalsTotals>('/totals', query, {
+      operation: 'fetch totals',
+    });
+
+    const unknown = [...(totals.unknownActivityFields ?? []), ...(totals.unknownWellnessFields ?? [])];
+    if (unknown.length > 0) {
+      logWarn('Intervals', `Totals ignored unknown fields: ${unknown.join(', ')}`);
+    }
+    return totals;
+  }
+
+  /**
    * Get fitness metrics (CTL/ATL/TSB) for a date range
    */
   async getFitnessMetrics(
@@ -2239,6 +2369,40 @@ export class IntervalsClient {
     };
   }
 
+  /**
+   * Values of the athlete's custom activity fields on this activity, by
+   * display name, leaving out the ones emitted under their own names. Custom
+   * field codes are PascalCase while built-in fields are snake_case, so the
+   * field definitions are only fetched when such a key is present.
+   */
+  private async resolveActivityCustomFields(
+    activity: IntervalsActivity
+  ): Promise<Array<{ name: string; value: string | number | boolean }> | undefined> {
+    const raw = activity as unknown as Record<string, unknown>;
+    const candidates = Object.keys(raw).filter(
+      (key) => /^[A-Z][A-Za-z0-9]*$/.test(key) && !MAPPED_ACTIVITY_CUSTOM_FIELDS.has(key) && raw[key] != null
+    );
+    if (candidates.length === 0) return undefined;
+
+    const definitions = await this.getActivityCustomFields();
+    const byCode = new Map(definitions.map((d) => [d.code, d]));
+    const fields: Array<{ name: string; value: string | number | boolean }> = [];
+    for (const code of candidates) {
+      const definition = byCode.get(code);
+      const value = raw[code];
+      if (!definition) continue;
+      if (typeof value === 'number') {
+        if (!Number.isFinite(value)) continue;
+        const rounded = roundTo(value, 2) ?? value;
+        fields.push({ name: definition.name, value: definition.units ? `${rounded} ${definition.units}` : rounded });
+      } else if (typeof value === 'string' || typeof value === 'boolean') {
+        if (value === '') continue;
+        fields.push({ name: definition.name, value });
+      }
+    }
+    return fields.length > 0 ? fields : undefined;
+  }
+
   private async normalizeActivity(
     activity: IntervalsActivity,
     options?: { skipExpensiveCalls?: boolean }
@@ -2253,6 +2417,10 @@ export class IntervalsClient {
       return {
         id: activity.id,
         start_time: localStringToISO8601WithTimezone(activity.start_date_local, timezone),
+        // The stub still carries the type and name, which is enough to bucket
+        // it by sport (e.g. in activity totals).
+        ...(activity.type ? { activity_type: normalizeActivityType(activity.type) } : {}),
+        ...(activity.name ? { name: activity.name } : {}),
         source: 'strava',
         unavailable: true,
         unavailable_reason: activity._note || 'This workout data is not available via the API',
@@ -2397,6 +2565,8 @@ export class IntervalsClient {
     // Get athlete timezone for formatting start_time
     const timezone = await this.getAthleteTimezone();
 
+    const customFields = await this.resolveActivityCustomFields(activity);
+
     const activityType = activity.type ?? '';
     const normalizedPowerVal = activity.icu_weighted_avg_watts ?? activity.weighted_avg_watts;
     const averagePowerVal = activity.icu_average_watts ?? activity.average_watts;
@@ -2429,6 +2599,9 @@ export class IntervalsClient {
       elevation_gain: activity.total_elevation_gain != null
         ? formatLength(activity.total_elevation_gain)
         : undefined,
+      elevation_loss: activity.total_elevation_loss != null
+        ? formatLength(activity.total_elevation_loss)
+        : undefined,
       calories: activity.calories != null ? formatCalories(activity.calories) : undefined,
 
       // Load, intensity, and perceived effort
@@ -2456,9 +2629,17 @@ export class IntervalsClient {
       average_power: averagePowerVal != null ? formatPower(averagePowerVal) : undefined,
       variability_index: roundTo(variabilityIndex, 2),
       work: joulesTotal != null ? formatEnergyKJ(joulesTotal / 1000) : undefined,
+      work_above_ftp:
+        activity.icu_joules_above_ftp != null ? formatEnergyKJ(activity.icu_joules_above_ftp / 1000) : undefined,
+      max_wbal_depletion:
+        activity.icu_max_wbal_depletion != null ? formatEnergyKJ(activity.icu_max_wbal_depletion / 1000) : undefined,
       ftp: activity.icu_ftp != null ? formatPower(activity.icu_ftp) : undefined,
       eftp: activity.icu_eftp != null ? formatPower(activity.icu_eftp) : undefined,
       activity_eftp: activity.icu_pm_ftp != null ? formatPower(activity.icu_pm_ftp) : undefined,
+      activity_cp: activity.icu_pm_cp != null ? formatPower(activity.icu_pm_cp) : undefined,
+      w_prime: activity.icu_pm_w_prime != null ? formatEnergyKJ(activity.icu_pm_w_prime / 1000) : undefined,
+      pmax: activity.icu_pm_p_max != null ? formatPower(activity.icu_pm_p_max) : undefined,
+      polarization_index: roundTo(activity.polarization_index, 2),
       rolling_ftp: activity.icu_rolling_ftp != null ? formatPower(activity.icu_rolling_ftp) : undefined,
       rolling_ftp_delta:
         activity.icu_rolling_ftp_delta != null ? formatPower(activity.icu_rolling_ftp_delta) : undefined,
@@ -2505,6 +2686,9 @@ export class IntervalsClient {
       form_set_pacing: activity.FormSetPacing,
       form_interval_pacing: activity.FormIntervalPacing,
 
+      // The athlete's other custom activity fields, by display name
+      custom_fields: customFields,
+
       // Zones (as of the activity) and heat strain
       hr_zones: hrZones,
       power_zones: powerZones,
@@ -2549,6 +2733,11 @@ export class IntervalsClient {
       notes,
       intervals,
       interval_groups: intervalGroups,
+
+      // Equipment and labels
+      gear: activity.gear?.name || undefined,
+      device: activity.device_name || undefined,
+      tags: activity.tags?.length ? activity.tags : undefined,
 
       // Provenance and links
       source: 'intervals.icu',
