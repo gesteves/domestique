@@ -1,17 +1,19 @@
-import { validateEnvironment, getConfig } from './auth/middleware.js';
-import { startServer } from './server.js';
-import { initBugsnag, logInfo, logError } from './utils/logger.js';
+import { validateEnvironment, getConfig } from '../auth/middleware.js';
+import { initBugsnag, logInfo, logError } from '../utils/logger.js';
+import { getApp } from './app.js';
 
-async function main() {
+/**
+ * Process startup: error reporting, environment validation, a summary of the
+ * configured integrations, and the workout analysis queue sweep. Exits the
+ * process when the environment is invalid, so a misconfigured deploy fails
+ * its health check instead of serving errors.
+ */
+export async function startServer(): Promise<void> {
   try {
-    // Initialize error reporting
     initBugsnag();
-
-    // Validate environment variables before starting
     validateEnvironment();
 
     const config = getConfig();
-
     logInfo('Startup', 'Starting Domestique MCP Server...');
     logInfo('Startup', `Intervals.icu: configured for athlete ${config.intervals.athleteId}`);
     logInfo('Startup', `Whoop: ${config.whoop ? 'configured' : 'not configured'}`);
@@ -24,11 +26,14 @@ async function main() {
     logInfo('Startup', `Google Geocoding: ${config.googleGeocoding ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Time Zone: ${config.googleTimezone ? 'configured' : 'not configured'}`);
 
-    await startServer({ port: config.port });
+    const queue = getApp().workoutAnalysisQueue;
+    if (queue) {
+      queue.start();
+      logInfo('Server', 'Workout analysis queue started');
+    }
+    logInfo('Server', `MCP endpoint: http://localhost:${config.port}/mcp`);
   } catch (error) {
     logError('Startup', 'Failed to start server', error);
     process.exit(1);
   }
 }
-
-main();

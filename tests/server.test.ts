@@ -1,19 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createServer } from 'http';
 import { z } from 'zod';
 import {
   CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
   PROTOCOL_VERSION_META_KEY,
 } from '@modelcontextprotocol/server';
-import { createServer as createExpressServer } from '../src/server.js';
+import { createApp } from '../src/http/app.js';
+import { createAppFetch } from './helpers/app-fetch.js';
 
 // Mock the auth middleware (keep the real Origin validator)
 vi.mock('../src/auth/middleware.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/auth/middleware.js')>();
   return {
     ...actual,
-    validateToken: vi.fn((req: any, res: any, next: any) => next()),
+    rejectInvalidToken: vi.fn(() => undefined),
     getConfig: vi.fn(() => ({
       port: 3000,
       mcpAuthToken: 'test-token',
@@ -114,32 +114,17 @@ async function readJsonRpc(response: Response): Promise<any> {
 }
 
 describe('Server', () => {
-  let server: ReturnType<typeof createServer>;
-  let baseUrl: string;
+  let appFetch: ReturnType<typeof createAppFetch>;
+  const baseUrl = 'http://localhost';
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks();
-    const app = await createExpressServer({ port: 3000 });
-    
-    // Create a real HTTP server for testing
-    server = createServer(app);
-    await new Promise<void>((resolve) => {
-      server.listen(0, () => resolve());
-    });
-    const address = server.address();
-    const port = typeof address === 'object' && address ? address.port : 3000;
-    baseUrl = `http://localhost:${port}`;
-  });
-
-  afterEach(async () => {
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve());
-    });
+    appFetch = createAppFetch(createApp());
   });
 
   describe('Health endpoint', () => {
     it('should return healthy status', async () => {
-      const response = await fetch(`${baseUrl}/health`);
+      const response = await appFetch(`${baseUrl}/health`);
       const body = await response.json();
 
       expect(response.status).toBe(200);
@@ -148,14 +133,14 @@ describe('Server', () => {
     });
 
     it('should not require authentication', async () => {
-      const response = await fetch(`${baseUrl}/health`);
+      const response = await appFetch(`${baseUrl}/health`);
       expect(response.status).toBe(200);
     });
   });
 
   describe('MCP endpoint (2026-07-28)', () => {
     it('answers server/discover with supported versions', async () => {
-      const response = await fetch(`${baseUrl}/mcp`, modernRequest('server/discover'));
+      const response = await appFetch(`${baseUrl}/mcp`, modernRequest('server/discover'));
       const body = await readJsonRpc(response);
 
       expect(response.status).toBe(200);
@@ -164,7 +149,7 @@ describe('Server', () => {
     });
 
     it('lists tools with cache hints and no session header', async () => {
-      const response = await fetch(`${baseUrl}/mcp`, modernRequest('tools/list'));
+      const response = await appFetch(`${baseUrl}/mcp`, modernRequest('tools/list'));
       const body = await readJsonRpc(response);
 
       expect(response.status).toBe(200);
@@ -177,7 +162,7 @@ describe('Server', () => {
     });
 
     it('calls a tool and returns structuredContent', async () => {
-      const response = await fetch(
+      const response = await appFetch(
         `${baseUrl}/mcp`,
         modernRequest('tools/call', { name: 'echo', arguments: { text: 'hi' } })
       );
@@ -189,7 +174,7 @@ describe('Server', () => {
     });
 
     it('rejects a header/body mismatch with HeaderMismatch (-32020)', async () => {
-      const response = await fetch(
+      const response = await appFetch(
         `${baseUrl}/mcp`,
         modernRequest('tools/list', {}, { 'Mcp-Method': 'prompts/list' })
       );
@@ -208,7 +193,7 @@ describe('Server', () => {
     };
 
     it('serves initialize statelessly, without minting a session', async () => {
-      const response = await fetch(`${baseUrl}/mcp`, {
+      const response = await appFetch(`${baseUrl}/mcp`, {
         method: 'POST',
         headers: legacyHeaders,
         body: JSON.stringify({
@@ -231,7 +216,7 @@ describe('Server', () => {
     });
 
     it('ignores a stale session ID instead of returning 404', async () => {
-      const response = await fetch(`${baseUrl}/mcp`, {
+      const response = await appFetch(`${baseUrl}/mcp`, {
         method: 'POST',
         headers: {
           ...legacyHeaders,
@@ -247,7 +232,7 @@ describe('Server', () => {
     });
 
     it('returns 405 for GET (no standalone SSE stream)', async () => {
-      const response = await fetch(`${baseUrl}/mcp`, {
+      const response = await appFetch(`${baseUrl}/mcp`, {
         method: 'GET',
         headers: { Accept: 'text/event-stream', Authorization: 'Bearer test-token' },
       });
@@ -261,7 +246,7 @@ describe('Server', () => {
       ['http://localhost:6274'],
       ['https://claude.example'],
     ])('allows Origin %s', async (origin) => {
-      const response = await fetch(
+      const response = await appFetch(
         `${baseUrl}/mcp`,
         modernRequest('server/discover', {}, { Origin: origin })
       );
@@ -269,7 +254,7 @@ describe('Server', () => {
     });
 
     it('rejects an unlisted Origin with 403', async () => {
-      const response = await fetch(
+      const response = await appFetch(
         `${baseUrl}/mcp`,
         modernRequest('server/discover', {}, { Origin: 'https://evil.example' })
       );
@@ -279,7 +264,7 @@ describe('Server', () => {
 
   describe('Root redirect', () => {
     it('should redirect to GitHub repository', async () => {
-      const response = await fetch(`${baseUrl}/`, {
+      const response = await appFetch(`${baseUrl}/`, {
         redirect: 'manual',
       });
 
@@ -290,7 +275,7 @@ describe('Server', () => {
 
   describe('Privacy policy', () => {
     it('serves the privacy policy as HTML without authentication', async () => {
-      const response = await fetch(`${baseUrl}/privacy`);
+      const response = await appFetch(`${baseUrl}/privacy`);
       const body = await response.text();
 
       expect(response.status).toBe(200);
@@ -307,7 +292,7 @@ describe('Server', () => {
       ['POST', '/api/activities/descriptions'],
       ['POST', '/admin/notify-tools-changed'],
     ])('%s %s returns 404', async (method, path) => {
-      const response = await fetch(`${baseUrl}${path}`, {
+      const response = await appFetch(`${baseUrl}${path}`, {
         method,
         headers: {
           Authorization: 'Bearer test-secret',
@@ -320,14 +305,14 @@ describe('Server', () => {
     });
 
     it('does not mount POST /webhooks/whoop when Whoop is not configured', async () => {
-      const response = await fetch(`${baseUrl}/webhooks/whoop`, { method: 'POST', body: '{}' });
+      const response = await appFetch(`${baseUrl}/webhooks/whoop`, { method: 'POST', body: '{}' });
       expect(response.status).toBe(404);
     });
   });
 
   describe('OAuth callback endpoint', () => {
     it('should display authorization code when provided', async () => {
-      const response = await fetch(`${baseUrl}/callback?code=test-auth-code`);
+      const response = await appFetch(`${baseUrl}/callback?code=test-auth-code`);
       const body = await response.text();
 
       expect(response.status).toBe(200);
@@ -339,7 +324,7 @@ describe('Server', () => {
     });
 
     it('should display error when OAuth error is returned', async () => {
-      const response = await fetch(
+      const response = await appFetch(
         `${baseUrl}/callback?error=access_denied&error_description=User+denied+access`
       );
       const body = await response.text();
@@ -352,7 +337,7 @@ describe('Server', () => {
     });
 
     it('should display info message when no code or error present', async () => {
-      const response = await fetch(`${baseUrl}/callback`);
+      const response = await appFetch(`${baseUrl}/callback`);
       const body = await response.text();
 
       expect(response.status).toBe(200);
@@ -363,13 +348,13 @@ describe('Server', () => {
     });
 
     it('should not require authentication', async () => {
-      const response = await fetch(`${baseUrl}/callback`);
+      const response = await appFetch(`${baseUrl}/callback`);
       expect(response.status).toBe(200);
     });
 
     it('HTML-escapes the error description (no reflected XSS)', async () => {
       const payload = encodeURIComponent('<script>alert(1)</script>');
-      const response = await fetch(`${baseUrl}/callback?error=x&error_description=${payload}`);
+      const response = await appFetch(`${baseUrl}/callback?error=x&error_description=${payload}`);
       const body = await response.text();
 
       expect(body).not.toContain('<script>alert(1)</script>');
@@ -378,7 +363,7 @@ describe('Server', () => {
 
     it('HTML-escapes the code so it cannot break out of the input attribute', async () => {
       const payload = encodeURIComponent('"><img src=x onerror=alert(1)>');
-      const response = await fetch(`${baseUrl}/callback?code=${payload}`);
+      const response = await appFetch(`${baseUrl}/callback?code=${payload}`);
       const body = await response.text();
 
       expect(body).not.toContain('"><img');
@@ -386,7 +371,7 @@ describe('Server', () => {
     });
 
     it('handles a repeated query parameter without crashing', async () => {
-      const response = await fetch(`${baseUrl}/callback?code=a&code=b`);
+      const response = await appFetch(`${baseUrl}/callback?code=a&code=b`);
       const body = await response.text();
       expect(response.status).toBe(200);
       expect(body).toContain('value="a"');

@@ -1,5 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createServer as createHttpServer, type Server } from 'http';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHmac } from 'crypto';
 import { FakeRedis } from './fake-redis.js';
 
@@ -19,7 +18,7 @@ vi.mock('../../src/auth/middleware.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/auth/middleware.js')>();
   return {
     ...actual,
-    validateToken: vi.fn((_req: any, _res: any, next: any) => next()),
+    rejectInvalidToken: vi.fn(() => undefined),
     getConfig: vi.fn(() => ({
       port: 3000,
       mcpAuthToken: 'test-token',
@@ -42,25 +41,18 @@ vi.mock('../../src/tools/index.js', () => ({
   }),
 }));
 
-import { createServer } from '../../src/server.js';
+import { createApp } from '../../src/http/app.js';
+import { createAppFetch } from '../helpers/app-fetch.js';
 import { PENDING_KEY } from '../../src/webhooks/workout-analysis-queue.js';
 
 describe('server wiring for the Whoop webhook', () => {
-  let server: Server;
-  let base: string;
+  let appFetch: ReturnType<typeof createAppFetch>;
+  const base = 'http://localhost';
 
-  beforeEach(async () => {
+  beforeEach(() => {
     redis.strings.clear();
     redis.zsets.clear();
-    const app = await createServer({ port: 0 });
-    server = createHttpServer(app);
-    await new Promise<void>((resolve) => server.listen(0, () => resolve()));
-    const address = server.address();
-    base = `http://localhost:${typeof address === 'object' && address ? address.port : 0}`;
-  });
-
-  afterEach(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    appFetch = createAppFetch(createApp());
   });
 
   it('verifies the HMAC over the raw body and queues the workout', async () => {
@@ -69,7 +61,7 @@ describe('server wiring for the Whoop webhook', () => {
     const ts = String(Date.now());
     const signature = createHmac('sha256', SECRET).update(ts).update(body).digest('base64');
 
-    const response = await fetch(`${base}/webhooks/whoop`, {
+    const response = await appFetch(`${base}/webhooks/whoop`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -82,19 +74,22 @@ describe('server wiring for the Whoop webhook', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(fakeWhoop.getUserId).toHaveBeenCalled();
-    // The kicked sweep may already have dropped the not-found workout; either
-    // way the webhook reached the queue.
-    await vi.waitFor(() => expect(fakeWhoop.getWorkoutById).toHaveBeenCalledWith('w-1'));
-    expect(await redis.zScore(PENDING_KEY, 'w-1')).toBeNull();
+    // The webhook reached the queue: the kicked sweep looks the workout up,
+    // finds it gone, and drops the entry. Wait for the drop itself; the lookup
+    // happens before it, while the entry is still leased.
+    await vi.waitFor(async () => {
+      expect(fakeWhoop.getWorkoutById).toHaveBeenCalledWith('w-1');
+      expect(await redis.zScore(PENDING_KEY, 'w-1')).toBeNull();
+    });
   });
 
-  it('still parses JSON bodies on other routes', async () => {
-    const response = await fetch(`${base}/mcp`, {
+  it('serves /mcp alongside the webhook', async () => {
+    const response = await appFetch(`${base}/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: {} }),
     });
-    // The raw-body route is mounted first; /mcp must still get the parsed JSON.
+    // Each route reads its own body; the webhook's raw read must not affect /mcp.
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('"result":{},"jsonrpc":"2.0","id":1');
   });

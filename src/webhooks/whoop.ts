@@ -1,9 +1,11 @@
-import type { Request, Response } from 'express';
 import { createHmac } from 'crypto';
 import { secureCompare } from '../auth/middleware.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { getRedisClient } from '../utils/redis.js';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
+
+/** Largest webhook body accepted; Whoop's payloads are a few hundred bytes. */
+export const MAX_BODY_BYTES = 64 * 1024;
 
 /** Maximum clock skew tolerated between Whoop's signing timestamp and our clock. */
 export const MAX_TIMESTAMP_SKEW_MS = 5 * 60 * 1000;
@@ -77,49 +79,49 @@ export function isFreshTimestamp(timestampHeader: string, now: number = Date.now
   return Number.isFinite(timestamp) && Math.abs(now - timestamp) <= MAX_TIMESTAMP_SKEW_MS;
 }
 
+/** Read the raw body, or `null` when it is over {@link MAX_BODY_BYTES}. */
+async function readRawBody(req: Request): Promise<Buffer | null> {
+  const declared = Number(req.headers.get('content-length') ?? '0');
+  if (declared > MAX_BODY_BYTES) return null;
+  const raw = Buffer.from(await req.arrayBuffer());
+  return raw.length > MAX_BODY_BYTES ? null : raw;
+}
+
 /**
- * Express handler for POST /webhooks/whoop. Mount it with `express.raw()`
- * ahead of `express.json()`: the HMAC covers the raw bytes.
+ * Handler for POST /webhooks/whoop. It reads the raw body itself: the HMAC
+ * covers the exact bytes Whoop sent.
  *
  * Responses: 401 bad signature or stale timestamp; 400 malformed payload;
- * 403 another Whoop user; 500 when the user check, Redis, or a handler
- * fails (Whoop retries); 200 otherwise, including events with no handler and
- * repeats of a trace ID already handled.
+ * 413 oversized body; 403 another Whoop user; 500 when the user check, Redis,
+ * or a handler fails (Whoop retries); 200 otherwise, including events with no
+ * handler and repeats of a trace ID already handled.
  */
 export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
-  return async (req: Request, res: Response): Promise<void> => {
-    const rawBody = req.body as unknown;
-    if (!Buffer.isBuffer(rawBody)) {
-      logError('WhoopWebhook', 'Handler invoked without a raw Buffer body — check route middleware');
-      res.status(500).json({ error: 'Server configuration error' });
-      return;
-    }
-
-    const signatureHeader = req.header('X-WHOOP-Signature') ?? '';
-    const timestampHeader = req.header('X-WHOOP-Signature-Timestamp') ?? '';
+  return async (req: Request): Promise<Response> => {
+    const signatureHeader = req.headers.get('X-WHOOP-Signature') ?? '';
+    const timestampHeader = req.headers.get('X-WHOOP-Signature-Timestamp') ?? '';
     if (!signatureHeader || !timestampHeader) {
-      res.status(401).json({ error: 'Missing Whoop signature headers' });
-      return;
+      return Response.json({ error: 'Missing Whoop signature headers' }, { status: 401 });
     }
     if (!isFreshTimestamp(timestampHeader)) {
-      res.status(401).json({ error: 'Stale or invalid signature timestamp' });
-      return;
+      return Response.json({ error: 'Stale or invalid signature timestamp' }, { status: 401 });
+    }
+    const rawBody = await readRawBody(req);
+    if (!rawBody) {
+      return Response.json({ error: 'Payload too large' }, { status: 413 });
     }
     if (!verifyWhoopSignature(rawBody, timestampHeader, signatureHeader, deps.clientSecret)) {
-      res.status(401).json({ error: 'Invalid Whoop signature' });
-      return;
+      return Response.json({ error: 'Invalid Whoop signature' }, { status: 401 });
     }
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawBody.toString('utf8'));
     } catch {
-      res.status(400).json({ error: 'Invalid JSON body' });
-      return;
+      return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
     if (!isWhoopWebhookPayload(parsed)) {
-      res.status(400).json({ error: 'Malformed Whoop webhook payload' });
-      return;
+      return Response.json({ error: 'Malformed Whoop webhook payload' }, { status: 400 });
     }
     const payload = parsed;
 
@@ -128,8 +130,7 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
       expectedUserId = await deps.whoop.getUserId();
     } catch (error) {
       logWarn('WhoopWebhook', 'Failed to resolve the authenticated Whoop user_id', error);
-      res.status(500).json({ error: 'Unable to verify user identity' });
-      return;
+      return Response.json({ error: 'Unable to verify user identity' }, { status: 500 });
     }
     if (payload.user_id !== expectedUserId) {
       logWarn(
@@ -137,15 +138,13 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
         `Rejecting event for user_id=${payload.user_id} ` +
         `(expected ${expectedUserId}, type=${payload.type}, trace=${payload.trace_id})`
       );
-      res.status(403).json({ error: 'user_id does not match configured athlete' });
-      return;
+      return Response.json({ error: 'user_id does not match configured athlete' }, { status: 403 });
     }
 
     const handlers = deps.handlers[payload.type as WhoopWebhookEventType] ?? [];
     if (handlers.length === 0) {
       logInfo('WhoopWebhook', `Ignoring ${payload.type} (id=${payload.id}, trace=${payload.trace_id})`);
-      res.status(200).json({ ok: true, ignored: true });
-      return;
+      return Response.json({ ok: true, ignored: true });
     }
 
     // A replay inside the signature window would run the handlers again. Key
@@ -162,14 +161,12 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
         });
         if (fresh !== 'OK') {
           logInfo('WhoopWebhook', `Repeated ${payload.type} (id=${payload.id}, trace=${payload.trace_id})`);
-          res.status(200).json({ ok: true, duplicate: true });
-          return;
+          return Response.json({ ok: true, duplicate: true });
         }
       }
     } catch (error) {
       logWarn('WhoopWebhook', 'Redis unavailable for trace dedupe', error);
-      res.status(500).json({ error: 'Temporarily unavailable' });
-      return;
+      return Response.json({ error: 'Temporarily unavailable' }, { status: 500 });
     }
 
     logInfo('WhoopWebhook', `Received ${payload.type} (id=${payload.id}, trace=${payload.trace_id})`);
@@ -181,9 +178,8 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
       logError('WhoopWebhook', `Handling ${payload.type} (id=${payload.id}) failed`, error);
       // Let Whoop's retry through the dedupe.
       await redis?.del(traceKey).catch(() => undefined);
-      res.status(500).json({ error: 'Processing failed' });
-      return;
+      return Response.json({ error: 'Processing failed' }, { status: 500 });
     }
-    res.status(200).json({ ok: true });
+    return Response.json({ ok: true });
   };
 }

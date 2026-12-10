@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { Request, Response, NextFunction } from 'express';
 import {
-  validateToken,
+  rejectInvalidToken,
+  rejectDisallowedOrigin,
   validateEnvironment,
   getConfig,
 } from '../../src/auth/middleware.js';
@@ -18,87 +18,71 @@ describe('auth/middleware', () => {
     process.env = originalEnv;
   });
 
-  describe('validateToken', () => {
-    let mockReq: Partial<Request>;
-    let mockRes: Partial<Response>;
-    let mockNext: NextFunction;
-    let jsonMock: ReturnType<typeof vi.fn>;
-    let statusMock: ReturnType<typeof vi.fn>;
+  describe('rejectInvalidToken', () => {
+    function request(query = '', headers: Record<string, string> = {}) {
+      return new Request(`http://localhost/mcp${query}`, { headers });
+    }
 
-    beforeEach(() => {
-      jsonMock = vi.fn();
-      statusMock = vi.fn().mockReturnValue({ json: jsonMock });
+    async function errorOf(response: Response | undefined) {
+      expect(response).toBeDefined();
+      return { status: response!.status, body: await response!.json() };
+    }
 
-      mockReq = {
-        headers: {},
-        query: {},
-      };
-      mockRes = {
-        status: statusMock,
-        json: jsonMock,
-      };
-      mockNext = vi.fn();
-    });
-
-    it('should call next() with valid token', () => {
+    it('accepts a valid token in the query string', () => {
       process.env.MCP_AUTH_TOKEN = 'valid-secret-token';
-      mockReq.query = { token: 'valid-secret-token' };
-
-      validateToken(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
-      expect(statusMock).not.toHaveBeenCalled();
+      expect(rejectInvalidToken(request('?token=valid-secret-token'))).toBeUndefined();
     });
 
-    it('should return 401 when token is missing', () => {
+    it('accepts a valid Bearer token, which takes precedence over the query string', () => {
       process.env.MCP_AUTH_TOKEN = 'valid-secret-token';
-      mockReq.query = {};
-
-      validateToken(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(statusMock).toHaveBeenCalledWith(401);
-      expect(jsonMock).toHaveBeenCalledWith({ error: 'Authentication token required' });
-      expect(mockNext).not.toHaveBeenCalled();
+      expect(
+        rejectInvalidToken(request('?token=wrong', { Authorization: 'Bearer valid-secret-token' }))
+      ).toBeUndefined();
     });
 
-    it('should return 403 when token is invalid', () => {
+    it('should return 401 when token is missing', async () => {
       process.env.MCP_AUTH_TOKEN = 'valid-secret-token';
-      mockReq.query = { token: 'wrong-token' };
-
-      validateToken(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(statusMock).toHaveBeenCalledWith(403);
-      expect(jsonMock).toHaveBeenCalledWith({ error: 'Invalid authentication token' });
-      expect(mockNext).not.toHaveBeenCalled();
+      expect(await errorOf(rejectInvalidToken(request()))).toEqual({
+        status: 401,
+        body: { error: 'Authentication token required' },
+      });
     });
 
-    it('should return 500 when MCP_AUTH_TOKEN is not set', () => {
+    it('should return 403 when token is invalid', async () => {
+      process.env.MCP_AUTH_TOKEN = 'valid-secret-token';
+      expect(await errorOf(rejectInvalidToken(request('?token=wrong-token')))).toEqual({
+        status: 403,
+        body: { error: 'Invalid authentication token' },
+      });
+    });
+
+    it('should return 500 when MCP_AUTH_TOKEN is not set', async () => {
       delete process.env.MCP_AUTH_TOKEN;
-      mockReq.query = { token: 'some-token' };
-
-      validateToken(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(statusMock).toHaveBeenCalledWith(500);
-      expect(jsonMock).toHaveBeenCalledWith({ error: 'Server configuration error' });
-      expect(mockNext).not.toHaveBeenCalled();
+      expect(await errorOf(rejectInvalidToken(request('?token=some-token')))).toEqual({
+        status: 500,
+        body: { error: 'Server configuration error' },
+      });
     });
 
-    it('should use constant-time comparison for tokens', () => {
+    it('rejects tokens of the same or a different length', () => {
       process.env.MCP_AUTH_TOKEN = 'secret';
+      expect(rejectInvalidToken(request('?token=secreX'))?.status).toBe(403);
+      expect(rejectInvalidToken(request('?token=sec'))?.status).toBe(403);
+    });
+  });
 
-      // Test with same length but different content
-      mockReq.query = { token: 'secreX' };
-      validateToken(mockReq as Request, mockRes as Response, mockNext);
-      expect(statusMock).toHaveBeenCalledWith(403);
+  describe('rejectDisallowedOrigin', () => {
+    const withOrigin = (origin?: string) =>
+      new Request('http://localhost/mcp', { headers: origin ? { Origin: origin } : {} });
 
-      // Reset mocks
-      statusMock.mockClear();
-      jsonMock.mockClear();
+    it('allows requests without an Origin, from localhost, or from a listed hostname', () => {
+      expect(rejectDisallowedOrigin(withOrigin())).toBeUndefined();
+      expect(rejectDisallowedOrigin(withOrigin('http://localhost:6274'))).toBeUndefined();
+      expect(rejectDisallowedOrigin(withOrigin('https://claude.example'), ['claude.example'])).toBeUndefined();
+    });
 
-      // Test with different length
-      mockReq.query = { token: 'sec' };
-      validateToken(mockReq as Request, mockRes as Response, mockNext);
-      expect(statusMock).toHaveBeenCalledWith(403);
+    it('rejects any other Origin with 403', () => {
+      expect(rejectDisallowedOrigin(withOrigin('https://evil.example'), ['claude.example'])?.status).toBe(403);
     });
   });
 
