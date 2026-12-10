@@ -902,6 +902,26 @@ export const activityTotalsOutputSchema = {
   by_sport: z.record(z.string(), SportTotalsZ).describe('Breakdown by sport type. Keys are sport names (cycling, running, swimming, etc.)'),
 } as const;
 
+export const activityStreamsOutputSchema = {
+  activity_id: z.string().describe('Intervals.icu activity ID'),
+  activity_type: z.string().optional().describe('Sport or discipline of the activity'),
+  name: z.string().optional().describe('Name of the activity'),
+  window: z.object({
+    start: z.string().describe('Elapsed time at the start of the returned window'),
+    end: z.string().describe('Elapsed time at the end of the returned window'),
+    duration: z.string().describe('Length of the returned window'),
+  }).passthrough().describe('Part of the activity returned'),
+  points: z.number().describe('Number of points in each channel'),
+  point_interval: z.string().describe('Average time covered by each point. Each point is the mean of the samples it covers (distance: the last sample)'),
+  channels: z.array(z.object({
+    name: z.string().describe('Channel name. elapsed_time gives the elapsed time at the start of each point; position comes back as latitude and longitude'),
+    unit: z.string().describe("Unit of every value in this channel, in the athlete's preferred units"),
+    values: z.array(z.number().nullable()).describe('One value per point, aligned across channels by index. Null where nothing was recorded (e.g. pace while stopped, HR dropouts)'),
+  }).passthrough()).describe('Per-point data, one entry per channel. Values are bare numbers in the stated unit, unlike other tools'),
+  available_channels: z.array(z.string()).describe('Channels recorded on this activity'),
+  unavailable_channels: z.array(z.string()).optional().describe('Requested channels this activity did not record'),
+} as const;
+
 export const upcomingActivitiesOutputSchema = {
   period: periodField,
   workouts: z.array(PlannedWorkoutZ).describe('Planned workouts and fitness activities for the requested future range, from both TrainerRoad and Intervals.icu'),
@@ -913,6 +933,18 @@ export const upcomingActivitiesOutputSchema = {
 
 export const workoutDetailsOutputSchema = {
   workout: WorkoutDetailZ.describe('Detailed workout including intervals, notes, weather, zones, heat zones, and matched Whoop strain data'),
+  segment: WorkoutIntervalZ.optional().describe('Stats for the requested section of the workout (from_minute/to_minute or last_minutes), computed by Intervals.icu like an interval. Only present when a section was requested'),
+  power_hr: z.object({
+    power_hr: z.number().optional().describe('Power-to-heart-rate ratio over the activity, excluding warmup and cooldown'),
+    power_hr_first_half: z.number().optional().describe('Power-to-heart-rate ratio over the first half'),
+    power_hr_second_half: z.number().optional().describe('Power-to-heart-rate ratio over the second half'),
+    decoupling: z.string().optional().describe('Aerobic decoupling: drop in the power-to-HR ratio from the first half to the second. Under ~5% suggests good aerobic endurance'),
+    power_hr_z2: z.number().optional().describe('Power-to-heart-rate ratio in heart-rate Zone 2 (aerobic efficiency)'),
+    cadence_z2: z.string().optional().describe('Average cadence in heart-rate Zone 2'),
+    hr_lag: z.string().optional().describe('Delay applied to heart rate to line it up with power'),
+    warmup_excluded: z.string().optional().describe('Warmup left out of the analysis'),
+    cooldown_excluded: z.string().optional().describe('Cooldown left out of the analysis'),
+  }).passthrough().optional().describe("Intervals.icu's power vs. heart rate analysis. Only present when include_power_hr was set and the activity has power and heart rate"),
 } as const;
 
 export const trainingLoadTrendsOutputSchema = {
@@ -924,10 +956,18 @@ export const trainingLoadTrendsOutputSchema = {
 
 export const powerCurveOutputSchema = {
   period: periodField,
+  season: z.enum(['current', 'previous']).optional().describe("Set when the range is the athlete's current or previous season, as defined in Intervals.icu"),
   sport: z.string().optional().describe('Sport type analyzed (cycling)'),
   activity_count: z.number().optional().describe('Number of activities analyzed'),
   durations_analyzed: z.array(z.string()).optional().describe('Human-readable list of durations analyzed (e.g., ["5s", "1min", "5min", "20min"])'),
   summary: PowerCurveSummaryZ.optional().describe('Best power output at key durations'),
+  models: z.array(z.object({
+    model: z.string().describe('Power-duration model Intervals.icu fitted'),
+    critical_power: z.string().optional().describe('Critical power (CP) from the model'),
+    w_prime: z.string().optional().describe("W' (anaerobic work capacity above CP) from the model"),
+    pmax: z.string().optional().describe('Maximum instantaneous power from the model'),
+    ftp: z.string().optional().describe('FTP estimated from the model'),
+  }).passthrough()).optional().describe("Models Intervals.icu fits to the athlete's best efforts over the period. Quote these rather than estimating CP or W' from the bests"),
   comparison: z.object({
     previous_period: PeriodZ.optional().describe('Date range of the comparison period'),
     previous_activity_count: z.number().optional().describe('Number of activities in comparison period'),
@@ -938,11 +978,18 @@ export const powerCurveOutputSchema = {
 
 export const paceCurveOutputSchema = {
   period: periodField,
+  season: z.enum(['current', 'previous']).optional().describe("Set when the range is the athlete's current or previous season, as defined in Intervals.icu"),
   sport: z.string().optional().describe('Sport type analyzed (running or swimming)'),
   gap_adjusted: z.boolean().optional().describe('Whether pace is gradient-adjusted (running only)'),
   activity_count: z.number().optional().describe('Number of activities analyzed'),
   distances_analyzed: z.array(z.string()).optional().describe('Human-readable list of distances analyzed (e.g., ["400m", "1km", "5km"])'),
   summary: PaceCurveSummaryZ.optional().describe('Best times at key distances'),
+  models: z.array(z.object({
+    model: z.string().describe('Model Intervals.icu fitted'),
+    critical_pace: z.string().describe('Critical speed from the model, as a pace'),
+    d_prime: z.string().optional().describe("D' (distance that can be covered above critical speed) from the model"),
+    fit_r2: z.number().optional().describe('R² of the model fit (closer to 1 is a better fit)'),
+  }).passthrough()).optional().describe("Critical-speed models Intervals.icu fits to the athlete's best efforts over the period"),
   comparison: z.object({
     previous_period: PeriodZ.optional().describe('Date range of the comparison period'),
     previous_activity_count: z.number().optional(),
@@ -953,6 +1000,7 @@ export const paceCurveOutputSchema = {
 
 export const hrCurveOutputSchema = {
   period: periodField,
+  season: z.enum(['current', 'previous']).optional().describe("Set when the range is the athlete's current or previous season, as defined in Intervals.icu"),
   sport: z.string().nullable().optional().describe('Sport type analyzed (or null for all sports)'),
   activity_count: z.number().optional().describe('Number of activities analyzed'),
   durations_analyzed: z.array(z.string()).optional().describe('Human-readable list of durations analyzed'),

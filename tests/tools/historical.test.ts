@@ -755,6 +755,66 @@ describe('HistoricalTools', () => {
       expect(result.summary.estimated_ftp).toBe('285 W'); // 300 * 0.95
     });
 
+    it('adds the model fit for the range', async () => {
+      vi.mocked(mockIntervalsClient.getPowerCurves).mockResolvedValue({
+        durations: [5, 30, 60, 300, 1200, 3600, 7200],
+        activities: mockPowerCurveActivities,
+      });
+      vi.mocked(mockIntervalsClient.getAthleteCurve).mockResolvedValue({
+        start_date: '2024-12-01',
+        end_date: '2024-12-15',
+        power_models: [
+          { type: 'MORTON_3P', criticalPower: 281, wPrime: 18450, pMax: 1010, ftp: 270 },
+          { type: 'ECP' }, // nothing fitted: left out
+        ],
+        pace_models: [],
+      });
+
+      const result = await tools.getPowerCurve({ oldest: '2024-12-01', newest: '2024-12-15' });
+
+      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('power', 'r.2024-12-01.2024-12-15', 'Ride', { gap: undefined });
+      expect(result.models).toEqual([
+        { model: 'Morton (3-parameter)', critical_power: '281 W', w_prime: '18 kJ', pmax: '1010 W', ftp: '270 W' },
+      ]);
+    });
+
+    it('omits the model fit when it cannot be fetched', async () => {
+      vi.mocked(mockIntervalsClient.getPowerCurves).mockResolvedValue({ durations: [300], activities: [] });
+      vi.mocked(mockIntervalsClient.getAthleteCurve).mockRejectedValue(new Error('boom'));
+
+      const result = await tools.getPowerCurve({ oldest: '2024-12-01' });
+
+      expect(result.models).toBeUndefined();
+    });
+
+    it('covers the current season, clamped to today', async () => {
+      vi.mocked(mockIntervalsClient.getPowerCurves).mockResolvedValue({ durations: [300], activities: [] });
+      vi.mocked(mockIntervalsClient.getAthleteCurve).mockResolvedValue({
+        start_date: '2024-11-04',
+        end_date: '2025-11-02',
+        power_models: [{ type: 'MS_2P', criticalPower: 275 }],
+        pace_models: [],
+      });
+
+      const result = await tools.getPowerCurve({ season: 'current' });
+
+      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledTimes(1);
+      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('power', 's0', 'Ride', { gap: undefined });
+      expect(mockIntervalsClient.getPowerCurves).toHaveBeenCalledWith('2024-11-04', '2024-12-15', 'Ride', expect.any(Array));
+      expect(result.season).toBe('current');
+      expect(result.period.start_date).toBe('2024-11-04');
+      expect(result.models?.[0].critical_power).toBe('275 W');
+    });
+
+    it('explains when there is no such season', async () => {
+      vi.mocked(mockIntervalsClient.getAthleteCurve).mockResolvedValue(null);
+      await expect(tools.getPowerCurve({ season: 'previous' })).rejects.toThrow('no previous season');
+    });
+
+    it('requires oldest or season', async () => {
+      await expect(tools.getPowerCurve({})).rejects.toThrow('oldest');
+    });
+
     it('should parse natural language dates', async () => {
       vi.mocked(mockIntervalsClient.getPowerCurves).mockResolvedValue({
         durations: [5, 30, 60, 300, 1200, 3600, 7200],
@@ -874,6 +934,20 @@ describe('HistoricalTools', () => {
       expect(result.summary.best_400m).toBeDefined();
       expect(result.summary.best_400m?.time).toBe('0:01:30');
       expect(result.summary.best_1km?.pace).toBe('4:00/km');
+    });
+
+    it('adds the critical-speed model as a pace', async () => {
+      vi.mocked(mockIntervalsClient.getPaceCurves).mockResolvedValue({ distances: [5000], gap_adjusted: true, activities: [] });
+      vi.mocked(mockIntervalsClient.getAthleteCurve).mockResolvedValue({
+        power_models: [],
+        pace_models: [{ type: 'CS', criticalSpeed: 4, dPrime: 180.4, r2: 0.9912 }],
+      });
+
+      const result = await tools.getPaceCurve({ oldest: '2024-12-01', newest: '2024-12-15', sport: 'running', gap: true });
+
+      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('pace', 'r.2024-12-01.2024-12-15', 'Run', { gap: true });
+      // 4 m/s = 250 s/km
+      expect(result.models).toEqual([{ model: 'Critical speed', critical_pace: '4:10/km', d_prime: '180 m', fit_r2: 0.991 }]);
     });
 
     it('should fetch swimming pace curve', async () => {
@@ -1115,6 +1189,112 @@ describe('HistoricalTools', () => {
 
       expect(result.workouts).toHaveLength(1);
       expect(result.workouts[0].whoop).toBeNull();
+    });
+  });
+
+  describe('getWorkoutDetailsResponse', () => {
+    const workout: NormalizedWorkout = {
+      id: 'i1',
+      start_time: '2024-12-10T10:00:00+00:00',
+      activity_type: 'Cycling',
+      source: 'intervals.icu',
+    };
+
+    beforeEach(() => {
+      vi.mocked(mockIntervalsClient.getActivity).mockResolvedValue(workout);
+      vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);
+    });
+
+    it('returns only the workout by default', async () => {
+      const result = await tools.getWorkoutDetailsResponse({ activity_id: 'i1' });
+
+      expect(result.workout.id).toBe('i1');
+      expect(result.segment).toBeUndefined();
+      expect(result.power_hr).toBeUndefined();
+      expect(mockIntervalsClient.getActivitySegment).not.toHaveBeenCalled();
+      expect(mockIntervalsClient.getActivityPowerVsHR).not.toHaveBeenCalled();
+    });
+
+    it('adds a segment and power vs HR when asked', async () => {
+      vi.mocked(mockIntervalsClient.getActivitySegment).mockResolvedValue({
+        start_time: '1:40:00', end_time: '2:00:00', duration: '0:20:00', average_power: '250 W',
+      } as never);
+      vi.mocked(mockIntervalsClient.getActivityPowerVsHR).mockResolvedValue({ power_hr: 1.5, decoupling: '4.0%' });
+
+      const result = await tools.getWorkoutDetailsResponse({ activity_id: 'i1', last_minutes: 20, include_power_hr: true });
+
+      expect(mockIntervalsClient.getActivitySegment).toHaveBeenCalledWith('i1', expect.objectContaining({ last_minutes: 20 }));
+      expect(mockIntervalsClient.getActivityPowerVsHR).toHaveBeenCalledWith('i1', 'Cycling');
+      expect(result.segment?.average_power).toBe('250 W');
+      expect(result.power_hr).toEqual({ power_hr: 1.5, decoupling: '4.0%' });
+    });
+  });
+
+  describe('getActivityStreams', () => {
+    const time = Array.from({ length: 1201 }, (_, i) => i); // 20 minutes at 1 Hz
+    const watts = time.map((t) => (t < 600 ? 200 : 300));
+    const heartrate = time.map((t) => (t === 5 ? null : 140));
+
+    beforeEach(() => {
+      vi.mocked(mockIntervalsClient.getActivityStreamMetadata).mockResolvedValue({
+        type: 'Ride',
+        name: 'Tempo',
+        stream_types: ['time', 'watts', 'heartrate', 'latlng'],
+      });
+      vi.mocked(mockIntervalsClient.getActivityStreams).mockResolvedValue([
+        { type: 'time', data: time },
+        { type: 'watts', data: watts },
+        { type: 'heartrate', data: heartrate },
+      ]);
+    });
+
+    it('averages a window into the requested number of points', async () => {
+      const result = await tools.getActivityStreams({
+        activity_id: 'i1',
+        channels: ['power', 'heart_rate', 'altitude'],
+        from_minute: 5,
+        to_minute: 15,
+        points: 2,
+      });
+
+      expect(mockIntervalsClient.getActivityStreams).toHaveBeenCalledWith('i1', ['watts', 'heartrate']);
+      expect(result.activity_type).toBe('Cycling');
+      expect(result.window).toEqual({ start: '0:05:00', end: '0:15:00', duration: '0:10:00' });
+      expect(result.points).toBe(2);
+      expect(result.channels.map((c) => c.name)).toEqual(['elapsed_time', 'power', 'heart_rate']);
+      // 601 samples in two buckets: [300..599] and [600..900]
+      expect(result.channels[0].values).toEqual([300, 600]);
+      expect(result.channels[1].values).toEqual([200, 300]);
+      expect(result.available_channels).toEqual(['power', 'heart_rate', 'position']);
+      expect(result.unavailable_channels).toEqual(['altitude']);
+    });
+
+    it('returns every sample for short windows with every_second', async () => {
+      const result = await tools.getActivityStreams({ activity_id: 'i1', channels: ['heart_rate'], to_minute: 0.2, every_second: true });
+
+      expect(result.points).toBe(13);
+      // The dropout at 5 s stays as a null in place
+      expect(result.channels[1].values[5]).toBeNull();
+      expect(result.channels[1].values[6]).toBe(140);
+    });
+
+    it('refuses every_second on long windows', async () => {
+      await expect(tools.getActivityStreams({ activity_id: 'i1', every_second: true })).rejects.toThrow('10 minutes');
+    });
+
+    it('refuses Strava imports', async () => {
+      vi.mocked(mockIntervalsClient.getActivityStreamMetadata).mockResolvedValue({
+        unavailable_reason: 'STRAVA activities are not available via the API',
+      });
+      await expect(tools.getActivityStreams({ activity_id: 'i1' })).rejects.toThrow('STRAVA');
+    });
+
+    it('defaults to the standard channels the activity recorded', async () => {
+      const result = await tools.getActivityStreams({ activity_id: 'i1' });
+
+      expect(mockIntervalsClient.getActivityStreams).toHaveBeenCalledWith('i1', ['watts', 'heartrate']);
+      expect(result.unavailable_channels).toBeUndefined();
+      expect(result.points).toBe(300);
     });
   });
 

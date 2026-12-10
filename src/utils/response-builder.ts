@@ -20,9 +20,23 @@
 import { countTokens } from './token-counter.js';
 
 /**
+ * Whether an array is a numeric series: every element is a number or null,
+ * and at least one is a number. Its nulls are gaps whose positions matter.
+ */
+function isNumericSeries(arr: unknown[]): boolean {
+  let hasNumber = false;
+  for (const item of arr) {
+    if (typeof item === 'number') hasNumber = true;
+    else if (item !== null) return false;
+  }
+  return hasNumber;
+}
+
+/**
  * Recursively removes null and undefined values from an object or array.
  * This reduces token usage and lets schemas mark fields optional rather than
- * nullable.
+ * nullable. Nulls inside a numeric series (e.g. a stream channel's values)
+ * are kept, since removing them would shift every later value.
  */
 export function removeNullFields<T>(obj: T): T {
   if (obj === null || obj === undefined) {
@@ -30,6 +44,9 @@ export function removeNullFields<T>(obj: T): T {
   }
 
   if (Array.isArray(obj)) {
+    if (isNumericSeries(obj)) {
+      return obj;
+    }
     return obj
       .map((item) => removeNullFields(item))
       .filter((item) => item !== null && item !== undefined) as T;

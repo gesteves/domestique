@@ -56,6 +56,8 @@ const STRAVA_LIMITATION_NOTE =
 const SCHEDULED_ORDERING_NOTE =
   'Scheduled workouts may not necessarily be in the order the user intends to do them; ask them for clarification if necessary.';
 import { HistoricalTools } from './historical.js';
+import type { GetActivityStreamsInput, GetWorkoutDetailsInput } from './types.js';
+import { STREAM_CHANNELS, DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS } from '../utils/streams.js';
 import { PlanningTools } from './planning.js';
 import * as schemas from '../schemas/index.js';
 import { buildToolResponse, type ToolResponse } from '../utils/response-builder.js';
@@ -450,15 +452,35 @@ export class ToolRegistry {
     register({
       name: 'get_workout_details',
       title: 'Workout Details',
-      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/HR/cadence, interval groups, athlete and coach notes, weather, power/pace/HR/heat zones, and matched Whoop strain — all in one call. Activity IDs are surfaced anywhere completed workouts are listed (past-range history queries, today's-snapshot tools, etc.). Returns substantially more data than a history list entry, so call only when the user wants depth on a specific workout. ${STRAVA_LIMITATION_NOTE}`,
+      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/HR/cadence, interval groups, athlete and coach notes, weather, power/pace/HR/heat zones, and matched Whoop strain — all in one call. Activity IDs are surfaced anywhere completed workouts are listed (past-range history queries, today's-snapshot tools, etc.). Returns substantially more data than a history list entry, so call only when the user wants depth on a specific workout. For a stretch that isn't an interval (a climb, the last 20 minutes), pass \`from_minute\`/\`to_minute\` or \`last_minutes\` to get \`segment\` stats for it; set \`include_power_hr\` for the power-to-HR ratio per half and decoupling. For second-by-second data, use \`get_activity_streams\`. ${STRAVA_LIMITATION_NOTE}`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID (e.g., "i111325719")'),
+        from_minute: z.number().min(0).optional().describe('Also return stats for a section of the workout starting at this minute'),
+        to_minute: z.number().min(0).optional().describe('End of the section, in minutes from the start (default: the end of the workout)'),
+        last_minutes: z.number().positive().optional().describe('Also return stats for the final N minutes of the workout'),
+        include_power_hr: z.boolean().optional().describe("Also return Intervals.icu's power vs. heart rate analysis (ratio per half, decoupling, Z2 ratio)"),
       },
       outputSchema: schemas.workoutDetailsOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { activity_id: string }) => ({
-        workout: await this.historicalTools.getWorkoutDetails(args.activity_id),
-      }),
+      handler: async (args: GetWorkoutDetailsInput) => this.historicalTools.getWorkoutDetailsResponse(args),
+    });
+
+    register({
+      name: 'get_activity_streams',
+      title: 'Activity Streams',
+      description: `Second-by-second recorded data for one completed activity — power, heart rate, cadence, speed, pace, altitude, grade, distance, temperature, heat strain index, GPS position — for questions the summaries and intervals can't answer: how HR drifted through a climb, where power faded in the last 20 minutes, cadence on a specific section. Pick a window with \`from_minute\`/\`to_minute\` or \`last_minutes\` (default: the whole activity). Values are averaged into at most \`points\` points (default ${DEFAULT_STREAM_POINTS}, max ${MAX_STREAM_POINTS}); \`every_second: true\` returns every recorded sample for windows of 10 minutes or less. Channels default to power, heart rate, cadence, speed and altitude; ask for \`position\` only when location matters. Unlike other tools, values are bare numbers with each channel's unit stated once. Use \`get_workout_details\` first for summaries and intervals. ${STRAVA_LIMITATION_NOTE}`,
+      inputSchema: {
+        activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID (e.g., "i111325719")'),
+        channels: z.array(z.enum(STREAM_CHANNELS)).optional().describe('Channels to return (default: power, heart_rate, cadence, speed, altitude)'),
+        from_minute: z.number().min(0).optional().describe('Start of the window, in minutes from the start of the activity'),
+        to_minute: z.number().min(0).optional().describe('End of the window, in minutes from the start of the activity'),
+        last_minutes: z.number().positive().optional().describe('Return the final N minutes of the activity instead of from_minute/to_minute'),
+        points: z.number().int().min(10).max(MAX_STREAM_POINTS).optional().describe(`Maximum number of points per channel (default ${DEFAULT_STREAM_POINTS})`),
+        every_second: z.boolean().optional().describe('Return every recorded sample instead of averaging; only for windows of 10 minutes or less'),
+      },
+      outputSchema: schemas.activityStreamsOutputSchema,
+      annotations: READ_ONLY,
+      handler: async (args: GetActivityStreamsInput) => this.historicalTools.getActivityStreams(args),
     });
 
     if (this.hasWhoop) {
@@ -736,17 +758,18 @@ export class ToolRegistry {
     register({
       name: 'get_power_curve',
       title: 'Power Curve',
-      description: `Cycling power curve over a date range — best sustained power for each canonical duration (5s, 30s, 1min, 5min, 20min, 60min, 2hr by default; pass \`durations\` in seconds to customize). Each best includes the source activity ID and date, plus W/kg and an estimated FTP from best 20-minute power. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas per duration; the \`comparison\` field is omitted when no comparison range was supplied. All date parameters accept ISO YYYY-MM-DD or natural language.`,
+      description: `Cycling power curve over a date range — best sustained power for each canonical duration (5s, 30s, 1min, 5min, 20min, 60min, 2hr by default; pass \`durations\` in seconds to customize). Each best includes the source activity ID and date, plus W/kg and an estimated FTP from best 20-minute power; \`models\` gives the critical power, W', Pmax and FTP Intervals.icu fits to the curve. Pass \`season: 'current'\` or \`'previous'\` instead of dates to cover a season as defined in Intervals.icu. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas per duration; the \`comparison\` field is omitted when no comparison range was supplied. All date parameters accept ISO YYYY-MM-DD or natural language.`,
       inputSchema: {
-        oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
+        oldest: z.string().optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
         newest: z.string().optional().describe('End date (defaults to today)'),
+        season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
         durations: z.array(z.number()).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200, 7200])'),
         compare_to_oldest: z.string().optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
         compare_to_newest: z.string().optional().describe('Comparison period end date'),
       },
       outputSchema: schemas.powerCurveOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest: string; newest?: string; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
+      handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getPowerCurve(args),
       hints: [powerCurveProgressHint],
     });
@@ -754,10 +777,11 @@ export class ToolRegistry {
     register({
       name: 'get_pace_curve',
       title: 'Pace Curve',
-      description: `Pace curve for running or swimming over a date range — best time achieved at each canonical race distance, with the source activity ID and date. Defaults span 400 m through marathon for running and 100 m through Ironman swim for swimming; pass \`distances\` in meters to customize. Set \`gap: true\` for running to use gradient-adjusted pace (normalizes for hills); irrelevant for swimming. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas; \`comparison\` is omitted when no comparison range was supplied.`,
+      description: `Pace curve for running or swimming over a date range — best time achieved at each canonical race distance, with the source activity ID and date. Defaults span 400 m through marathon for running and 100 m through Ironman swim for swimming; pass \`distances\` in meters to customize. Set \`gap: true\` for running to use gradient-adjusted pace (normalizes for hills); irrelevant for swimming. \`models\` gives the critical speed (as a pace) and D' Intervals.icu fits to the curve. Pass \`season: 'current'\` or \`'previous'\` instead of dates to cover a season as defined in Intervals.icu. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas; \`comparison\` is omitted when no comparison range was supplied.`,
       inputSchema: {
-        oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
+        oldest: z.string().optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
         newest: z.string().optional().describe('End date (defaults to today)'),
+        season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
         sport: z.enum(['running', 'swimming']).describe('Sport to analyze'),
         distances: z.array(z.number()).optional().describe('Custom distances in meters (e.g., [400, 1000, 5000])'),
         gap: z.boolean().optional().describe('Use gradient-adjusted pace for running (normalizes for hills)'),
@@ -766,7 +790,7 @@ export class ToolRegistry {
       },
       outputSchema: schemas.paceCurveOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest: string; newest?: string; sport: 'running' | 'swimming'; distances?: number[]; gap?: boolean; compare_to_oldest?: string; compare_to_newest?: string }) =>
+      handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; sport: 'running' | 'swimming'; distances?: number[]; gap?: boolean; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getPaceCurve(args),
       hints: [paceCurveProgressHint],
     });
@@ -774,10 +798,11 @@ export class ToolRegistry {
     register({
       name: 'get_hr_curve',
       title: 'Heart Rate Curve',
-      description: `Heart rate curve over a date range — maximum sustained HR for each canonical duration (5s, 30s, 1min, 5min, 20min, 60min, 2hr by default; pass \`durations\` to customize), with the source activity ID and date. Optional \`sport\` narrows to a single discipline so HR responses can be compared against sport-specific demands. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas; \`comparison\` is omitted when no comparison range was supplied.`,
+      description: `Heart rate curve over a date range — maximum sustained HR for each canonical duration (5s, 30s, 1min, 5min, 20min, 60min, 2hr by default; pass \`durations\` to customize), with the source activity ID and date. Optional \`sport\` narrows to a single discipline so HR responses can be compared against sport-specific demands. Pass \`season: 'current'\` or \`'previous'\` instead of dates to cover a season as defined in Intervals.icu. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas; \`comparison\` is omitted when no comparison range was supplied.`,
       inputSchema: {
-        oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
+        oldest: z.string().optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
         newest: z.string().optional().describe('End date (defaults to today)'),
+        season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
         sport: z.enum(['cycling', 'running', 'swimming']).optional().describe('Filter by sport (omit for all sports)'),
         durations: z.array(z.number()).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200])'),
         compare_to_oldest: z.string().optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
@@ -785,7 +810,7 @@ export class ToolRegistry {
       },
       outputSchema: schemas.hrCurveOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming'; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
+      handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; sport?: 'cycling' | 'running' | 'swimming'; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getHRCurve(args),
     });
   }
