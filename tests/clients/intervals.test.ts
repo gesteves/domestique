@@ -2597,6 +2597,102 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('profile and plan extras', () => {
+    const route = (bodies: Record<string, unknown>) =>
+      mockFetch.mockImplementation(async (url: string) => {
+        const path = new URL(url).pathname;
+        const key = Object.keys(bodies).find((k) => path.endsWith(k));
+        const body = key ? bodies[key] : { id: 'i12345', timezone: 'UTC' };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+    it('lists gear without components, flagging retired gear', async () => {
+      route({
+        '/gear': [
+          { id: 'b1', type: 'Bike', name: 'Canyon Aeroad', distance: 1234567, time: 180000, activities: 120 },
+          { id: 'c1', type: 'Chain', name: 'Chain', component: true },
+          { id: 's1', type: 'Shoes', name: 'Old shoes', distance: 800000, retired: '2024-01-01' },
+        ],
+      });
+
+      const gear = await client.getGear();
+
+      expect(gear).toEqual([
+        { name: 'Canyon Aeroad', type: 'Bike', distance: '1234.6 km', time: '50:00:00', activities: 120 },
+        { name: 'Old shoes', type: 'Shoes', distance: '800.0 km', retired: true },
+      ]);
+    });
+
+    it('lists season starts oldest first', async () => {
+      route({
+        '/events': [
+          { id: 2, name: '2025', start_date_local: '2025-01-01T00:00:00', category: 'SEASON_START', type: 'Ride' },
+          { id: 1, name: '2024', start_date_local: '2024-01-01T00:00:00', category: 'SEASON_START', type: 'Ride' },
+        ],
+      });
+
+      const seasons = await client.getSeasons();
+
+      expect(seasons).toEqual([
+        { name: '2024', start_date: '2024-01-01' },
+        { name: '2025', start_date: '2025-01-01' },
+      ]);
+      const eventsCall = mockFetch.mock.calls.map((c) => c[0] as string).find((u) => u.includes('/events'))!;
+      expect(new URL(eventsCall).searchParams.get('category')).toBe('SEASON_START');
+    });
+
+    it('maps weekly targets with formatted time and distance', async () => {
+      route({
+        '/events': [
+          { id: 9, name: 'Build week', start_date_local: '2024-12-16T00:00:00', category: 'TARGET', type: 'Ride', load_target: 450, time_target: 36000, distance_target: 250000 },
+        ],
+      });
+
+      const targets = await client.getWeeklyTargets('2024-12-18', '2024-12-25');
+
+      expect(targets).toEqual([
+        { week_start: '2024-12-16', name: 'Build week', sport: 'Cycling', load: 450, time: '10:00:00', distance: '250.0 km' },
+      ]);
+      const url = new URL(mockFetch.mock.calls[0][0] as string);
+      expect(url.searchParams.get('oldest')).toBe('2024-12-12');
+      expect(url.searchParams.get('category')).toBe('TARGET');
+    });
+
+    it('lists custom wellness fields and adds their values to wellness', async () => {
+      route({
+        '/custom-item': [
+          { id: 1, type: 'INPUT_FIELD', name: 'Caffeine', content: { code: 'Caffeine', units: 'mg' } },
+          { id: 2, type: 'ACTIVITY_FIELD', name: 'Gut Feel', content: { code: 'GutFeel' } },
+        ],
+        '/wellness': [
+          { id: '2024-12-14', weight: 74.5, Caffeine: 200, CoreHeatAdaptationScore: 40 },
+        ],
+      });
+
+      expect(await client.getWellnessCustomFields()).toEqual([{ code: 'Caffeine', name: 'Caffeine', units: 'mg' }]);
+      const trends = await client.getWellnessTrends('2024-12-14', '2024-12-14');
+      expect(trends.data[0].custom_fields).toEqual([{ name: 'Caffeine', value: '200 mg' }]);
+    });
+
+    it('adds model values, load priority and warmup/cooldown to sport settings', async () => {
+      route({
+        '/sport-settings': [
+          { id: 1, athlete_id: 'i12345', types: ['Ride', 'VirtualRide'], ftp: 280, w_prime: 20500, p_max: 1100, load_order: 'POWER_HR_PACE', warmup_time: 600, cooldown_time: 300 },
+        ],
+      });
+
+      const result = await client.getSportSettingsForSport('cycling');
+
+      expect(result?.settings).toMatchObject({
+        w_prime: '21 kJ',
+        pmax: '1100 W',
+        load_priority: ['power', 'heart rate', 'pace'],
+        warmup: '0:10:00',
+        cooldown: '0:05:00',
+      });
+    });
+  });
+
   describe('getSportSettingsForSport', () => {
     it('should return cycling settings', async () => {
       mockFetch.mockResolvedValueOnce({

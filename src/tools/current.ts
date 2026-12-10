@@ -1,4 +1,5 @@
 import { logWarn } from '../utils/logger.js';
+import { baselineRange, fetchWellnessStats } from '../utils/wellness-stats.js';
 import { IntervalsClient } from '../clients/intervals.js';
 import { WhoopClient } from '../clients/whoop.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
@@ -14,7 +15,7 @@ import { getCurrentTimeInTimezone } from '../utils/date-formatting.js';
 import { DOMESTIQUE_TAG, enrichWorkoutsWithWhoop, fetchAndMergePlannedWorkouts, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
-import { assembleLocationForecast, assembleFutureLocationForecast, compactLocationForecast } from '../utils/weather.js';
+import { assembleLocationForecast, assembleFutureLocationForecast, compactLocationForecast, dailyForecastSummary } from '../utils/weather.js';
 import type {
   StrainData,
   AthleteProfile,
@@ -32,6 +33,7 @@ import type {
   DataStatus,
   TodaysOverview,
   TodaysWorkouts,
+  PlanDayWeather,
 } from '../types/index.js';
 import type { GetStrainHistoryInput, GetTodaysActivitiesInput } from './types.js';
 
@@ -624,16 +626,30 @@ export class CurrentTools {
    * are retrieved via getSportSettings().
    */
   async getAthleteProfile(): Promise<AthleteProfile> {
-    const [profile, whoopBody] = await Promise.all([
+    const optional = <T>(what: string, fetchIt: () => Promise<T>): Promise<T | null> =>
+      Promise.resolve()
+        .then(fetchIt)
+        .catch((e) => {
+          logWarn('CurrentTools', `Error fetching ${what} for athlete profile`, e);
+          return null;
+        });
+    const whoop = this.whoop;
+    const [profile, whoopBody, seasons, gear, wellnessFields] = await Promise.all([
       this.intervals.getAthleteProfile(),
-      this.whoop
-        ? this.whoop.getBodyMeasurements().catch((e) => {
-            logWarn('CurrentTools', 'Error fetching Whoop body measurements for athlete profile', e);
-            return null;
-          })
-        : Promise.resolve(null),
+      whoop ? optional('Whoop body measurements', () => whoop.getBodyMeasurements()) : Promise.resolve(null),
+      optional('seasons', () => this.intervals.getSeasons()),
+      optional('gear', () => this.intervals.getGear()),
+      optional('custom wellness fields', () => this.intervals.getWellnessCustomFields()),
     ]);
-    return whoopBody ? { ...profile, whoop_body_measurements: whoopBody } : profile;
+    return {
+      ...profile,
+      ...(whoopBody ? { whoop_body_measurements: whoopBody } : {}),
+      ...(seasons?.length ? { seasons } : {}),
+      ...(gear?.length ? { gear } : {}),
+      ...(wellnessFields?.length
+        ? { custom_wellness_fields: wellnessFields.map((f) => ({ name: f.name, ...(f.units ? { units: f.units } : {}) })) }
+        : {}),
+    };
   }
 
   /**
@@ -709,12 +725,14 @@ export class CurrentTools {
     })();
 
     const whoop = this.whoop;
-    const [activities, whoopReadiness, strain, fitness, wellness, forecasts] = await Promise.all([
+    const { oldest: baselineOldest, newest: baselineNewest } = baselineRange(today);
+    const [activities, whoopReadiness, strain, fitness, wellness, baseline, forecasts] = await Promise.all([
       this.buildTodaysActivities(timezone, today, { fullDetail: false, status }),
       whoopToday,
       track('whoop_strain', whoop !== null, () => whoop!.getTodayStrain()),
       track('fitness', true, () => this.intervals.getTodayFitness()),
       track('wellness', true, () => this.intervals.getTodayWellness()),
+      track('wellness_baseline', true, () => fetchWellnessStats(this.intervals, baselineOldest, baselineNewest)),
       this.buildTodaysWeather(timezone, status),
     ]);
 
@@ -724,6 +742,7 @@ export class CurrentTools {
       readiness: {
         whoop: whoopReadiness,
         wellness,
+        baseline,
       },
       load: {
         fitness,
@@ -733,6 +752,50 @@ export class CurrentTools {
       weather: forecasts,
       data_status: Object.keys(status).length > 0 ? status : undefined,
     };
+  }
+
+  /**
+   * Daily forecast summaries for the given dates at the athlete's weather
+   * locations, using one daily-forecast call per location. Dates outside the
+   * forecast window (today through today+9) are skipped. Returns [] when
+   * Google Weather isn't configured or nothing could be fetched.
+   */
+  async getPlanWeather(dates: string[]): Promise<PlanDayWeather[]> {
+    if (!this.googleWeather || dates.length === 0) return [];
+    const gw = this.googleWeather;
+    const timezone = await this.intervals.getAthleteTimezone();
+    const today = getTodayInTimezone(timezone);
+    const lastForecastDay = addDaysToYMD(today, MAX_FORECAST_OFFSET);
+    const inWindow = [...new Set(dates)].filter((d) => d >= today && d <= lastForecastDay).sort();
+    if (inWindow.length === 0) return [];
+
+    let enabled: Awaited<ReturnType<IntervalsClient['getEnabledWeatherLocations']>>;
+    try {
+      enabled = await this.intervals.getEnabledWeatherLocations();
+    } catch (e) {
+      logWarn('CurrentTools', 'Error fetching weather config from Intervals.icu', e);
+      return [];
+    }
+    const locations = await this.resolveLocationTimezones(
+      enabled.map((loc) => ({ label: loc.label, latitude: loc.latitude, longitude: loc.longitude })),
+      timezone
+    );
+    const dailies = await Promise.all(
+      locations.map((loc) =>
+        this.safeFetch(loc.label, 'daily forecast', () => gw.getDailyForecast(loc.latitude, loc.longitude))
+      )
+    );
+
+    return inWindow.flatMap((date) => {
+      const perLocation = locations.flatMap((loc, i) => {
+        const summary = dailyForecastSummary(dailies[i], date, loc.timezone);
+        if (!summary) return [];
+        const rest = { ...summary };
+        delete rest.moon_events;
+        return [{ location: loc.label, ...rest }];
+      });
+      return perLocation.length > 0 ? [{ date, locations: perLocation }] : [];
+    });
   }
 
   /** Today's compact forecasts for the configured locations, recording why weather is missing. */

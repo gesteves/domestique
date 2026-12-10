@@ -561,6 +561,18 @@ function formatDisplayDate(date: GoogleForecastDay['displayDate']): string | und
 }
 
 /**
+ * The daytime summary for `targetDate` from a daily-forecast response, or
+ * undefined when the response has no entry for it.
+ */
+export function dailyForecastSummary(
+  daily: GoogleDailyForecastResponse | undefined,
+  targetDate: string,
+  locationTimezone: string
+): DailyForecastSummary | undefined {
+  return buildDailySummary(findDailyForecastForDate(daily, targetDate), locationTimezone);
+}
+
+/**
  * Pick the daily-forecast entry whose `displayDate` matches `targetDate` in
  * the location's timezone. Google returns one entry per local day in
  * `forecastDays[]`. Returns undefined when nothing matches.

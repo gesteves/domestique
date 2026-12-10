@@ -53,6 +53,10 @@ export const GetActivityTotalsParams = z.object({
     .array(z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength']))
     .optional()
     .describe('Filter to specific sports. If blank, returns all sports.'),
+  group_by: z
+    .enum(['week', 'month', 'year'])
+    .optional()
+    .describe('Also return one row per week (starting Monday), month or year'),
 });
 
 // Type exports

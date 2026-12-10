@@ -425,6 +425,30 @@ const DailyTrainingLoadZ = z.object({
   ramp_rate: z.number().optional().describe('Rate of CTL change per week. Safe: 3-7. Aggressive: 7+. Injury risk above 10'),
   ctl_load: z.number().optional().describe("Weighted contribution to CTL from this day's training"),
   atl_load: z.number().optional().describe("Weighted contribution to ATL from this day's training"),
+  planned_load: z.number().optional().describe('Planned load for a projected day, from TrainerRoad and Intervals.icu planned workouts'),
+  projected: z.boolean().optional().describe('True for days after today, projected by Domestique from planned workouts rather than reported by Intervals.icu'),
+}).passthrough();
+
+const WeeklyTrainingLoadZ = z.object({
+  week_start: z.string().describe('Monday of the week'),
+  end_date: z.string().describe('Last day of the week in the range; the CTL/ATL/TSB values are from this day'),
+  ctl: z.number().optional().describe('CTL at the end of the week'),
+  atl: z.number().optional().describe('ATL at the end of the week'),
+  tsb: z.number().optional().describe('TSB at the end of the week'),
+  ctl_change: z.number().optional().describe("Change in CTL since the end of the previous week (or since the first day of the range, for the first week)"),
+  load: z.number().optional().describe('Total load for the week (planned load for projected days)'),
+  projected: z.boolean().optional().describe('True when any day of the week is projected'),
+}).passthrough();
+
+const TrainingLoadProjectionZ = z.object({
+  start_date: z.string().describe('First projected day (tomorrow)'),
+  end_date: z.string().describe('Last projected day'),
+  planned_workouts: z.number().describe('Planned workouts in the projected days'),
+  planned_load: z.number().describe('Total planned load in the projected days'),
+  workouts_without_load: z.number().describe('Planned workouts with no expected load, which the projection counts as zero'),
+  end_ctl: z.number().describe('Projected CTL on the last day'),
+  end_atl: z.number().describe('Projected ATL on the last day'),
+  end_tsb: z.number().describe('Projected TSB on the last day'),
 }).passthrough();
 
 const TrainingLoadSummaryZ = z.object({
@@ -489,6 +513,10 @@ const WellnessFieldsShape = {
   steps: z.number().optional().describe('Step count for the day'),
   comments: z.string().optional().describe('User notes/comments for the day'),
   heat_adaptation_score: z.string().optional().describe('Heat adaptation score from CORE body temperature sensor'),
+  custom_fields: z.array(z.object({
+    name: z.string().describe('Custom wellness field name, as defined in Intervals.icu'),
+    value: z.union([z.string(), z.number(), z.boolean()]).describe("The field's value, with its units when it has them"),
+  }).passthrough()).optional().describe("Values of the athlete's custom wellness fields"),
   sources: z.record(z.string(), z.string()).optional().describe('Maps each present wellness field to the provider feeding it ("garmin", "whoop", "oura", "core body temperature sensor"), inferred from the athlete\'s provider configuration. Fields outside any configured provider are omitted (likely manual entry, though manually entered values may still appear with a configured source).'),
 } as const;
 
@@ -575,6 +603,11 @@ const SportSettingsZ = z.object({
   power_zones: z.array(PowerZoneZ).optional().describe('Current power zones'),
   indoor_power_zones: z.array(PowerZoneZ).optional().describe('Indoor-specific power zones (only present if indoor_ftp differs from ftp)'),
   pace_zones: z.array(PaceZoneZ).optional().describe('Current pace zones'),
+  w_prime: z.string().optional().describe("W' (anaerobic work capacity above FTP) set in the sport settings"),
+  pmax: z.string().optional().describe('Maximum power set in the sport settings'),
+  load_priority: z.array(z.string()).optional().describe('Data sources Intervals.icu uses to compute training load, in order of preference (power, heart rate, pace)'),
+  warmup: z.string().optional().describe('Default warmup length for planned workouts'),
+  cooldown: z.string().optional().describe('Default cooldown length for planned workouts'),
 }).passthrough();
 
 // ============================================
@@ -841,6 +874,22 @@ export const athleteProfileOutputSchema = {
   age: z.number().optional().describe('Current age in years. Only present if date_of_birth is set'),
   unit_preferences: UnitPreferencesZ.optional().describe("Athlete's preferred units, sourced from Intervals.icu. Tool responses are already formatted in these units; use them for narrative consistency when restating values"),
   whoop_body_measurements: WhoopBodyMeasurementsZ.optional().describe('Height, weight, and max heart rate as recorded by Whoop. Only present when Whoop is connected'),
+  seasons: z.array(z.object({
+    name: z.string().describe('Season name'),
+    start_date: z.string().describe('Date the season starts; it runs until the next season starts'),
+  }).passthrough()).optional().describe('Season start dates from the Intervals.icu calendar, oldest first'),
+  gear: z.array(z.object({
+    name: z.string().describe('Gear name'),
+    type: z.string().optional().describe('Kind of gear (Bike, Shoes, Wetsuit, Trainer, ...)'),
+    distance: z.string().optional().describe('Lifetime distance on this gear'),
+    time: z.string().optional().describe('Lifetime time on this gear'),
+    activities: z.number().optional().describe('Activities recorded with this gear'),
+    retired: z.boolean().optional().describe('True if the gear is retired'),
+  }).passthrough()).optional().describe('Gear tracked in Intervals.icu (components excluded)'),
+  custom_wellness_fields: z.array(z.object({
+    name: z.string().describe('Field name'),
+    units: z.string().optional().describe('Units the field is recorded in'),
+  }).passthrough()).optional().describe('Custom wellness fields the athlete tracks in Intervals.icu; their values appear in wellness data under these names'),
 } as const;
 
 const PerSportSettingsZ = z.object({
@@ -879,10 +928,32 @@ export const recoveryTrendsOutputSchema = {
   data: z.array(WhoopRecoveryTrendEntryZ).describe('Daily recovery and sleep entries for the requested range, sorted oldest to newest'),
 } as const;
 
+const WellnessMetricStatsZ = z.object({
+  average: z.string().describe('Average over the period'),
+  stddev: z.string().optional().describe('Population standard deviation over the period: a typical day falls within one of the average'),
+  days: z.number().describe('Days with a value'),
+}).passthrough();
+
+const WellnessStatsSummaryZ = z.object({
+  start_date: z.string().describe('First day included'),
+  end_date: z.string().describe('Last day included'),
+  hrv: WellnessMetricStatsZ.optional().describe('HRV'),
+  resting_hr: WellnessMetricStatsZ.optional().describe('Resting heart rate'),
+  sleep: WellnessMetricStatsZ.optional().describe('Nightly sleep'),
+}).passthrough();
+
 export const wellnessTrendsOutputSchema = {
   period: periodField,
   data: z.array(DailyWellnessZ).describe('Daily wellness entries, sorted oldest to newest'),
+  summary: WellnessStatsSummaryZ.optional().describe('Average and spread of HRV, resting HR and sleep over the period, from Intervals.icu'),
 } as const;
+
+const WellnessAveragesZ = z.object({
+  average_sleep: z.string().optional().describe('Average nightly sleep'),
+  average_hrv: z.string().optional().describe('Average HRV'),
+  average_resting_hr: z.string().optional().describe('Average resting heart rate'),
+  average_weight: z.string().optional().describe('Average body weight'),
+}).passthrough();
 
 export const activityTotalsOutputSchema = {
   period: PeriodZ.extend({
@@ -900,6 +971,77 @@ export const activityTotalsOutputSchema = {
     activities_without_zones: z.number().optional().describe('Activities (e.g. Strava imports) counted in these totals whose detail the API withholds, so they are missing from the per-sport zone distributions. Only present if > 0'),
   }).passthrough().describe('Aggregated totals across all activities. Zone breakdowns are per-sport in by_sport[*].zones, since zones differ by sport'),
   by_sport: z.record(z.string(), SportTotalsZ).describe('Breakdown by sport type. Keys are sport names (cycling, running, swimming, etc.)'),
+  wellness: WellnessAveragesZ.optional().describe('Averages of the main wellness metrics over the range, from Intervals.icu wellness'),
+  rows: z.array(z.object({
+    start_date: z.string().describe('First day of the week (Monday), month or year'),
+    activities: z.number().describe('Number of activities'),
+    duration: z.string().describe('Total moving time'),
+    distance: z.string().describe('Total distance'),
+    climbing: z.string().optional().describe('Total elevation gain (only present if > 0)'),
+    load: z.number().describe('Total training load'),
+    wellness: WellnessAveragesZ.optional().describe('Wellness averages for this period'),
+  }).passthrough()).optional().describe('One row per period when group_by is set, oldest first, including empty periods between the first and last with data. With a sports filter, activity figures follow Intervals.icu sport-settings groups'),
+} as const;
+
+const PeriodTotalsComparisonZ = z.object({
+  start_date: z.string().describe('First day of the compared period'),
+  end_date: z.string().describe('Last day of the compared period'),
+  activities: z.number().describe('Number of activities in the compared period'),
+  duration: z.string().describe('Total moving time in the compared period'),
+  distance: z.string().describe('Total distance in the compared period'),
+  load: z.number().describe('Total training load in the compared period'),
+  change: z.object({
+    activities: z.number().describe('Change in the number of activities'),
+    duration: z.string().describe('Change in moving time'),
+    distance: z.string().describe('Change in distance'),
+    load: z.number().describe('Change in training load'),
+  }).passthrough().describe('Change from the compared period to the reviewed one (positive means the reviewed period is higher)'),
+}).passthrough();
+
+export const periodReviewOutputSchema = {
+  period: periodField,
+  kind: z.enum(['week', 'month', 'year']).describe('Kind of period reviewed: a Monday-to-Sunday week, a calendar month or a calendar year'),
+  in_progress: z.boolean().optional().describe("True when the period hasn't ended; totals, fitness and comparisons cover it through today"),
+  totals: activityTotalsOutputSchema.totals.optional(),
+  by_sport: activityTotalsOutputSchema.by_sport.optional(),
+  wellness: WellnessAveragesZ.optional().describe('Averages of the main wellness metrics over the period'),
+  weeks: activityTotalsOutputSchema.rows.describe('One row per week of a month or year, oldest first'),
+  compared_to: z.object({
+    previous_period: PeriodTotalsComparisonZ.optional().describe('The previous week, month or year'),
+    same_period_last_year: PeriodTotalsComparisonZ.optional().describe('The same week (52 weeks earlier) or month a year earlier. Not given for years'),
+  }).passthrough().optional().describe('Headline totals of comparable periods. For a period in progress, each covers the same number of days as have elapsed'),
+  fitness: z.object({
+    start_ctl: z.number().describe('CTL on the first day of the period'),
+    end_ctl: z.number().describe('CTL on the last day of the period (or today)'),
+    ctl_change: z.number().describe('Change in CTL over the period'),
+    end_atl: z.number().describe('ATL on the last day of the period (or today)'),
+    end_tsb: z.number().describe('TSB on the last day of the period (or today)'),
+    peak_ctl: z.number().optional().describe('Highest CTL in the period'),
+    peak_ctl_date: z.string().optional().describe('Date of the highest CTL'),
+  }).passthrough().optional().describe('Fitness over the period, from Intervals.icu'),
+  races: z.array(RaceZ).describe('Races in the period: single-discipline races from Intervals.icu and triathlons from TrainerRoad'),
+  annotations: annotationsField,
+  training_phase: trainingPhaseField,
+  days: z.array(z.object({
+    date: z.string().describe('Date'),
+    planned: z.array(z.object({
+      name: z.string().describe('Planned workout name'),
+      sport: z.string().optional().describe('Sport'),
+      source: z.string().describe('Calendar the workout is planned on: trainerroad, intervals.icu or zwift'),
+      expected_load: z.number().optional().describe('Planned training load'),
+      expected_duration: z.string().optional().describe('Planned duration'),
+      status: z.enum(['completed', 'missed', 'today', 'upcoming']).describe('completed: a workout of the same sport was done that day; missed: none was and the day has passed; today: not done yet today; upcoming: a future day'),
+      activity_id: z.string().optional().describe('Intervals.icu ID of the completed workout paired with it'),
+    }).passthrough()).describe('Planned workouts that day, from TrainerRoad and Intervals.icu'),
+    completed: z.array(z.object({
+      id: z.string().describe('Intervals.icu activity ID'),
+      name: z.string().optional().describe('Activity name'),
+      sport: z.string().optional().describe('Sport'),
+      duration: z.string().optional().describe('Moving time'),
+      load: z.number().optional().describe('Training load'),
+      planned: z.boolean().describe('Whether it was paired with a planned workout'),
+    }).passthrough()).describe('Workouts completed that day'),
+  }).passthrough()).optional().describe('For a week: each day, Monday to Sunday, with planned workouts paired with completed ones by sport. Use get_workout_details for detail on any activity'),
 } as const;
 
 export const activityStreamsOutputSchema = {
@@ -928,6 +1070,20 @@ export const upcomingActivitiesOutputSchema = {
   races: z.array(RaceZ).describe('Upcoming races within the requested range: single-discipline races from Intervals.icu and triathlons from the TrainerRoad calendar'),
   annotations: annotationsField,
   training_phase: trainingPhaseField,
+  weekly_targets: z.array(z.object({
+    week_start: z.string().describe('First day of the week the target is for'),
+    name: z.string().optional().describe('Target name'),
+    sport: z.string().optional().describe('Sport the target applies to'),
+    load: z.number().optional().describe('Target training load for the week'),
+    time: z.string().optional().describe('Target training time for the week'),
+    distance: z.string().optional().describe('Target distance for the week'),
+  }).passthrough()).optional().describe('Weekly targets set in Intervals.icu for weeks overlapping the range'),
+  weather: z.array(z.object({
+    date: z.string().describe('Date'),
+    locations: z.array(DailySummaryZ.extend({
+      location: z.string().describe('Weather location name, as set in Intervals.icu'),
+    }).passthrough()).describe('Daytime forecast at each weather location'),
+  }).passthrough()).optional().describe('Daytime forecast for each day in the next 9 with a planned workout or race. Use get_weather_forecast for hourly detail, air quality and pollen'),
   hints: hintsField,
 } as const;
 
@@ -950,8 +1106,10 @@ export const workoutDetailsOutputSchema = {
 export const trainingLoadTrendsOutputSchema = {
   period: periodField,
   sport: z.string().optional().describe('Sport scope of the analysis'),
-  summary: TrainingLoadSummaryZ.describe('Summary of training load over the period including current values, trends, peak, and ACWR'),
-  data: z.array(DailyTrainingLoadZ).describe('Daily training load metrics, sorted oldest to newest'),
+  summary: TrainingLoadSummaryZ.describe('Summary of training load through today, including current values, trends, peak, and ACWR. Projected days are not included'),
+  data: z.array(DailyTrainingLoadZ).optional().describe('Daily training load metrics, sorted oldest to newest. Omitted when granularity is week'),
+  weeks: z.array(WeeklyTrainingLoadZ).optional().describe('Weekly training load, sorted oldest to newest. Only when granularity is week'),
+  projection: TrainingLoadProjectionZ.optional().describe("Domestique's estimate of where CTL/ATL/TSB will be if the planned workouts are done as planned. Only when the range extends past today"),
 } as const;
 
 export const powerCurveOutputSchema = {
@@ -1083,6 +1241,7 @@ export const todaysSummaryOutputSchema = {
       sleep: WhoopSleepZ.nullable().optional().describe("Last night's Whoop sleep"),
     }).passthrough().nullable().optional().describe('Whoop recovery and sleep. Absent when Whoop is not configured or has no data yet; see data_status'),
     wellness: WellnessDataZ.nullable().optional().describe("Today's Intervals.icu wellness: HRV, resting HR, sleep, SpO2, body composition, subjective scores, nutrition, and more, with a `sources` map naming each field's provider (garmin/oura/...). Some fields overlap with readiness.whoop and are shown side by side intentionally so the same metric can be reconciled across devices"),
+    baseline: WellnessStatsSummaryZ.nullable().optional().describe("Average and spread of HRV, resting HR and sleep over the 42 days before today, from Intervals.icu wellness. A value more than one standard deviation from the average is unusual for this athlete"),
   }).passthrough().describe('How recovered and ready to train the athlete is today, with each source side by side'),
   load: z.object({
     fitness: FitnessMetricsZ.nullable().optional().describe("Today's CTL/ATL/TSB from Intervals.icu"),

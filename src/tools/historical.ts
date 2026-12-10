@@ -3,9 +3,21 @@ import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from 
 import { WhoopClient } from '../clients/whoop.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
-import { enrichWorkoutsWithWhoop, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
+import { enrichWorkoutsWithWhoop, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
+import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../utils/training-load.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
+import { fetchWellnessStats } from '../utils/wellness-stats.js';
+import { mergeRaces } from '../utils/race-utils.js';
+import {
+  daysBetween,
+  firstDays,
+  pairPlannedWithCompleted,
+  periodRange,
+  previousPeriodRange,
+  yearEarlierRange,
+  type ReviewPeriod,
+} from '../utils/period-review.js';
 import {
   availableChannels,
   buildBuckets,
@@ -34,6 +46,7 @@ import {
   formatDistance,
   formatLength,
   formatPace,
+  formatWeight,
   roundTo,
   withUnit,
 } from '../utils/format-units.js';
@@ -66,6 +79,12 @@ import type {
   ActivityStreamsResponse,
   ActivityPowerHR,
   WorkoutInterval,
+  WellnessAverages,
+  ActivityTotalsRow,
+  PeriodReview,
+  PeriodTotalsComparison,
+  Race,
+  TrainingPhase,
 } from '../types/index.js';
 import type {
   GetActivityHistoryInput,
@@ -129,6 +148,9 @@ function addZoneTimes(
 }
 
 /** Summable stats for a set of activities, in canonical units. */
+/** Headline figures used to compare periods. */
+type HeadlineTotals = ScalarActivityStats & { activities: number };
+
 interface ScalarActivityStats {
   durationSeconds: number;
   distanceKm: number;
@@ -149,6 +171,31 @@ const TOTALS_ACTIVITY_FIELDS = [
   'icu_joules',
   'coasting_time',
 ];
+
+/** Wellness fields averaged by GET /athlete/{id}/totals. */
+const TOTALS_WELLNESS_FIELDS = ['sleepSecs', 'hrv', 'restingHR', 'weight'];
+
+/** Averages of the main wellness metrics over a period, in the athlete's units. */
+function formatWellnessAverages(
+  wellness: IntervalsTotalsRow['wellness']
+): WellnessAverages | undefined {
+  if (!wellness) return undefined;
+  const avg = (field: string): number | undefined => {
+    const stats = wellness[field];
+    return stats?.count && typeof stats.avg === 'number' && Number.isFinite(stats.avg) ? stats.avg : undefined;
+  };
+  const sleep = avg('sleepSecs');
+  const hrv = avg('hrv');
+  const rhr = avg('restingHR');
+  const weight = avg('weight');
+  const result: WellnessAverages = {
+    ...(sleep !== undefined ? { average_sleep: formatDuration(sleep) } : {}),
+    ...(hrv !== undefined ? { average_hrv: formatHRV(hrv) } : {}),
+    ...(rhr !== undefined ? { average_resting_hr: formatHR(rhr) } : {}),
+    ...(weight !== undefined ? { average_weight: formatWeight(weight) } : {}),
+  };
+  return Object.keys(result).length > 0 ? result : undefined;
+}
 
 /**
  * Intervals.icu activity type passed as the totals `type` for each sport. The
@@ -392,7 +439,14 @@ export class HistoricalTools {
     const timezone = await this.intervals.getAthleteTimezone();
     const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
 
-    return await this.intervals.getWellnessTrends(startDate, endDate);
+    const [trends, summary] = await Promise.all([
+      this.intervals.getWellnessTrends(startDate, endDate),
+      fetchWellnessStats(this.intervals, startDate, endDate).catch((error) => {
+        logWarn('HistoricalTools', "Couldn't fetch the wellness summary", error);
+        return null;
+      }),
+    ]);
+    return summary ? { ...trends, summary } : trends;
   }
 
   // ============================================
@@ -402,10 +456,57 @@ export class HistoricalTools {
   /**
    * Get training load trends (CTL/ATL/TSB) with ACWR analysis
    */
-  async getTrainingLoadTrends(params: { oldest: string; newest?: string }): Promise<TrainingLoadTrends> {
+  async getTrainingLoadTrends(params: {
+    oldest: string;
+    newest?: string;
+    granularity?: 'day' | 'week';
+  }): Promise<TrainingLoadTrends> {
     const timezone = await this.intervals.getAthleteTimezone();
     const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
-    return await this.intervals.getTrainingLoadTrends(startDate, endDate);
+    const today = getTodayInTimezone(timezone);
+
+    let result: TrainingLoadTrends;
+    if (endDate <= today) {
+      result = await this.intervals.getTrainingLoadTrends(startDate, endDate);
+    } else {
+      // Actual values through today (also the seed for a range that starts in
+      // the future), then a projection from planned workouts.
+      const actualStart = startDate <= today ? startDate : today;
+      const tomorrow = addDaysToYMD(today, 1);
+      const [actual, planned] = await Promise.all([
+        this.intervals.getTrainingLoadTrends(actualStart, today),
+        fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, tomorrow, endDate, timezone),
+      ]);
+      const actualData = actual.data ?? [];
+      const seed = actualData[actualData.length - 1];
+      result = { ...actual, period: buildPeriod(startDate, endDate) };
+      if (seed) {
+        const { load, unknown } = plannedLoadByDay(planned);
+        const projected = projectTrainingLoad(seed, load, endDate);
+        const last = projected[projected.length - 1];
+        result.data = [...actualData, ...projected].filter((d) => d.date >= startDate);
+        if (last) {
+          result.projection = {
+            start_date: tomorrow,
+            end_date: endDate,
+            planned_workouts: planned.length,
+            planned_load: Math.round([...load.values()].reduce((a, b) => a + b, 0)),
+            workouts_without_load: unknown,
+            end_ctl: last.ctl,
+            end_atl: last.atl,
+            end_tsb: last.tsb,
+          };
+        }
+      } else {
+        logWarn('HistoricalTools', 'No training load through today to project from');
+      }
+    }
+
+    if (params.granularity === 'week') {
+      const { data, ...rest } = result;
+      return { ...rest, weeks: groupTrainingLoadByWeek(data ?? []) };
+    }
+    return result;
   }
 
   // ============================================
@@ -1172,6 +1273,190 @@ export class HistoricalTools {
   // ============================================
 
   /**
+   * get_period_review: a calendar week, month or year in one call — totals by
+   * sport, comparisons with the previous period and the same period a year
+   * earlier, fitness change, wellness averages, races, phases and calendar
+   * annotations, plus (for a week) planned vs. completed per day, including
+   * TrainerRoad planned workouts.
+   */
+  async getPeriodReview(params: { period: ReviewPeriod; date?: string }): Promise<PeriodReview> {
+    const kind = params.period;
+    const timezone = await this.intervals.getAthleteTimezone();
+    const today = getTodayInTimezone(timezone);
+    const anchor = parseDateStringInTimezone(params.date ?? 'today', timezone, 'oldest');
+    const { start, end } = periodRange(kind, anchor);
+    const hasPast = start <= today;
+    const completedEnd = end < today ? end : today;
+    const elapsedDays = hasPast ? daysBetween(start, completedEnd) : 0;
+    const inProgress = start <= today && end > today;
+
+    // Comparison ranges cover the same number of days as the reviewed period
+    // has had so far.
+    const previous = previousPeriodRange(kind, start);
+    const yearEarlier = yearEarlierRange(kind, start);
+    const comparisonRange = (range: { start: string; end: string }) =>
+      inProgress ? firstDays(range, elapsedDays) : range;
+
+    const warn = <T>(what: string, fallback: T) => (e: unknown): T => {
+      logWarn('HistoricalTools', `Error fetching ${what} for period review`, e);
+      return fallback;
+    };
+
+    const [
+      totals,
+      headline,
+      previousHeadline,
+      yearEarlierHeadline,
+      load,
+      intervalsAnnotations,
+      trainerroadAnnotations,
+      trainerroadPhaseStarts,
+      trainingPhase,
+      intervalsRaces,
+      trainerroadRaces,
+      planned,
+      completed,
+    ] = await Promise.all([
+      hasPast
+        ? this.getActivityTotals({ oldest: start, newest: completedEnd, group_by: kind === 'week' ? undefined : 'week' })
+            .catch(warn('activity totals', null))
+        : Promise.resolve(null),
+      hasPast ? this.fetchHeadlineTotals(start, completedEnd) : Promise.resolve(null),
+      hasPast ? this.fetchHeadlineTotals(comparisonRange(previous).start, comparisonRange(previous).end) : Promise.resolve(null),
+      hasPast && yearEarlier
+        ? this.fetchHeadlineTotals(comparisonRange(yearEarlier).start, comparisonRange(yearEarlier).end)
+        : Promise.resolve(null),
+      hasPast
+        ? this.intervals.getTrainingLoadTrends(start, completedEnd).catch(warn('training load', null))
+        : Promise.resolve(null),
+      this.intervals.getAnnotations(start, end).catch(warn('Intervals.icu annotations', [] as Annotation[])),
+      this.trainerroad
+        ? this.trainerroad.getAnnotations(start, end, timezone).catch(warn('TrainerRoad annotations', [] as Annotation[]))
+        : Promise.resolve([] as Annotation[]),
+      this.trainerroad
+        ? this.trainerroad.getTrainingPhaseStarts(start, end).catch(warn('TrainerRoad phase starts', [] as Annotation[]))
+        : Promise.resolve([] as Annotation[]),
+      this.trainerroad
+        ? this.trainerroad.getCurrentTrainingPhase(completedEnd < start ? start : completedEnd)
+            .catch(warn('training phase', null as TrainingPhase | null))
+        : Promise.resolve(null as TrainingPhase | null),
+      this.intervals.getRaces(start, end).catch(warn('Intervals.icu races', [] as Race[])),
+      this.trainerroad
+        ? this.trainerroad.getUpcomingRaces(timezone).catch(warn('TrainerRoad races', [] as Race[]))
+        : Promise.resolve([] as Race[]),
+      kind === 'week'
+        ? fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, start, end, timezone)
+        : Promise.resolve([]),
+      kind === 'week' && hasPast
+        ? this.intervals.getActivities(start, completedEnd, undefined, { skipExpensiveCalls: true })
+            .catch(warn('activities', [] as NormalizedWorkout[]))
+        : Promise.resolve([] as NormalizedWorkout[]),
+    ]);
+
+    const compare = (
+      other: { range: { start: string; end: string }; stats: HeadlineTotals } | null
+    ): PeriodTotalsComparison | undefined => {
+      if (!other || !headline) return undefined;
+      const cur = headline.stats;
+      const prev = other.stats;
+      const distanceDelta = cur.distanceKm - prev.distanceKm;
+      return {
+        start_date: other.range.start,
+        end_date: other.range.end,
+        activities: prev.activities,
+        duration: formatLargeDuration(prev.durationSeconds),
+        distance: formatDistance(prev.distanceKm, false),
+        load: Math.round(prev.load),
+        change: {
+          activities: cur.activities - prev.activities,
+          duration: formatSignedDuration(cur.durationSeconds - prev.durationSeconds),
+          distance: `${distanceDelta < 0 ? '-' : '+'}${formatDistance(Math.abs(distanceDelta), false)}`,
+          load: Math.round(cur.load - prev.load),
+        },
+      };
+    };
+    const previousPeriod = compare(previousHeadline);
+    const sameLastYear = compare(yearEarlierHeadline);
+
+    const loadData = load?.data ?? [];
+    const first = loadData[0];
+    const last = loadData[loadData.length - 1];
+
+    const review: PeriodReview = {
+      period: buildPeriod(start, end),
+      kind,
+      ...(inProgress ? { in_progress: true } : {}),
+      ...(totals
+        ? {
+            totals: totals.totals,
+            by_sport: totals.by_sport,
+            ...(totals.wellness ? { wellness: totals.wellness } : {}),
+            ...(totals.rows ? { weeks: totals.rows } : {}),
+          }
+        : {}),
+      ...(previousPeriod || sameLastYear
+        ? {
+            compared_to: {
+              ...(previousPeriod ? { previous_period: previousPeriod } : {}),
+              ...(sameLastYear ? { same_period_last_year: sameLastYear } : {}),
+            },
+          }
+        : {}),
+      ...(first && last && load
+        ? {
+            fitness: {
+              start_ctl: first.ctl,
+              end_ctl: last.ctl,
+              ctl_change: roundTo(last.ctl - first.ctl, 1) ?? 0,
+              end_atl: last.atl,
+              end_tsb: last.tsb,
+              peak_ctl: load.summary.peak_ctl,
+              peak_ctl_date: load.summary.peak_ctl_date,
+            },
+          }
+        : {}),
+      races: mergeRaces(intervalsRaces, trainerroadRaces).filter((race) => {
+        const ymd = race.scheduled_for.slice(0, 10);
+        return ymd >= start && ymd <= end;
+      }),
+      annotations: mergeAnnotations(intervalsAnnotations, [...trainerroadAnnotations, ...trainerroadPhaseStarts]),
+      training_phase: trainingPhase,
+    };
+    if (kind === 'week') {
+      review.days = pairPlannedWithCompleted(start, end, today, planned, completed);
+    }
+    return review;
+  }
+
+  /**
+   * Activity count, time, distance and load for a range from Intervals.icu's
+   * totals (which include Strava imports). Null if the call fails.
+   */
+  private async fetchHeadlineTotals(
+    start: string,
+    end: string
+  ): Promise<{ range: { start: string; end: string }; stats: HeadlineTotals } | null> {
+    try {
+      const response = await this.intervals.getTotals({
+        oldest: start,
+        newest: end,
+        groupBy: 'all',
+        activityFields: TOTALS_ACTIVITY_FIELDS,
+      });
+      const row = response?.totals ?? null;
+      const zero: ScalarActivityStats = { durationSeconds: 0, distanceKm: 0, climbingM: 0, load: 0, kcal: 0, workKj: 0, coastingSeconds: 0 };
+      const stats = applyIntervalsTotals(zero, row);
+      return {
+        range: { start, end },
+        stats: { ...stats, activities: row?.activities ?? 0 },
+      };
+    } catch (error) {
+      logWarn('HistoricalTools', `Couldn't fetch Intervals.icu totals for ${start} to ${end}`, error);
+      return null;
+    }
+  }
+
+  /**
    * Get aggregated activity totals over a date range.
    *
    * Counts, time, distance, climbing, load, calories, work and coasting come
@@ -1240,6 +1525,15 @@ export class HistoricalTools {
       ? applyIntervalsTotals(sumScalarStats(sportStats), overallRow)
       : sumScalarStats(sportStats);
 
+    const sportTypes = params.sports
+      ? params.sports.flatMap((sport) => {
+          const activityType = sportToActivityType(sport);
+          const type = activityType ? TOTALS_TYPE_BY_ACTIVITY_TYPE[activityType] : undefined;
+          return type ? [type] : [];
+        })
+      : null;
+    const breakdown = await this.fetchTotalsBreakdown(startDate, endDate, params.group_by, sportTypes);
+
     return {
       period: {
         ...buildPeriod(startDate, endDate),
@@ -1247,7 +1541,81 @@ export class HistoricalTools {
       },
       totals: this.buildOverallTotals(filteredActivities, overallScalars),
       by_sport: bySport,
+      ...(breakdown.wellness ? { wellness: breakdown.wellness } : {}),
+      ...(breakdown.rows ? { rows: breakdown.rows } : {}),
     };
+  }
+
+  /**
+   * Wellness averages for the range and, with `groupBy`, one row per week,
+   * month or year, from Intervals.icu's totals (which include Strava imports).
+   * With a sports filter, row activity figures are summed over one call per
+   * sport-settings group. Best-effort: logs and returns nothing on failure.
+   */
+  private async fetchTotalsBreakdown(
+    startDate: string,
+    endDate: string,
+    groupBy: 'week' | 'month' | 'year' | undefined,
+    sportTypes: string[] | null
+  ): Promise<{ wellness?: WellnessAverages; rows?: ActivityTotalsRow[] }> {
+    try {
+      const [base, ...perType] = await Promise.all([
+        this.intervals.getTotals({
+          oldest: startDate,
+          newest: endDate,
+          groupBy: groupBy ?? 'all',
+          activityFields: groupBy && !sportTypes ? TOTALS_ACTIVITY_FIELDS : [],
+          wellnessFields: TOTALS_WELLNESS_FIELDS,
+        }),
+        ...(groupBy && sportTypes
+          ? sportTypes.map((type) =>
+              this.intervals.getTotals({
+                oldest: startDate,
+                newest: endDate,
+                groupBy,
+                activityFields: TOTALS_ACTIVITY_FIELDS,
+                type,
+              })
+            )
+          : []),
+      ]);
+      const wellness = formatWellnessAverages(base?.totals?.wellness);
+      if (!groupBy) return { wellness };
+
+      // Activity figures per row date: from the base call, or summed per sport.
+      const activitySources = sportTypes ? perType : [base];
+      const byDate = new Map<string, { activities: number; stats: ScalarActivityStats }>();
+      for (const response of activitySources) {
+        for (const row of response?.rows ?? []) {
+          if (!row.date) continue;
+          const zero: ScalarActivityStats = { durationSeconds: 0, distanceKm: 0, climbingM: 0, load: 0, kcal: 0, workKj: 0, coastingSeconds: 0 };
+          const entry = byDate.get(row.date) ?? { activities: 0, stats: zero };
+          entry.activities += row.activities ?? 0;
+          entry.stats = sumScalarStats([entry.stats, applyIntervalsTotals(zero, row)]);
+          byDate.set(row.date, entry);
+        }
+      }
+      const wellnessByDate = new Map((base?.rows ?? []).filter((r) => r.date).map((r) => [r.date!, r.wellness]));
+      const dates = Array.from(new Set([...byDate.keys(), ...wellnessByDate.keys()])).sort();
+      const rows: ActivityTotalsRow[] = dates.map((date) => {
+        const entry = byDate.get(date);
+        const stats = entry?.stats;
+        const rowWellness = formatWellnessAverages(wellnessByDate.get(date));
+        return {
+          start_date: date,
+          activities: entry?.activities ?? 0,
+          duration: formatLargeDuration(stats?.durationSeconds ?? 0),
+          distance: formatDistance(stats?.distanceKm ?? 0, false),
+          ...(stats && stats.climbingM > 0 ? { climbing: formatLength(stats.climbingM) } : {}),
+          load: Math.round(stats?.load ?? 0),
+          ...(rowWellness ? { wellness: rowWellness } : {}),
+        };
+      });
+      return { wellness, rows };
+    } catch (error) {
+      logWarn('HistoricalTools', "Couldn't fetch Intervals.icu totals breakdown", error);
+      return {};
+    }
   }
 
   /**

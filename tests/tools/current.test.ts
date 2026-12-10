@@ -1173,7 +1173,32 @@ describe('CurrentTools', () => {
       vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([]);
       vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getTotals).mockResolvedValue({
+        totals: {
+          wellness: {
+            hrv: { count: 40, avg: 39.4, stddev: 5.1 },
+            restingHR: { count: 42, avg: 49.3, stddev: 2.3 },
+            sleepSecs: { count: 41, avg: 26220, stddev: 2580 },
+          },
+        },
+      });
     }
+
+    it('adds a 42-day wellness baseline to readiness', async () => {
+      mockQuietDay();
+      const result = await tools.getTodaysSummary();
+
+      expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(
+        expect.objectContaining({ groupBy: 'all', wellnessFields: ['hrv', 'restingHR', 'sleepSecs'] })
+      );
+      const { oldest, newest } = vi.mocked(mockIntervalsClient.getTotals).mock.calls[0][0];
+      expect((new Date(newest).getTime() - new Date(oldest).getTime()) / 86400000).toBe(41);
+      expect(result.readiness.baseline).toMatchObject({
+        hrv: { average: '39 ms', stddev: '5 ms', days: 40 },
+        resting_hr: { average: '49 bpm', stddev: '2 bpm', days: 42 },
+        sleep: { average: '7:17:00', stddev: '0:43:00', days: 41 },
+      });
+    });
 
     it('groups the summary by question with the overview first', async () => {
       mockQuietDay();
@@ -1308,6 +1333,38 @@ describe('CurrentTools', () => {
 
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    it('gives a daily summary for each planned date in the forecast window, one call per location', async () => {
+      const toolsWithWeather = new CurrentTools(mockIntervalsClient, mockWhoopClient, mockTrainerRoadClient, mockGoogleWeatherClient);
+      vi.mocked(mockIntervalsClient.getEnabledWeatherLocations).mockResolvedValue([
+        { id: 1, label: 'Moose', latitude: 43.65, longitude: -110.71, location: 'Moose,Wyoming,US' },
+      ]);
+      const day = (ymd: string, text: string) => ({
+        displayDate: { year: Number(ymd.slice(0, 4)), month: Number(ymd.slice(5, 7)), day: Number(ymd.slice(8, 10)) },
+        maxTemperature: { degrees: 22.5, unit: 'CELSIUS' },
+        moonEvents: { moonPhase: 'WAXING_CRESCENT' },
+        daytimeForecast: { weatherCondition: { description: { text } } },
+      });
+      vi.mocked(mockGoogleWeatherClient.getDailyForecast).mockResolvedValue({
+        forecastDays: [day('2026-04-29', 'Sunny'), day('2026-04-30', 'Rain')],
+      } as never);
+
+      // Today is 2026-04-28 in Boise; 2026-05-10 is past the 9-day window.
+      const result = await toolsWithWeather.getPlanWeather(['2026-04-30', '2026-04-29', '2026-04-29', '2026-05-10']);
+
+      expect(mockGoogleWeatherClient.getDailyForecast).toHaveBeenCalledTimes(1);
+      expect(result.map((d) => d.date)).toEqual(['2026-04-29', '2026-04-30']);
+      expect(result[0].locations[0]).toMatchObject({ location: 'Moose', condition: 'Sunny' });
+      expect(result[0].locations[0]).not.toHaveProperty('moon_events');
+      expect(result[1].locations[0].condition).toBe('Rain');
+    });
+
+    it('skips plan weather when nothing is planned in the window or weather is not configured', async () => {
+      const toolsWithWeather = new CurrentTools(mockIntervalsClient, mockWhoopClient, mockTrainerRoadClient, mockGoogleWeatherClient);
+      expect(await toolsWithWeather.getPlanWeather(['2026-06-01'])).toEqual([]);
+      expect(await tools.getPlanWeather(['2026-04-29'])).toEqual([]);
+      expect(mockGoogleWeatherClient.getDailyForecast).not.toHaveBeenCalled();
     });
 
     it('returns empty forecasts when Google Weather is not configured', async () => {
@@ -2242,6 +2299,34 @@ describe('CurrentTools', () => {
 
       expect(result.whoop_body_measurements).toEqual(body);
       expect(result.name).toBe('Test Athlete');
+    });
+
+    it('adds seasons, gear and custom wellness fields when present', async () => {
+      vi.mocked(mockIntervalsClient.getAthleteProfile).mockResolvedValue(profile);
+      vi.mocked(mockWhoopClient.getBodyMeasurements).mockResolvedValue(body);
+      vi.mocked(mockIntervalsClient.getSeasons).mockResolvedValue([{ name: '2024', start_date: '2024-01-01' }]);
+      vi.mocked(mockIntervalsClient.getGear).mockResolvedValue([{ name: 'Canyon Aeroad', type: 'Bike' }]);
+      vi.mocked(mockIntervalsClient.getWellnessCustomFields).mockResolvedValue([{ code: 'Caffeine', name: 'Caffeine', units: 'mg' }]);
+
+      const result = await tools.getAthleteProfile();
+
+      expect(result.seasons).toEqual([{ name: '2024', start_date: '2024-01-01' }]);
+      expect(result.gear).toEqual([{ name: 'Canyon Aeroad', type: 'Bike' }]);
+      expect(result.custom_wellness_fields).toEqual([{ name: 'Caffeine', units: 'mg' }]);
+    });
+
+    it('leaves out profile extras whose calls fail', async () => {
+      vi.mocked(mockIntervalsClient.getAthleteProfile).mockResolvedValue(profile);
+      vi.mocked(mockWhoopClient.getBodyMeasurements).mockResolvedValue(body);
+      vi.mocked(mockIntervalsClient.getSeasons).mockRejectedValue(new Error('down'));
+      vi.mocked(mockIntervalsClient.getGear).mockRejectedValue(new Error('down'));
+      vi.mocked(mockIntervalsClient.getWellnessCustomFields).mockRejectedValue(new Error('down'));
+
+      const result = await tools.getAthleteProfile();
+
+      expect(result).not.toHaveProperty('seasons');
+      expect(result).not.toHaveProperty('gear');
+      expect(result.whoop_body_measurements).toEqual(body);
     });
 
     it('still returns the profile when the Whoop call fails or Whoop is absent', async () => {
