@@ -1969,6 +1969,85 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('activity, gear and wellness write helpers', () => {
+    const ok = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
+
+    it('getWellnessRecord GETs /wellness/{date}', async () => {
+      mockFetch.mockResolvedValueOnce(ok({ id: '2026-12-10', sleepSecs: 27000 }));
+
+      const record = await client.getWellnessRecord('2026-12-10');
+
+      expect(mockFetch.mock.calls[0][0]).toContain('/athlete/i12345/wellness/2026-12-10');
+      expect(record).toEqual({ id: '2026-12-10', sleepSecs: 27000 });
+    });
+
+    it('findGearByName matches case-insensitively and skips components', async () => {
+      mockFetch.mockResolvedValueOnce(
+        ok([
+          { id: 'b1', name: 'Tarmac SL7' },
+          { id: 'c1', name: 'tarmac sl7', component: true },
+        ])
+      );
+
+      expect(await client.findGearByName('  TARMAC sl7 ')).toEqual({ id: 'b1', name: 'Tarmac SL7' });
+      expect(mockFetch.mock.calls[0][0]).toContain('/athlete/i12345/gear');
+    });
+
+    it('findGearByName lists active gear when nothing matches', async () => {
+      mockFetch.mockResolvedValueOnce(
+        ok([
+          { id: 'b1', name: 'Tarmac SL7' },
+          { id: 's1', name: 'Old Shoes', retired: true },
+          { id: 's2', name: 'Pegasus 41' },
+          { id: 'c1', name: 'Chain', component: true },
+        ])
+      );
+
+      expect(await client.findGearByName('Cervelo')).toEqual({ id: null, available: ['Tarmac SL7', 'Pegasus 41'] });
+    });
+
+    it('getActivityTags returns the activity tags or an empty list', async () => {
+      mockFetch.mockResolvedValueOnce(ok({ id: 'i1', tags: ['commute'] }));
+      expect(await client.getActivityTags('i1')).toEqual(['commute']);
+      expect(mockFetch.mock.calls[0][0]).toContain('/activity/i1');
+
+      mockFetch.mockResolvedValueOnce(ok({ id: 'i2', tags: null }));
+      expect(await client.getActivityTags('i2')).toEqual([]);
+    });
+
+    it('addActivityComment POSTs the content to /activity/{id}/messages', async () => {
+      mockFetch.mockResolvedValueOnce(ok({ id: 77 }));
+
+      const result = await client.addActivityComment('i42', 'Legs felt heavy');
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toContain('/activity/i42/messages');
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual({ content: 'Legs felt heavy' });
+      expect(result).toEqual({ id: 77 });
+    });
+
+    it('createManualActivity POSTs to /athlete/{id}/activities/manual', async () => {
+      mockFetch.mockResolvedValueOnce(ok({ id: 'i99', start_date_local: '2026-12-09T07:00:00' }));
+
+      const activity = {
+        start_date_local: '2026-12-09T07:00:00',
+        type: 'WeightTraining',
+        name: 'Gym',
+        moving_time: 2700,
+        icu_rpe: 6,
+        tags: ['domestique'],
+      };
+      const result = await client.createManualActivity(activity);
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toContain('/athlete/i12345/activities/manual');
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual(activity);
+      expect(result.id).toBe('i99');
+    });
+  });
+
   describe('getWellnessTrends', () => {
     it('should return wellness trends for date range', async () => {
       const mockWellness = [

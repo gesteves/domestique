@@ -29,8 +29,9 @@ describe('ID inputs that end up in Intervals.icu URL paths', () => {
     ['set_workout_intervals', 'activity_id', { intervals: [] }],
     ['delete_workout', 'event_id', {}],
     ['update_workout', 'event_id', {}],
-    ['update_annotation', 'event_id', {}],
-    ['delete_annotation', 'event_id', {}],
+    ['update_calendar_event', 'event_id', {}],
+    ['delete_calendar_event', 'event_id', {}],
+    ['add_activity_comment', 'activity_id', { comment: 'x' }],
   ];
 
   it.each(cases)('%s rejects a path-traversal %s', (tool, field, extra) => {

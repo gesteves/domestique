@@ -75,6 +75,37 @@ describe('PlanningTools sync operations', () => {
       expect(result.intervals_icu_url).toContain('2024-12-16');
     });
 
+    it('passes start time, indoor, carbs per hour and extra tags', async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
+        id: 125,
+        uid: 'uid-125',
+        name: 'Treadmill Run',
+        start_date_local: '2024-12-18T06:15:00',
+        type: 'Run',
+        category: 'WORKOUT',
+      });
+
+      await tools.createWorkout({
+        sport: 'running',
+        scheduled_for: '2024-12-18',
+        name: 'Treadmill Run',
+        structure: 'Main Set\n- 30m Z2 Pace',
+        start_time: '06:15',
+        indoor: true,
+        carbs_per_hour: 60,
+        tags: ['treadmill', 'Domestique'],
+      });
+
+      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          start_date_local: '2024-12-18T06:15:00',
+          indoor: true,
+          carbs_per_hour: 60,
+          tags: ['domestique', 'treadmill'],
+        })
+      );
+    });
+
     it('should create workout with optional fields', async () => {
       vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
         id: 124,

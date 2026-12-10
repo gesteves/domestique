@@ -199,7 +199,7 @@ describe('Tool Response Wrapper', () => {
 
   describe('tool registration', () => {
     it('should register all expected tools', () => {
-      expect(registeredHandlers.size).toBe(27);
+      expect(registeredHandlers.size).toBe(29);
 
       // Verify key tools are registered
       expect(registeredHandlers.has('get_todays_summary')).toBe(true);
@@ -225,10 +225,16 @@ describe('Tool Response Wrapper', () => {
       expect(registeredHandlers.has('create_workout')).toBe(true);
       expect(registeredHandlers.has('delete_workout')).toBe(true);
       expect(registeredHandlers.has('sync_trainerroad_runs')).toBe(true);
-      // Calendar annotation tools
-      expect(registeredHandlers.has('create_annotation')).toBe(true);
-      expect(registeredHandlers.has('update_annotation')).toBe(true);
-      expect(registeredHandlers.has('delete_annotation')).toBe(true);
+      // Calendar event tools (replaced the annotation tools)
+      expect(registeredHandlers.has('create_calendar_event')).toBe(true);
+      expect(registeredHandlers.has('update_calendar_event')).toBe(true);
+      expect(registeredHandlers.has('delete_calendar_event')).toBe(true);
+      expect(registeredHandlers.has('create_annotation')).toBe(false);
+      // Everyday writes
+      expect(registeredHandlers.has('add_activity_comment')).toBe(true);
+      expect(registeredHandlers.has('log_activity')).toBe(true);
+      expect(registeredHandlers.has('log_wellness')).toBe(true);
+      expect(registeredHandlers.has('update_heat_adaptation_score')).toBe(false);
       expect(registeredHandlers.has('regenerate_descriptions')).toBe(false);
       expect(registeredHandlers.has('update_location')).toBe(false);
     });

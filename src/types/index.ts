@@ -499,6 +499,14 @@ export interface CreateWorkoutInput {
   structure: string;
   /** TrainerRoad workout UID for orphan tracking. Only meaningful for runs. */
   trainerroad_uid?: string;
+  /** Start time, 24-hour HH:MM */
+  start_time?: string;
+  /** Whether the workout is done indoors */
+  indoor?: boolean;
+  /** Planned carbohydrate intake, in grams per hour */
+  carbs_per_hour?: number;
+  /** Extra tags (the domestique tag is always added) */
+  tags?: string[];
 }
 
 /**
@@ -544,6 +552,16 @@ export interface UpdateWorkoutInput {
   scheduled_for?: string;
   /** New event type - e.g., "Run", "Ride" (optional) */
   type?: string;
+  /** New start time, 24-hour HH:MM (optional) */
+  start_time?: string;
+  /** Whether the workout is done indoors (optional) */
+  indoor?: boolean;
+  /** Planned carbohydrate intake, in grams per hour (optional) */
+  carbs_per_hour?: number;
+  /** Tags to add (optional) */
+  add_tags?: string[];
+  /** Tags to remove; the domestique tag can't be removed (optional) */
+  remove_tags?: string[];
 }
 
 /**
@@ -571,77 +589,6 @@ export interface UpdateWorkoutResponse {
   workout_doc: string;
 }
 
-/**
- * The Intervals.icu Event categories Domestique exposes as user-creatable
- * "annotations" — calendar entries that aren't workouts or races.
- */
-export type CreatableAnnotationCategory =
-  | 'sick'
-  | 'injured'
-  | 'holiday'
-  | 'note'
-  | 'season_start';
-
-/**
- * Input for creating a calendar annotation in Intervals.icu.
- */
-export interface CreateAnnotationInput {
-  /** Annotation category */
-  category: CreatableAnnotationCategory;
-  /** Start date in YYYY-MM-DD format */
-  start_date: string;
-  /** End date in YYYY-MM-DD format (for multi-day annotations like Sick / Injured / Holiday) */
-  end_date?: string;
-  /** Annotation title */
-  name?: string;
-  /** Annotation body / details */
-  description?: string;
-}
-
-/**
- * Response from creating an annotation.
- */
-export interface CreateAnnotationResponse {
-  id: number;
-  uid: string;
-  category: AnnotationCategory;
-  name?: string;
-  start_date: string;
-  end_date?: string;
-  intervals_icu_url: string;
-}
-
-/**
- * Input for updating a Domestique-created annotation.
- */
-export interface UpdateAnnotationInput {
-  /** Intervals.icu event ID */
-  event_id: string;
-  /** New category */
-  category?: CreatableAnnotationCategory;
-  /** New start date (YYYY-MM-DD) */
-  start_date?: string;
-  /** New end date (YYYY-MM-DD); pass empty string to clear */
-  end_date?: string;
-  /** New annotation title */
-  name?: string;
-  /** New description / details */
-  description?: string;
-}
-
-/**
- * Response from updating an annotation.
- */
-export interface UpdateAnnotationResponse {
-  id: number;
-  uid: string;
-  category: AnnotationCategory;
-  name?: string;
-  start_date: string;
-  end_date?: string;
-  intervals_icu_url: string;
-  updated_fields: string[];
-}
 
 /**
  * Result from sync operation.
@@ -749,6 +696,26 @@ export interface UpdateActivityInput {
   form_set_pacing?: number;
   /** FORM Goggles interval pacing score (0-100, higher is better) */
   form_interval_pacing?: number;
+  /** Rating of perceived exertion, 1-10 */
+  rpe?: number;
+  /** How the athlete felt */
+  feel?: 'strong' | 'good' | 'normal' | 'poor' | 'weak';
+  /** Carbohydrates eaten during the activity, in grams */
+  carbs_ingested?: number;
+  /** Tags to add */
+  add_tags?: string[];
+  /** Tags to remove */
+  remove_tags?: string[];
+  /** Mark (or unmark) as a commute */
+  commute?: boolean;
+  /** Mark (or unmark) as a race */
+  race?: boolean;
+  /** Mark (or unmark) as indoor/trainer */
+  trainer?: boolean;
+  /** Name of the gear used */
+  gear?: string;
+  /** Custom activity field values, by display name */
+  custom_fields?: Record<string, string | number | boolean>;
 }
 
 /**
@@ -761,26 +728,6 @@ export interface UpdateActivityResponse {
   updated_fields: string[];
   /** URL to view the activity in Intervals.icu */
   intervals_icu_url: string;
-}
-
-/**
- * Input for setting the CORE heat adaptation score on a wellness record.
- */
-export interface UpdateHeatAdaptationScoreInput {
-  /** Heat adaptation score (0-100) */
-  score: number;
-  /** Date the score applies to. Accepts ISO YYYY-MM-DD or natural language ("today", "yesterday"). Defaults to today in the athlete's timezone. */
-  date?: string;
-}
-
-/**
- * Response from updating the heat adaptation score.
- */
-export interface UpdateHeatAdaptationScoreResponse {
-  /** Date the score was set on */
-  date: string;
-  /** Updated heat adaptation score, formatted */
-  heat_adaptation_score: string;
 }
 
 /**

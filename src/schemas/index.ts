@@ -546,7 +546,7 @@ const PlannedWorkoutZ = z.object({
 }).passthrough();
 
 const AnnotationZ = z.object({
-  id: z.string().optional().describe('Unique annotation identifier. For Intervals.icu annotations this is the event ID that update_annotation / delete_annotation accept'),
+  id: z.string().optional().describe('Unique annotation identifier. For Intervals.icu annotations this is the event ID that update_calendar_event / delete_calendar_event accept when Domestique created it'),
   category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'TrainingPhaseStart']).describe('Annotation category. Sick and Injured explain training gaps; Holiday marks vacation; Note is a freeform calendar note; SeasonStart anchors the start of a training season; TrainingPhaseStart marks the day a TrainerRoad training phase (Base, Build, Specialty, Recovery Week) begins'),
   name: z.string().optional().describe('Annotation title'),
   description: z.string().optional().describe('Annotation body / details'),
@@ -1305,29 +1305,26 @@ export const updateWorkoutOutputSchema = {
   workout_doc: z.string().optional().describe('The Intervals.icu workout-doc syntax stored on the calendar after the update — the freshly converted/stored value when `structure` was provided, otherwise the pre-existing syntax.'),
 } as const;
 
-export const createAnnotationOutputSchema = {
+const CalendarEventFields = {
   id: z.number().optional().describe('Intervals.icu event ID'),
   uid: z.string().optional().describe('Intervals.icu event UID'),
-  category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart']).optional().describe('Annotation category'),
-  name: z.string().optional().describe('Annotation title'),
-  start_date: z.string().optional().describe('Local start date'),
-  end_date: z.string().optional().describe('Local end date (inclusive); absent for single-day annotations'),
-  intervals_icu_url: z.string().optional().describe('URL to view the annotation in Intervals.icu'),
-} as const;
+  category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'WeeklyTarget', 'Race']).optional().describe('Kind of calendar entry'),
+  name: z.string().optional().describe('Title'),
+  start_date: z.string().optional().describe('Local start date (for a weekly target, the Monday of its week)'),
+  end_date: z.string().optional().describe('Local end date (inclusive); absent for single-day entries'),
+  details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('Category-specific settings: availability and max training time; for_week; sport; priority; load, time and distance targets; race distance, duration, load and carbs per hour'),
+  intervals_icu_url: z.string().optional().describe('URL to view the entry on the Intervals.icu calendar'),
+};
 
-export const updateAnnotationOutputSchema = {
-  id: z.number().optional().describe('Intervals.icu event ID'),
-  uid: z.string().optional().describe('Intervals.icu event UID'),
-  category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart']).optional().describe('Annotation category'),
-  name: z.string().optional().describe('Annotation title'),
-  start_date: z.string().optional().describe('Local start date'),
-  end_date: z.string().optional().describe('Local end date (inclusive); absent for single-day annotations'),
-  intervals_icu_url: z.string().optional().describe('URL to view the annotation in Intervals.icu'),
+export const createCalendarEventOutputSchema = CalendarEventFields;
+
+export const updateCalendarEventOutputSchema = {
+  ...CalendarEventFields,
   updated_fields: z.array(z.string()).optional().describe('Fields that were updated'),
 } as const;
 
-export const deleteAnnotationOutputSchema = {
-  deleted: z.boolean().optional().describe('Whether the annotation was deleted'),
+export const deleteCalendarEventOutputSchema = {
+  deleted: z.boolean().optional().describe('Whether the entry was deleted'),
   message: z.string().optional().describe('Human-readable result message'),
 } as const;
 
@@ -1376,7 +1373,28 @@ export const updateActivityOutputSchema = {
   intervals_icu_url: z.string().optional().describe('URL to view the activity in Intervals.icu'),
 } as const;
 
-export const updateHeatAdaptationScoreOutputSchema = {
-  date: z.string().describe('Date the score was set on'),
-  heat_adaptation_score: z.string().describe('Updated heat adaptation score'),
+export const addActivityCommentOutputSchema = {
+  activity_id: z.string().describe('Intervals.icu activity ID the comment was added to'),
+  comment_id: z.string().optional().describe('ID of the new comment'),
+  intervals_icu_url: z.string().describe('URL to view the activity in Intervals.icu'),
+} as const;
+
+export const logActivityOutputSchema = {
+  activity_id: z.string().describe('Intervals.icu ID of the new activity'),
+  start_time: z.string().describe('Start date and time of the activity'),
+  name: z.string().describe('Activity name'),
+  sport: z.string().describe('Sport'),
+  duration: z.string().describe('Moving time'),
+  distance: z.string().optional().describe('Distance, when given'),
+  intervals_icu_url: z.string().describe('URL to view the activity in Intervals.icu'),
+} as const;
+
+export const logWellnessOutputSchema = {
+  date: z.string().describe('Date of the wellness record'),
+  updated_fields: z.array(z.string()).describe('Fields that were written'),
+  heat_adaptation_score: z.string().optional().describe('Heat adaptation score set, when one was given'),
+  skipped_fields: z.array(z.object({
+    field: z.string().describe('Field that was not written'),
+    reason: z.string().describe('Why it was left unchanged'),
+  }).passthrough()).optional().describe('Fields left unchanged because the day already had a value'),
 } as const;

@@ -43,6 +43,67 @@ describe('PlanningTools updateWorkout', () => {
   });
 
   describe('updateWorkout', () => {
+    const existing = {
+      id: 321,
+      uid: 'uid-321',
+      name: 'Tempo Run',
+      start_date_local: '2024-12-20T00:00:00',
+      type: 'Run',
+      category: 'WORKOUT',
+      tags: ['domestique', 'tempo'],
+    };
+
+    it('keeps the existing date when only start_time changes', async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...existing, start_date_local: '2024-12-20T06:30:00' });
+
+      const result = await tools.updateWorkout({ event_id: '321', start_time: '06:30' });
+
+      expect(result.updated_fields).toEqual(['start_time']);
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
+        '321',
+        expect.objectContaining({ start_date_local: '2024-12-20T06:30:00' })
+      );
+    });
+
+    it('sets indoor and carbs_per_hour', async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(existing);
+
+      const result = await tools.updateWorkout({ event_id: '321', indoor: true, carbs_per_hour: 80.4 });
+
+      expect(result.updated_fields).toEqual(['indoor', 'carbs_per_hour']);
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
+        '321',
+        expect.objectContaining({ indoor: true, carbs_per_hour: 80 })
+      );
+    });
+
+    it('adds and removes tags but never removes the domestique tag', async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(existing);
+
+      const result = await tools.updateWorkout({
+        event_id: '321',
+        add_tags: ['Treadmill', 'domestique'],
+        remove_tags: ['TEMPO', 'domestique'],
+      });
+
+      expect(result.updated_fields).toEqual(['tags']);
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
+        '321',
+        expect.objectContaining({ tags: ['domestique', 'Treadmill'] })
+      );
+    });
+
+    it('lists every updatable field when nothing is given', async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+
+      await expect(tools.updateWorkout({ event_id: '321' })).rejects.toThrow(
+        /start_time, type, indoor, carbs_per_hour, add_tags, remove_tags/
+      );
+    });
+
     it('should update workout name', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 123,

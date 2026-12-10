@@ -141,15 +141,19 @@ describe('ToolRegistry', () => {
       expect(registeredTools).toContain('sync_trainerroad_runs');
       expect(registeredTools).toContain('set_workout_intervals');
       expect(registeredTools).toContain('update_activity');
-      expect(registeredTools).toContain('update_heat_adaptation_score');
+      expect(registeredTools).toContain('add_activity_comment');
+      expect(registeredTools).toContain('log_activity');
+      expect(registeredTools).toContain('log_wellness');
+      expect(registeredTools).not.toContain('update_heat_adaptation_score');
       // Removed tools (folded into get_upcoming_activities via type filter)
       expect(registeredTools).not.toContain('get_upcoming_races');
-      expect(registeredTools).toContain('create_annotation');
-      expect(registeredTools).toContain('update_annotation');
-      expect(registeredTools).toContain('delete_annotation');
+      expect(registeredTools).toContain('create_calendar_event');
+      expect(registeredTools).toContain('update_calendar_event');
+      expect(registeredTools).toContain('delete_calendar_event');
+      expect(registeredTools).not.toContain('create_annotation');
       expect(registeredTools).not.toContain('regenerate_descriptions');
       expect(registeredTools).not.toContain('update_location');
-      expect(registeredTools.length).toBe(27);
+      expect(registeredTools.length).toBe(29);
     });
 
     it('should call server.registerTool for each tool', () => {
@@ -159,7 +163,7 @@ describe('ToolRegistry', () => {
 
       registry.registerTools(mockServer as any);
 
-      expect(mockServer.registerTool).toHaveBeenCalledTimes(27);
+      expect(mockServer.registerTool).toHaveBeenCalledTimes(29);
     });
 
     it('skips Whoop-dependent tools when Whoop is not configured', () => {
@@ -172,7 +176,7 @@ describe('ToolRegistry', () => {
       expect(names).toContain('get_todays_summary');
       expect(names).toContain('get_todays_activities');
       expect(names).toContain('get_activity_history');
-      expect(names.length).toBe(25);
+      expect(names.length).toBe(27);
     });
 
     it('skips TrainerRoad-dependent tools when TrainerRoad is not configured', () => {
@@ -183,7 +187,7 @@ describe('ToolRegistry', () => {
       // Planning tools that only need Intervals stay registered
       expect(names).toContain('get_upcoming_activities');
       expect(names).toContain('create_workout');
-      expect(names.length).toBe(26);
+      expect(names.length).toBe(28);
     });
 
     it('registers only Intervals-only tools when all optional clients are missing', () => {
@@ -197,8 +201,8 @@ describe('ToolRegistry', () => {
       expect(names).not.toContain('get_strain_history');
       expect(names).not.toContain('get_recovery_trends');
       expect(names).not.toContain('sync_trainerroad_runs');
-      // 26 - 3 skipped (Whoop x2, TR x1) = 23
-      expect(names.length).toBe(24);
+      // 29 - 3 skipped (Whoop x2, TR x1) = 26
+      expect(names.length).toBe(26);
     });
 
     it('should pass config object with title, description, and annotations to each tool', () => {
