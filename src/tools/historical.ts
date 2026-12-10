@@ -1,9 +1,9 @@
 import { logWarn } from '../utils/logger.js';
-import { IntervalsClient } from '../clients/intervals.js';
+import { IntervalsClient, type IntervalsTotalsRow } from '../clients/intervals.js';
 import { WhoopClient } from '../clients/whoop.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
-import { enrichWorkoutsWithWhoop, normalizeActivityTypeToSport, withZoneTimesOnly } from '../utils/workout-utils.js';
+import { enrichWorkoutsWithWhoop, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import {
   parseDurationToHours,
@@ -47,6 +47,7 @@ import type {
   ZoneTotalEntry,
   SportTotals,
   Annotation,
+  ActivityType,
 } from '../types/index.js';
 import type {
   GetActivityHistoryInput,
@@ -105,6 +106,101 @@ function addZoneTimes(
       acc.set(zone.name, { seconds, order: index });
     }
   });
+}
+
+/** Summable stats for a set of activities, in canonical units. */
+interface ScalarActivityStats {
+  durationSeconds: number;
+  distanceKm: number;
+  climbingM: number;
+  load: number;
+  kcal: number;
+  workKj: number;
+  coastingSeconds: number;
+}
+
+/** Activity fields requested from GET /athlete/{id}/totals. */
+const TOTALS_ACTIVITY_FIELDS = [
+  'moving_time',
+  'distance',
+  'total_elevation_gain',
+  'icu_training_load',
+  'calories',
+  'icu_joules',
+  'coasting_time',
+];
+
+/**
+ * Intervals.icu activity type passed as the totals `type` for each sport. The
+ * API widens it to the athlete's sport-settings group containing that type
+ * (e.g. Ride also covers VirtualRide), so the activity counts are compared
+ * before the totals are used. 'Other' has no equivalent group.
+ */
+const TOTALS_TYPE_BY_ACTIVITY_TYPE: Partial<Record<ActivityType, string>> = {
+  Cycling: 'Ride',
+  Running: 'Run',
+  Swimming: 'Swim',
+  Hiking: 'Hike',
+  Rowing: 'Rowing',
+  Strength: 'WeightTraining',
+  Skiing: 'NordicSki',
+};
+
+/**
+ * Replace each stat with Intervals.icu's total for the same field, where the
+ * totals row has one. Fields it lacks keep the activity-list sum.
+ */
+function applyIntervalsTotals(stats: ScalarActivityStats, row: IntervalsTotalsRow | null): ScalarActivityStats {
+  const result: ScalarActivityStats = {
+    durationSeconds: stats.durationSeconds,
+    distanceKm: stats.distanceKm,
+    climbingM: stats.climbingM,
+    load: stats.load,
+    kcal: stats.kcal,
+    workKj: stats.workKj,
+    coastingSeconds: stats.coastingSeconds,
+  };
+  if (!row?.activity) return result;
+  const total = (field: string): number | undefined => {
+    const value = row.activity?.[field]?.total;
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  };
+  const movingTime = total('moving_time');
+  const distanceM = total('distance');
+  const climbing = total('total_elevation_gain');
+  const load = total('icu_training_load');
+  const calories = total('calories');
+  const joules = total('icu_joules');
+  const coasting = total('coasting_time');
+  if (movingTime !== undefined) result.durationSeconds = movingTime;
+  if (distanceM !== undefined) result.distanceKm = distanceM / 1000;
+  if (climbing !== undefined) result.climbingM = climbing;
+  if (load !== undefined) result.load = load;
+  if (calories !== undefined) result.kcal = calories;
+  if (joules !== undefined) result.workKj = joules / 1000;
+  if (coasting !== undefined) result.coastingSeconds = coasting;
+  return result;
+}
+
+/** Sum per-sport stats into whole-range stats. */
+function sumScalarStats(stats: ScalarActivityStats[]): ScalarActivityStats {
+  return stats.reduce<ScalarActivityStats>(
+    (acc, s) => ({
+      durationSeconds: acc.durationSeconds + s.durationSeconds,
+      distanceKm: acc.distanceKm + s.distanceKm,
+      climbingM: acc.climbingM + s.climbingM,
+      load: acc.load + s.load,
+      kcal: acc.kcal + s.kcal,
+      workKj: acc.workKj + s.workKj,
+      coastingSeconds: acc.coastingSeconds + s.coastingSeconds,
+    }),
+    { durationSeconds: 0, distanceKm: 0, climbingM: 0, load: 0, kcal: 0, workKj: 0, coastingSeconds: 0 }
+  );
+}
+
+/** Activities whose detail the API withholds (e.g. Strava imports). */
+function countUnavailable(activities: NormalizedWorkout[]): number {
+  return activities.filter((a) => a.unavailable).length;
 }
 
 export class HistoricalTools {
@@ -868,7 +964,14 @@ export class HistoricalTools {
 
   /**
    * Get aggregated activity totals over a date range.
-   * Aggregates workout data including duration, distance, load, zones, etc.
+   *
+   * Counts, time, distance, climbing, load, calories, work and coasting come
+   * from Intervals.icu's own totals, which include activities imported from
+   * Strava (the API withholds their detail, so summing the activity list
+   * counts them as zero). Zone distributions and Sweet Spot time still come
+   * from the activity list, so they leave those activities out; the response
+   * says how many. Falls back to summing the activity list wherever the
+   * totals can't be fetched or don't cover the same activities.
    */
   async getActivityTotals(params: GetActivityTotalsInput): Promise<ActivityTotalsResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
@@ -895,34 +998,104 @@ export class HistoricalTools {
     );
     const activeDays = uniqueDates.size;
 
-    // Aggregate totals
-    const totals = this.aggregateTotals(filteredActivities);
+    const sportGroups = this.groupActivitiesBySport(filteredActivities);
+    const sportEntries = Array.from(sportGroups.entries());
 
-    // Group by sport
-    const bySport = this.aggregateBySport(filteredActivities);
+    // Intervals.icu totals: one call for the whole range (only when every
+    // sport is included) plus one per sport that maps to an Intervals.icu type.
+    const [overallRow, ...sportRows] = await Promise.all([
+      params.sports || filteredActivities.length === 0
+        ? Promise.resolve(null)
+        : this.fetchIntervalsTotalsRow(startDate, endDate, filteredActivities.length),
+      ...sportEntries.map(([sport, sportActivities]) => {
+        const activityType = sportToActivityType(sport);
+        const type = activityType ? TOTALS_TYPE_BY_ACTIVITY_TYPE[activityType] : undefined;
+        return type
+          ? this.fetchIntervalsTotalsRow(startDate, endDate, sportActivities.length, type)
+          : Promise.resolve(null);
+      }),
+    ]);
+
+    const bySport: { [sport: string]: SportTotals } = {};
+    const sportStats: ScalarActivityStats[] = [];
+    sportEntries.forEach(([sport, sportActivities], i) => {
+      const stats = this.accumulateActivityStats(sportActivities);
+      const scalars = applyIntervalsTotals(stats, sportRows[i]);
+      sportStats.push(scalars);
+      bySport[sport] = this.buildSportTotals(sport, sportActivities, stats, scalars);
+    });
+
+    // Whole-range totals from Intervals.icu when available; otherwise the sum
+    // of the per-sport totals (which already used Intervals.icu where they could).
+    const overallScalars = overallRow
+      ? applyIntervalsTotals(sumScalarStats(sportStats), overallRow)
+      : sumScalarStats(sportStats);
 
     return {
       period: {
         ...buildPeriod(startDate, endDate),
         active_days: activeDays,
       },
-      totals,
+      totals: this.buildOverallTotals(filteredActivities, overallScalars),
       by_sport: bySport,
     };
   }
 
   /**
-   * Accumulate stats from a list of activities into raw totals.
-   * Shared by aggregateTotals and aggregateBySport.
+   * Fetch Intervals.icu's totals for the range (optionally one sport-settings
+   * group). Returns null, so the caller sums the activity list instead, when
+   * the call fails or its activity count differs from the list's: a mismatch
+   * means the sport-settings group and Domestique's sport don't cover the
+   * same activities.
    */
-  private accumulateActivityStats(activities: NormalizedWorkout[]): {
-    durationSeconds: number;
-    distanceKm: number;
-    climbingM: number;
-    load: number;
-    kcal: number;
-    workKj: number;
-    coastingSeconds: number;
+  private async fetchIntervalsTotalsRow(
+    startDate: string,
+    endDate: string,
+    expectedActivities: number,
+    type?: string
+  ): Promise<IntervalsTotalsRow | null> {
+    const label = type ? `${type} totals` : 'totals';
+    try {
+      const response = await this.intervals.getTotals({
+        oldest: startDate,
+        newest: endDate,
+        groupBy: 'all',
+        activityFields: TOTALS_ACTIVITY_FIELDS,
+        type,
+      });
+      const row = response?.totals;
+      if (!row) return null;
+      if (row.activities !== expectedActivities) {
+        logWarn(
+          'HistoricalTools',
+          `Intervals.icu ${label} cover ${row.activities ?? 0} activities, the activity list has ${expectedActivities}; summing the list instead`
+        );
+        return null;
+      }
+      return row;
+    } catch (error) {
+      logWarn('HistoricalTools', `Couldn't fetch Intervals.icu ${label}; summing the activity list instead`, error);
+      return null;
+    }
+  }
+
+  /** Group activities by lowercase sport; activities without a type go to 'other'. */
+  private groupActivitiesBySport(activities: NormalizedWorkout[]): Map<string, NormalizedWorkout[]> {
+    const groups: Map<string, NormalizedWorkout[]> = new Map();
+    for (const activity of activities) {
+      const sport = activity.activity_type
+        ? normalizeActivityTypeToSport(activity.activity_type)
+        : 'other';
+      if (!groups.has(sport)) groups.set(sport, []);
+      groups.get(sport)!.push(activity);
+    }
+    return groups;
+  }
+
+  /**
+   * Accumulate stats from a list of activities into raw totals.
+   */
+  private accumulateActivityStats(activities: NormalizedWorkout[]): ScalarActivityStats & {
     hrZoneSeconds: Map<string, ZoneAccumulator>;
     powerZoneSeconds: Map<string, ZoneAccumulator>;
     paceZoneSeconds: Map<string, ZoneAccumulator>;
@@ -1009,14 +1182,11 @@ export class HistoricalTools {
     return { durationSeconds, distanceKm, climbingM, load, kcal, workKj, coastingSeconds, hrZoneSeconds, powerZoneSeconds, paceZoneSeconds, sweetSpotSeconds };
   }
 
-  /**
-   * Aggregate totals across all activities. Zone breakdowns intentionally live
-   * per-sport in `by_sport[*].zones` — zone definitions differ by sport, so an
-   * aggregate view across sports isn't meaningful.
-   */
-  private aggregateTotals(activities: NormalizedWorkout[]): ActivityTotalsResponse['totals'] {
-    const stats = this.accumulateActivityStats(activities);
-
+  /** Build the top-level totals. Zone breakdowns live per sport. */
+  private buildOverallTotals(
+    activities: NormalizedWorkout[],
+    stats: ScalarActivityStats
+  ): ActivityTotalsResponse['totals'] {
     const result: ActivityTotalsResponse['totals'] = {
       activities: activities.length,
       duration: formatLargeDuration(stats.durationSeconds),
@@ -1032,81 +1202,69 @@ export class HistoricalTools {
     if (stats.workKj > 0) {
       result.work = formatEnergyKJ(stats.workKj);
     }
+    const withoutZones = countUnavailable(activities);
+    if (withoutZones > 0) {
+      result.activities_without_zones = withoutZones;
+    }
 
     return result;
   }
 
-  /**
-   * Aggregate totals by sport
-   */
-  private aggregateBySport(activities: NormalizedWorkout[]): { [sport: string]: SportTotals } {
-    const sportGroups: Map<string, NormalizedWorkout[]> = new Map();
+  /** Build one sport's totals: scalar sums plus zone distributions. */
+  private buildSportTotals(
+    sport: string,
+    activities: NormalizedWorkout[],
+    zoneStats: ReturnType<HistoricalTools['accumulateActivityStats']>,
+    stats: ScalarActivityStats
+  ): SportTotals {
+    // Swim totals are aggregated across varied pools (and possibly open
+    // water), so pool-intrinsic units don't apply — fall back to the
+    // athlete's measurement preference.
+    const isSwim = sport === 'swimming';
 
-    for (const activity of activities) {
-      const sport = activity.activity_type
-        ? normalizeActivityTypeToSport(activity.activity_type)
-        : 'other';
-      if (!sportGroups.has(sport)) {
-        sportGroups.set(sport, []);
-      }
-      sportGroups.get(sport)!.push(activity);
+    const hrZones = this.calculateZonePercentages(zoneStats.hrZoneSeconds);
+    const powerZones = this.calculateZonePercentages(zoneStats.powerZoneSeconds);
+    const paceZones = this.calculateZonePercentages(zoneStats.paceZoneSeconds);
+
+    const sportTotals: SportTotals = {
+      activities: activities.length,
+      duration: formatLargeDuration(stats.durationSeconds),
+      distance: formatDistance(stats.distanceKm, isSwim),
+      load: Math.round(stats.load),
+      calories: formatCalories(stats.kcal),
+      zones: {},
+    };
+
+    if (stats.climbingM > 0) {
+      sportTotals.climbing = formatLength(stats.climbingM);
+    }
+    if (stats.workKj > 0) {
+      sportTotals.work = formatEnergyKJ(stats.workKj);
     }
 
-    const result: { [sport: string]: SportTotals } = {};
-
-    for (const [sport, sportActivities] of sportGroups) {
-      const stats = this.accumulateActivityStats(sportActivities);
-
-      // Format distance based on sport. Swim totals are aggregated across
-      // varied pools (and possibly open water), so pool-intrinsic units don't
-      // apply — fall back to the athlete's measurement preference.
-      const isSwim = sport === 'swimming';
-      const distanceFormatted = formatDistance(stats.distanceKm, isSwim);
-
-      // Calculate zone percentages
-      const hrZones = this.calculateZonePercentages(stats.hrZoneSeconds);
-      const powerZones = this.calculateZonePercentages(stats.powerZoneSeconds);
-      const paceZones = this.calculateZonePercentages(stats.paceZoneSeconds);
-
-      const sportTotals: SportTotals = {
-        activities: sportActivities.length,
-        duration: formatLargeDuration(stats.durationSeconds),
-        distance: distanceFormatted,
-        load: Math.round(stats.load),
-        calories: formatCalories(stats.kcal),
-        zones: {},
-      };
-
-      if (stats.climbingM > 0) {
-        sportTotals.climbing = formatLength(stats.climbingM);
-      }
-      if (stats.workKj > 0) {
-        sportTotals.work = formatEnergyKJ(stats.workKj);
-      }
-
-      // Add coasting only for cycling
-      if (sport === 'cycling' && stats.coastingSeconds > 0) {
-        sportTotals.coasting = formatLargeDuration(stats.coastingSeconds);
-      }
-      if (stats.sweetSpotSeconds > 0) {
-        sportTotals.sweet_spot_time = formatLargeDuration(stats.sweetSpotSeconds);
-      }
-
-      // Add zone data for any sport that has it
-      if (hrZones.length > 0) {
-        sportTotals.zones.heart_rate = hrZones;
-      }
-      if (powerZones.length > 0) {
-        sportTotals.zones.power = powerZones;
-      }
-      if (paceZones.length > 0) {
-        sportTotals.zones.pace = paceZones;
-      }
-
-      result[sport] = sportTotals;
+    // Add coasting only for cycling
+    if (sport === 'cycling' && stats.coastingSeconds > 0) {
+      sportTotals.coasting = formatLargeDuration(stats.coastingSeconds);
+    }
+    if (zoneStats.sweetSpotSeconds > 0) {
+      sportTotals.sweet_spot_time = formatLargeDuration(zoneStats.sweetSpotSeconds);
     }
 
-    return result;
+    if (hrZones.length > 0) {
+      sportTotals.zones.heart_rate = hrZones;
+    }
+    if (powerZones.length > 0) {
+      sportTotals.zones.power = powerZones;
+    }
+    if (paceZones.length > 0) {
+      sportTotals.zones.pace = paceZones;
+    }
+    const withoutZones = countUnavailable(activities);
+    if (withoutZones > 0) {
+      sportTotals.activities_without_zones = withoutZones;
+    }
+
+    return sportTotals;
   }
 
   /**
