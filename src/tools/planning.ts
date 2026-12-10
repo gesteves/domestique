@@ -1,12 +1,34 @@
 import { logWarn } from '../utils/logger.js';
 import { IntervalsClient } from '../clients/intervals.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
-import { addDaysToYMD, parseDateStringInTimezone, buildPeriod, type Period } from '../utils/tz.js';
-import { formatPercent } from '../utils/format-units.js';
+import { addDaysToYMD, getTodayInTimezone, parseDateStringInTimezone, buildPeriod, type Period } from '../utils/tz.js';
+import { formatDistance, formatDuration, formatPercent } from '../utils/format-units.js';
+import {
+  LOG_ACTIVITY_SPORT_TYPES,
+  parseBloodPressure,
+  parseDistanceToMeters,
+  parseTimeOfDay,
+  parseWeightToKg,
+  type LogActivitySport,
+} from '../utils/activity-input.js';
 import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, sportToActivityType } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { generateWorkoutDoc } from '../utils/workout-generator.js';
+import {
+  CALENDAR_API_TO_DISPLAY,
+  apiCategoryForKind,
+  defaultEventName,
+  eventDetails,
+  kindFieldsPayload,
+  kindForApiCategory,
+  mondayOf,
+  type CalendarApiCategory,
+  type CalendarDisplayCategory,
+  type CalendarEventKind,
+  type CalendarEventOptions,
+  type RacePriority,
+} from '../utils/calendar-events.js';
 import type {
   PlannedWorkout,
   Annotation,
@@ -16,19 +38,12 @@ import type {
   CreateWorkoutResponse,
   UpdateWorkoutInput,
   UpdateWorkoutResponse,
-  CreateAnnotationInput,
-  CreateAnnotationResponse,
-  UpdateAnnotationInput,
-  UpdateAnnotationResponse,
-  CreatableAnnotationCategory,
   AnnotationCategory,
   SyncTRRunsResult,
   SetWorkoutIntervalsInput,
   SetWorkoutIntervalsResponse,
   UpdateActivityInput,
   UpdateActivityResponse,
-  UpdateHeatAdaptationScoreInput,
-  UpdateHeatAdaptationScoreResponse,
   WeeklyTarget,
   PlanDayWeather,
 } from '../types/index.js';
@@ -47,29 +62,88 @@ export interface UpcomingActivitiesResponse {
   weather?: PlanDayWeather[];
 }
 
-const ANNOTATION_INPUT_TO_API = {
-  sick: 'SICK',
-  injured: 'INJURED',
-  holiday: 'HOLIDAY',
-  note: 'NOTE',
-  season_start: 'SEASON_START',
-} as const satisfies Record<CreatableAnnotationCategory, 'SICK' | 'INJURED' | 'HOLIDAY' | 'NOTE' | 'SEASON_START'>;
+/** Input for create_calendar_event. */
+export interface CreateCalendarEventInput extends CalendarEventOptions {
+  category: CalendarEventKind;
+  start_date: string;
+  end_date?: string;
+  name?: string;
+  description?: string;
+}
 
-const ANNOTATION_API_TO_DISPLAY = {
-  SICK: 'Sick',
-  INJURED: 'Injured',
-  HOLIDAY: 'Holiday',
-  NOTE: 'Note',
-  SEASON_START: 'SeasonStart',
-} as const satisfies Record<'SICK' | 'INJURED' | 'HOLIDAY' | 'NOTE' | 'SEASON_START', AnnotationCategory>;
+/** Input for update_calendar_event. */
+export interface UpdateCalendarEventInput extends CalendarEventOptions {
+  event_id: string;
+  category?: CalendarEventKind;
+  start_date?: string;
+  end_date?: string;
+  name?: string;
+  description?: string;
+}
+
+/** A calendar entry as the calendar-event tools return it. */
+export interface CalendarEventResponse {
+  id: number;
+  uid: string;
+  category: CalendarDisplayCategory;
+  name?: string;
+  start_date: string;
+  end_date?: string;
+  details?: Record<string, string | number | boolean>;
+  intervals_icu_url: string;
+}
+
+/** How far back log_wellness may write. */
+const WELLNESS_LOG_MAX_DAYS_BACK = 7;
+
+/**
+ * Intervals.icu's 1-4 wellness scales, in API order (the first value is 1).
+ * Exported for the tool's input schema.
+ */
+export const WELLNESS_SCALES = {
+  soreness: { apiKey: 'soreness', values: ['low', 'average', 'high', 'extreme'] },
+  fatigue: { apiKey: 'fatigue', values: ['low', 'average', 'high', 'extreme'] },
+  stress: { apiKey: 'stress', values: ['low', 'average', 'high', 'extreme'] },
+  mood: { apiKey: 'mood', values: ['great', 'good', 'ok', 'grumpy'] },
+  motivation: { apiKey: 'motivation', values: ['extreme', 'high', 'average', 'low'] },
+  injury: { apiKey: 'injury', values: ['none', 'niggle', 'poor', 'injured'] },
+  hydration: { apiKey: 'hydration', values: ['good', 'ok', 'poor', 'bad'] },
+  sleep_quality: { apiKey: 'sleepQuality', values: ['great', 'good', 'average', 'poor'] },
+} as const;
+
+/** Input for log_wellness. */
+export type LogWellnessInput = {
+  date?: string;
+  comments?: string;
+  sleep_minutes?: number;
+  weight?: string;
+  calories_consumed?: number;
+  carbs?: number;
+  protein?: number;
+  fat?: number;
+  blood_pressure?: string;
+  heat_adaptation_score?: number;
+  custom_fields?: Record<string, string | number | boolean>;
+} & { [K in keyof typeof WELLNESS_SCALES]?: (typeof WELLNESS_SCALES)[K]['values'][number] };
+
+/** Response from log_wellness. */
+export interface LogWellnessResponse {
+  date: string;
+  updated_fields: string[];
+  heat_adaptation_score?: string;
+  skipped_fields?: Array<{ field: string; reason: string }>;
+}
+
+/** Intervals.icu's feel scale: 1 is strong, 5 is weak. */
+const FEEL_TO_API = { strong: 1, good: 2, normal: 3, poor: 4, weak: 5 } as const;
 
 type ExistingEvent = { tags?: string[]; category?: string };
 
 /**
  * Guard for the workout tools: the event must be Domestique-tagged AND a
- * WORKOUT. The tag alone isn't enough — Domestique also tags the annotations
+ * WORKOUT. The tag alone isn't enough — Domestique also tags the calendar entries
  * it creates, so without the category check `delete_workout` could delete a
- * sick/holiday annotation (and vice versa for the annotation tools).
+ * sick/holiday entry (and vice versa for the calendar-event tools).
  */
 function assertDomestiqueWorkout(event: ExistingEvent, verb: 'update' | 'delete'): void {
   if (!event.tags?.includes(DOMESTIQUE_TAG)) {
@@ -81,34 +155,49 @@ function assertDomestiqueWorkout(event: ExistingEvent, verb: 'update' | 'delete'
   if (event.category !== 'WORKOUT') {
     throw new Error(
       `Cannot ${verb} this event with the workout tool: it is a ${event.category ?? 'non-workout'} event, not a planned workout. ` +
-      `Use the ${verb}_annotation tool for calendar annotations.`
+      `Use the ${verb}_calendar_event tool for other calendar entries.`
     );
   }
 }
 
-/** Guard for the annotation tools: Domestique-tagged AND an annotation category. */
-function assertDomestiqueAnnotation(event: ExistingEvent, verb: 'update' | 'delete'): void {
+/**
+ * The event start for a workout: an ISO datetime is kept as is; otherwise
+ * the date is parsed in the athlete's timezone and given `startTime`
+ * (24-hour HH:MM) or midnight. A `startTime` overrides a datetime's time.
+ */
+function resolveScheduledFor(scheduledFor: string, startTime: string | undefined, timezone: string): string {
+  const hasTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(scheduledFor);
+  if (hasTime && !startTime) return scheduledFor;
+  const date = hasTime ? scheduledFor.slice(0, 10) : parseDateStringInTimezone(scheduledFor, timezone, 'scheduled_for');
+  return `${date}T${startTime ? parseTimeOfDay(startTime) : '00:00:00'}`;
+}
+
+/**
+ * Applies tag additions and removals (case-insensitively) to a tag list,
+ * never removing the domestique tag.
+ */
+function mergeTags(current: string[], add: string[], remove: string[]): string[] {
+  const removing = new Set(remove.map((t) => t.toLowerCase()).filter((t) => t !== DOMESTIQUE_TAG));
+  const next = current.filter((t) => !removing.has(t.toLowerCase()));
+  for (const tag of add) {
+    if (!next.some((t) => t.toLowerCase() === tag.toLowerCase())) next.push(tag);
+  }
+  return next;
+}
+
+/** Guard for the calendar-event tools: Domestique-tagged AND one of their categories. */
+function assertDomestiqueCalendarEvent(event: ExistingEvent, verb: 'update' | 'delete'): void {
   if (!event.tags?.includes(DOMESTIQUE_TAG)) {
     throw new Error(
-      `Cannot ${verb} this annotation: it was not created by Domestique. ` +
-      `Only annotations tagged with "${DOMESTIQUE_TAG}" can be ${verb}d via this tool.`
+      `Cannot ${verb} this calendar entry: it was not created by Domestique. ` +
+      `Only entries tagged with "${DOMESTIQUE_TAG}" can be ${verb}d via this tool.`
     );
   }
-  if (!event.category || !(event.category in ANNOTATION_API_TO_DISPLAY)) {
+  if (!event.category || !(event.category in CALENDAR_API_TO_DISPLAY)) {
     throw new Error(
-      `Cannot ${verb} this event with the annotation tool: it is a ${event.category ?? 'uncategorized'} event, not a calendar annotation. ` +
+      `Cannot ${verb} this event with the calendar-event tool: it is a ${event.category ?? 'uncategorized'} event. ` +
       `Use the ${verb}_workout tool for planned workouts.`
     );
-  }
-}
-
-function defaultAnnotationName(category: CreatableAnnotationCategory): string {
-  switch (category) {
-    case 'sick': return 'Sick';
-    case 'injured': return 'Injured';
-    case 'holiday': return 'Holiday';
-    case 'note': return 'Note';
-    case 'season_start': return 'Season start';
   }
 }
 
@@ -265,11 +354,15 @@ export class PlanningTools {
       : await generateWorkoutDoc({ sport: input.sport, structure });
     return this.createWorkoutInternal({
       scheduled_for: input.scheduled_for,
+      start_time: input.start_time,
       name: input.name,
       description: input.description,
       workout_doc: workoutDoc,
       type: typeMap[input.sport],
       external_id: input.sport === 'running' ? input.trainerroad_uid : undefined,
+      indoor: input.indoor,
+      carbs_per_hour: input.carbs_per_hour,
+      tags: input.tags,
     });
   }
 
@@ -280,24 +373,13 @@ export class PlanningTools {
     workout_doc: string;
     type: 'Run' | 'Ride' | 'Swim';
     external_id?: string;
+    start_time?: string;
+    indoor?: boolean;
+    carbs_per_hour?: number;
+    tags?: string[];
   }): Promise<CreateWorkoutResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
-
-    let scheduledDate: string;
-
-    // Check if input already has a time component (ISO datetime format)
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(params.scheduled_for)) {
-      // Preserve the full datetime
-      scheduledDate = params.scheduled_for;
-    } else {
-      // Parse the date string and add midnight
-      const dateOnly = parseDateStringInTimezone(
-        params.scheduled_for,
-        timezone,
-        'scheduled_for'
-      );
-      scheduledDate = `${dateOnly}T00:00:00`;
-    }
+    const scheduledDate = resolveScheduledFor(params.scheduled_for, params.start_time, timezone);
 
     // Create the event via API
     const response = await this.intervals.createEvent({
@@ -306,8 +388,10 @@ export class PlanningTools {
       type: params.type,
       category: 'WORKOUT',
       start_date_local: scheduledDate,
-      tags: [DOMESTIQUE_TAG],
+      tags: mergeTags([DOMESTIQUE_TAG], params.tags ?? [], []),
       external_id: params.external_id,
+      ...(params.indoor !== undefined ? { indoor: params.indoor } : {}),
+      ...(params.carbs_per_hour !== undefined ? { carbs_per_hour: Math.round(params.carbs_per_hour) } : {}),
     });
 
     return {
@@ -342,7 +426,7 @@ export class PlanningTools {
    * Only updates workouts tagged with 'domestique'.
    */
   async updateWorkout(input: UpdateWorkoutInput): Promise<UpdateWorkoutResponse> {
-    const { event_id, name, description, structure, scheduled_for, type } = input;
+    const { event_id, name, description, structure, scheduled_for, type, start_time, indoor, carbs_per_hour, add_tags, remove_tags } = input;
 
     // First, verify the workout exists and has the domestique tag
     const existingEvent = await this.intervals.getEvent(event_id);
@@ -419,17 +503,13 @@ export class PlanningTools {
       if (description !== undefined) updatedFields.push('description');
     }
 
-    if (scheduled_for !== undefined) {
+    if (scheduled_for !== undefined || start_time !== undefined) {
       const timezone = await this.intervals.getAthleteTimezone();
-
-      // Check if input already has a time component
-      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(scheduled_for)) {
-        updatePayload.start_date_local = scheduled_for;
-      } else {
-        const dateOnly = parseDateStringInTimezone(scheduled_for, timezone, 'scheduled_for');
-        updatePayload.start_date_local = `${dateOnly}T00:00:00`;
-      }
-      updatedFields.push('scheduled_for');
+      // A new time alone keeps the existing date.
+      const dateSource = scheduled_for ?? existingEvent.start_date_local.slice(0, 10);
+      updatePayload.start_date_local = resolveScheduledFor(dateSource, start_time, timezone);
+      if (scheduled_for !== undefined) updatedFields.push('scheduled_for');
+      if (start_time !== undefined) updatedFields.push('start_time');
     }
 
     if (type !== undefined) {
@@ -437,15 +517,27 @@ export class PlanningTools {
       updatedFields.push('type');
     }
 
+    if (indoor !== undefined) {
+      updatePayload.indoor = indoor;
+      updatedFields.push('indoor');
+    }
+
+    if (carbs_per_hour !== undefined) {
+      updatePayload.carbs_per_hour = Math.round(carbs_per_hour);
+      updatedFields.push('carbs_per_hour');
+    }
+
+    if (add_tags?.length || remove_tags?.length) updatedFields.push('tags');
+
     // Check if there's anything to update (besides tags)
     if (updatedFields.length === 0) {
       throw new Error(
-        'No fields provided to update. Specify at least one of: name, description, structure, scheduled_for, type'
+        'No fields provided to update. Specify at least one of: name, description, structure, scheduled_for, start_time, type, indoor, carbs_per_hour, add_tags, remove_tags'
       );
     }
 
-    // Always preserve the existing tags (including domestique)
-    updatePayload.tags = existingEvent.tags;
+    // Always keep the existing tags, the domestique tag above all.
+    updatePayload.tags = mergeTags(existingEvent.tags ?? [DOMESTIQUE_TAG], add_tags ?? [], remove_tags ?? []);
 
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
@@ -464,151 +556,168 @@ export class PlanningTools {
   }
 
   /**
-   * Create a calendar annotation in Intervals.icu (Sick / Injured / Holiday /
-   * Note / SeasonStart). Tagged with 'domestique' so update/delete tools can
-   * later identify it as Domestique-created.
+   * Create a calendar entry in Intervals.icu: sick, injured, holiday, note,
+   * season start, weekly target or race. Tagged 'domestique' so the
+   * calendar-event update/delete tools can identify it later.
    */
-  async createAnnotation(input: CreateAnnotationInput): Promise<CreateAnnotationResponse> {
+  async createCalendarEvent(input: CreateCalendarEventInput): Promise<CalendarEventResponse> {
+    const { category: kind, start_date, end_date, name, description, ...options } = input;
     const timezone = await this.intervals.getAthleteTimezone();
-    const startDate = parseDateStringInTimezone(input.start_date, timezone, 'start_date');
-    const endDate = input.end_date
-      ? parseDateStringInTimezone(input.end_date, timezone, 'end_date')
-      : undefined;
+    let startDate = parseDateStringInTimezone(start_date, timezone, 'start_date');
+    const endDate = end_date ? parseDateStringInTimezone(end_date, timezone, 'end_date') : undefined;
 
     if (endDate && endDate < startDate) {
       throw new Error('end_date must be on or after start_date');
     }
+    if (endDate && endDate !== startDate && (kind === 'race' || kind === 'weekly_target' || kind === 'season_start')) {
+      throw new Error(`A ${kind} entry is a single day; omit end_date.`);
+    }
+    if (kind === 'race' && (!options.priority || !options.sport)) {
+      throw new Error('A race needs a priority (A, B or C) and a sport.');
+    }
+    if (kind === 'weekly_target') {
+      if (options.load_target === undefined && options.time_target_minutes === undefined && options.distance_target === undefined) {
+        throw new Error('A weekly target needs at least one of load_target, time_target_minutes or distance_target.');
+      }
+      startDate = mondayOf(startDate);
+    }
 
-    const apiCategory = ANNOTATION_INPUT_TO_API[input.category];
+    const { payload } = kindFieldsPayload(kind, options);
+    const apiCategory = apiCategoryForKind(kind, options.priority);
     const sendEnd = endDate && endDate !== startDate ? endDate : undefined;
 
     const response = await this.intervals.createEvent({
-      name: input.name ?? defaultAnnotationName(input.category),
-      description: input.description,
+      ...payload,
+      name: name ?? defaultEventName(kind),
+      description,
       category: apiCategory,
       start_date_local: `${startDate}T00:00:00`,
       end_date_local: sendEnd ? `${sendEnd}T00:00:00` : undefined,
       tags: [DOMESTIQUE_TAG],
     });
 
+    const details = eventDetails({ ...payload, category: apiCategory });
     return {
       id: response.id,
       uid: response.uid,
-      category: ANNOTATION_API_TO_DISPLAY[apiCategory],
+      category: CALENDAR_API_TO_DISPLAY[apiCategory],
       name: response.name,
       start_date: startDate,
       end_date: sendEnd,
+      ...(Object.keys(details).length > 0 ? { details } : {}),
       intervals_icu_url: `https://intervals.icu/calendar/${startDate}`,
     };
   }
 
   /**
-   * Update a Domestique-created annotation. Only operates on events tagged
-   * 'domestique'.
+   * Update a Domestique-created calendar entry. Only operates on events
+   * tagged 'domestique' in one of the calendar-event categories.
    */
-  async updateAnnotation(input: UpdateAnnotationInput): Promise<UpdateAnnotationResponse> {
-    const { event_id, category, start_date, end_date, name, description } = input;
+  async updateCalendarEvent(input: UpdateCalendarEventInput): Promise<CalendarEventResponse & { updated_fields: string[] }> {
+    const { event_id, category, start_date, end_date, name, description, ...options } = input;
 
     const existingEvent = await this.intervals.getEvent(event_id);
-    assertDomestiqueAnnotation(existingEvent, 'update');
+    assertDomestiqueCalendarEvent(existingEvent, 'update');
+    const existing = existingEvent as unknown as Record<string, unknown>;
+    const existingKind = kindForApiCategory(existingEvent.category)!;
+    const kind = category ?? existingKind;
 
     const updatePayload: Record<string, unknown> = {};
     const updatedFields: string[] = [];
 
-    let resolvedStart: string | undefined;
-    let resolvedEnd: string | undefined;
-
-    if (category !== undefined) {
-      updatePayload.category = ANNOTATION_INPUT_TO_API[category];
-      updatedFields.push('category');
+    if (category !== undefined || options.priority !== undefined) {
+      const priority = options.priority
+        ?? (existingEvent.category?.startsWith('RACE_') ? (existingEvent.category.slice(5) as RacePriority) : undefined);
+      const apiCategory = apiCategoryForKind(kind, priority);
+      if (kind === 'race' && !existing.type && !options.sport) {
+        throw new Error('A race needs a sport.');
+      }
+      if (apiCategory !== existingEvent.category) {
+        updatePayload.category = apiCategory;
+        if (category !== undefined) updatedFields.push('category');
+      }
     }
 
+    const { payload, fields } = kindFieldsPayload(kind, options);
+    Object.assign(updatePayload, payload);
+    updatedFields.push(...fields);
+
+    const timezone = await this.intervals.getAthleteTimezone();
+    let resolvedStart: string | undefined;
+    let resolvedEnd: string | undefined;
     if (start_date !== undefined) {
-      const timezone = await this.intervals.getAthleteTimezone();
       resolvedStart = parseDateStringInTimezone(start_date, timezone, 'start_date');
+      if (kind === 'weekly_target') resolvedStart = mondayOf(resolvedStart);
       updatePayload.start_date_local = `${resolvedStart}T00:00:00`;
       updatedFields.push('start_date');
     }
-
     if (end_date !== undefined) {
       if (end_date === '') {
         updatePayload.end_date_local = null;
       } else {
-        const timezone = await this.intervals.getAthleteTimezone();
         resolvedEnd = parseDateStringInTimezone(end_date, timezone, 'end_date');
         updatePayload.end_date_local = `${resolvedEnd}T00:00:00`;
       }
       updatedFields.push('end_date');
     }
 
-    // Validate the resulting range, not just the fields passed in this call:
-    // moving only end_date before the existing start (or only start_date past
-    // the existing end) would otherwise write an inverted range.
+    // Validate the resulting range, not just the fields passed in this call.
     const effectiveStart = resolvedStart ?? existingEvent.start_date_local?.slice(0, 10);
-    const effectiveEnd = end_date === ''
-      ? undefined
-      : resolvedEnd ?? existingEvent.end_date_local?.slice(0, 10);
+    const effectiveEnd = end_date === '' ? undefined : resolvedEnd ?? existingEvent.end_date_local?.slice(0, 10);
     if (effectiveStart && effectiveEnd && effectiveEnd < effectiveStart) {
-      throw new Error(
-        `end_date (${effectiveEnd}) must be on or after start_date (${effectiveStart})`
-      );
+      throw new Error(`end_date (${effectiveEnd}) must be on or after start_date (${effectiveStart})`);
     }
 
     if (name !== undefined) {
       updatePayload.name = name;
       updatedFields.push('name');
     }
-
     if (description !== undefined) {
       updatePayload.description = description;
       updatedFields.push('description');
     }
 
     if (updatedFields.length === 0) {
-      throw new Error(
-        'No fields provided to update. Specify at least one of: category, start_date, end_date, name, description'
-      );
+      throw new Error('No fields provided to update. Specify at least one field to change.');
     }
 
     updatePayload.tags = existingEvent.tags;
-
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
-    const finalApiCategory = (updatePayload.category as keyof typeof ANNOTATION_API_TO_DISPLAY | undefined)
-      ?? (existingEvent.category as keyof typeof ANNOTATION_API_TO_DISPLAY);
-    const finalStart = updatePayload.start_date_local
-      ? (updatePayload.start_date_local as string).slice(0, 10)
-      : existingEvent.start_date_local.slice(0, 10);
+    const finalCategory = ((updatePayload.category as string | undefined) ?? existingEvent.category) as CalendarApiCategory;
+    const finalStart = resolvedStart ?? existingEvent.start_date_local.slice(0, 10);
     const rawEnd = updatePayload.end_date_local !== undefined
       ? (updatePayload.end_date_local as string | null)
       : existingEvent.end_date_local;
     const finalEnd = rawEnd ? rawEnd.slice(0, 10) : undefined;
+    const details = eventDetails({ ...existing, ...updatePayload, category: finalCategory });
 
     return {
       id: response.id,
       uid: response.uid,
-      category: ANNOTATION_API_TO_DISPLAY[finalApiCategory] ?? 'Note',
+      category: CALENDAR_API_TO_DISPLAY[finalCategory] ?? 'Note',
       name: response.name,
       start_date: finalStart,
       end_date: finalEnd && finalEnd !== finalStart ? finalEnd : undefined,
+      ...(Object.keys(details).length > 0 ? { details } : {}),
       intervals_icu_url: `https://intervals.icu/calendar/${finalStart}`,
       updated_fields: updatedFields,
     };
   }
 
   /**
-   * Delete a Domestique-created annotation. Only operates on events tagged
-   * 'domestique'.
+   * Delete a Domestique-created calendar entry. Only operates on events
+   * tagged 'domestique' in one of the calendar-event categories.
    */
-  async deleteAnnotation(eventId: string): Promise<{ deleted: boolean; message: string }> {
+  async deleteCalendarEvent(eventId: string): Promise<{ deleted: boolean; message: string }> {
     const event = await this.intervals.getEvent(eventId);
-    assertDomestiqueAnnotation(event, 'delete');
+    assertDomestiqueCalendarEvent(event, 'delete');
 
     await this.intervals.deleteEvent(eventId);
 
     return {
       deleted: true,
-      message: `Successfully deleted annotation "${event.name ?? eventId}"`,
+      message: `Successfully deleted calendar entry "${event.name ?? eventId}"`,
     };
   }
 
@@ -774,9 +883,11 @@ export class PlanningTools {
    * encodes the convention rather than relying on a transform.
    */
   async updateActivity(input: UpdateActivityInput): Promise<UpdateActivityResponse> {
-    const { activity_id, ...rest } = input;
+    const { activity_id, add_tags, remove_tags, gear, custom_fields, feel, rpe, ...rest } = input;
 
-    const fieldMap: Record<keyof Omit<UpdateActivityInput, 'activity_id'>, string> = {
+    // Fields copied straight onto the PUT body. FORM scores are custom fields
+    // with PascalCase codes; the rest are native snake_case fields.
+    const fieldMap: Record<string, string> = {
       name: 'name',
       description: 'description',
       form_score: 'FormScore',
@@ -785,26 +896,72 @@ export class PlanningTools {
       form_time_to_neutral: 'FormTimeToNeutral',
       form_set_pacing: 'FormSetPacing',
       form_interval_pacing: 'FormIntervalPacing',
+      carbs_ingested: 'carbs_ingested',
+      commute: 'commute',
+      race: 'race',
+      trainer: 'trainer',
     };
 
     const updates: Record<string, unknown> = {};
     const updatedFields: string[] = [];
-
-    for (const [key, apiKey] of Object.entries(fieldMap) as Array<[
-      keyof typeof fieldMap,
-      string,
-    ]>) {
-      const value = rest[key];
+    for (const [key, apiKey] of Object.entries(fieldMap)) {
+      const value = (rest as Record<string, unknown>)[key];
       if (value !== undefined) {
         updates[apiKey] = value;
         updatedFields.push(key);
       }
     }
 
+    if (rpe !== undefined) {
+      updates.icu_rpe = rpe;
+      updatedFields.push('rpe');
+    }
+    if (feel !== undefined) {
+      updates.feel = FEEL_TO_API[feel];
+      updatedFields.push('feel');
+    }
+
+    if (add_tags?.length || remove_tags?.length) {
+      const current = await this.intervals.getActivityTags(activity_id);
+      const removing = new Set((remove_tags ?? []).map((t) => t.toLowerCase()));
+      const next = current.filter((t) => !removing.has(t.toLowerCase()));
+      for (const tag of add_tags ?? []) {
+        if (!next.some((t) => t.toLowerCase() === tag.toLowerCase())) next.push(tag);
+      }
+      updates.tags = next;
+      updatedFields.push('tags');
+    }
+
+    if (gear !== undefined) {
+      const found = await this.intervals.findGearByName(gear);
+      if (found.id === null) {
+        throw new Error(
+          `No gear named "${gear}" in Intervals.icu. Available: ${found.available.join(', ') || 'none'}`
+        );
+      }
+      updates.gear = { id: found.id };
+      updatedFields.push('gear');
+    }
+
+    if (custom_fields && Object.keys(custom_fields).length > 0) {
+      const definitions = await this.intervals.getActivityCustomFields();
+      const byName = new Map(definitions.map((d) => [d.name.toLowerCase(), d]));
+      for (const [name, value] of Object.entries(custom_fields)) {
+        const definition = byName.get(name.toLowerCase());
+        if (!definition) {
+          throw new Error(
+            `No custom activity field named "${name}". Available: ${definitions.map((d) => d.name).join(', ') || 'none'}`
+          );
+        }
+        updates[definition.code] = value;
+        updatedFields.push(`custom_fields.${definition.name}`);
+      }
+    }
+
     if (updatedFields.length === 0) {
       throw new Error(
         'No fields provided to update. Specify at least one of: ' +
-          (Object.keys(fieldMap) as Array<keyof typeof fieldMap>).join(', '),
+          [...Object.keys(fieldMap), 'rpe', 'feel', 'add_tags', 'remove_tags', 'gear', 'custom_fields'].join(', ')
       );
     }
 
@@ -814,6 +971,85 @@ export class PlanningTools {
       activity_id,
       updated_fields: updatedFields,
       intervals_icu_url: `https://intervals.icu/activities/${activity_id}`,
+    };
+  }
+
+  /**
+   * Add a comment to a completed activity's chat in Intervals.icu.
+   */
+  async addActivityComment(input: { activity_id: string; comment: string }): Promise<{
+    activity_id: string;
+    comment_id?: string;
+    intervals_icu_url: string;
+  }> {
+    const comment = input.comment.trim();
+    if (!comment) throw new Error('The comment is empty.');
+    const result = await this.intervals.addActivityComment(input.activity_id, comment);
+    return {
+      activity_id: input.activity_id,
+      ...(result?.id != null ? { comment_id: String(result.id) } : {}),
+      intervals_icu_url: `https://intervals.icu/activities/${input.activity_id}`,
+    };
+  }
+
+  /**
+   * Log a manual activity (one with no recorded file) on a past or current
+   * day. Tagged as Domestique-created.
+   */
+  async logActivity(input: {
+    sport: LogActivitySport;
+    name: string;
+    duration_minutes: number;
+    date?: string;
+    start_time?: string;
+    distance?: string;
+    rpe?: number;
+    feel?: 'strong' | 'good' | 'normal' | 'poor' | 'weak';
+    load?: number;
+    description?: string;
+  }): Promise<{
+    activity_id: string;
+    start_time: string;
+    name: string;
+    sport: LogActivitySport;
+    duration: string;
+    distance?: string;
+    intervals_icu_url: string;
+  }> {
+    if (!(input.duration_minutes > 0)) throw new Error('duration_minutes must be greater than zero.');
+    const timezone = await this.intervals.getAthleteTimezone();
+    const today = getTodayInTimezone(timezone);
+    const date = parseDateStringInTimezone(input.date ?? 'today', timezone, 'date');
+    if (date > today) {
+      throw new Error(`log_activity records activities that already happened; ${date} is in the future. Use create_workout to plan one.`);
+    }
+    const time = parseTimeOfDay(input.start_time ?? '12:00');
+    const distanceMeters = input.distance ? parseDistanceToMeters(input.distance) : undefined;
+    const movingTime = Math.round(input.duration_minutes * 60);
+
+    const created = await this.intervals.createManualActivity({
+      start_date_local: `${date}T${time}`,
+      type: LOG_ACTIVITY_SPORT_TYPES[input.sport],
+      name: input.name,
+      moving_time: movingTime,
+      ...(distanceMeters !== undefined ? { distance: distanceMeters } : {}),
+      ...(input.load !== undefined ? { icu_training_load: Math.round(input.load) } : {}),
+      ...(input.rpe !== undefined ? { icu_rpe: input.rpe } : {}),
+      ...(input.feel !== undefined ? { feel: FEEL_TO_API[input.feel] } : {}),
+      ...(input.description ? { description: input.description } : {}),
+      tags: [DOMESTIQUE_TAG],
+    });
+
+    return {
+      activity_id: created.id,
+      start_time: created.start_date_local ?? `${date}T${time}`,
+      name: input.name,
+      sport: input.sport,
+      duration: formatDuration(movingTime),
+      ...(distanceMeters !== undefined
+        ? { distance: formatDistance(distanceMeters / 1000, input.sport === 'swimming') }
+        : {}),
+      intervals_icu_url: `https://intervals.icu/activities/${created.id}`,
     };
   }
 
@@ -857,23 +1093,98 @@ export class PlanningTools {
   }
 
   /**
-   * Set the CORE heat adaptation score on a wellness record for a specific
-   * date (defaulting to today in the athlete's timezone). Only that field is
-   * touched; all other wellness fields on the date are left intact.
+   * Log how the athlete feels, and fill in other wellness values, on a
+   * wellness record for today or up to 7 days back. Subjective scales and
+   * custom fields are set as given; comments are appended. Values a device
+   * may supply (sleep, weight, nutrition, blood pressure) are only written
+   * when the record has none, and are reported as skipped otherwise.
    */
-  async updateHeatAdaptationScore(
-    input: UpdateHeatAdaptationScoreInput,
-  ): Promise<UpdateHeatAdaptationScoreResponse> {
-    const { score, date } = input;
-
+  async logWellness(input: LogWellnessInput): Promise<LogWellnessResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
-    const resolvedDate = parseDateStringInTimezone(date ?? 'today', timezone, 'date');
+    const today = getTodayInTimezone(timezone);
+    const date = parseDateStringInTimezone(input.date ?? 'today', timezone, 'date');
+    if (date > today) throw new Error(`Wellness can't be logged for a future date (${date}).`);
+    if (date < addDaysToYMD(today, -WELLNESS_LOG_MAX_DAYS_BACK)) {
+      throw new Error(`Wellness can only be logged for today or the ${WELLNESS_LOG_MAX_DAYS_BACK} days before; ${date} is older.`);
+    }
 
-    await this.intervals.updateWellness(resolvedDate, { CoreHeatAdaptationScore: score });
+    const updates: Record<string, unknown> = {};
+    const updatedFields: string[] = [];
+    const skipped: Array<{ field: string; reason: string }> = [];
+
+    for (const [field, scale] of Object.entries(WELLNESS_SCALES)) {
+      const value = input[field as keyof typeof WELLNESS_SCALES];
+      if (value === undefined) continue;
+      updates[scale.apiKey] = (scale.values as readonly string[]).indexOf(value) + 1;
+      updatedFields.push(field);
+    }
+    if (input.heat_adaptation_score !== undefined) {
+      updates.CoreHeatAdaptationScore = input.heat_adaptation_score;
+      updatedFields.push('heat_adaptation_score');
+    }
+
+    const needsRecord =
+      input.comments !== undefined ||
+      input.sleep_minutes !== undefined ||
+      input.weight !== undefined ||
+      input.calories_consumed !== undefined ||
+      input.carbs !== undefined ||
+      input.protein !== undefined ||
+      input.fat !== undefined ||
+      input.blood_pressure !== undefined;
+    const record = needsRecord ? await this.intervals.getWellnessRecord(date) : {};
+
+    if (input.comments !== undefined && input.comments.trim()) {
+      const existing = typeof record.comments === 'string' ? record.comments.trim() : '';
+      updates.comments = existing ? `${existing}\n${input.comments.trim()}` : input.comments.trim();
+      updatedFields.push('comments');
+    }
+
+    // Values a device may already have recorded: write only into empty fields.
+    const fillIfEmpty = (field: string, values: Record<string, number>): void => {
+      const taken = Object.keys(values).filter((key) => record[key] != null);
+      if (taken.length > 0) {
+        skipped.push({ field, reason: 'already recorded for this date (possibly by a device); left unchanged' });
+        return;
+      }
+      Object.assign(updates, values);
+      updatedFields.push(field);
+    };
+    if (input.sleep_minutes !== undefined) fillIfEmpty('sleep_minutes', { sleepSecs: Math.round(input.sleep_minutes * 60) });
+    if (input.weight !== undefined) fillIfEmpty('weight', { weight: parseWeightToKg(input.weight) });
+    if (input.calories_consumed !== undefined) fillIfEmpty('calories_consumed', { kcalConsumed: Math.round(input.calories_consumed) });
+    if (input.carbs !== undefined) fillIfEmpty('carbs', { carbohydrates: Math.round(input.carbs) });
+    if (input.protein !== undefined) fillIfEmpty('protein', { protein: Math.round(input.protein) });
+    if (input.fat !== undefined) fillIfEmpty('fat', { fatTotal: Math.round(input.fat) });
+    if (input.blood_pressure !== undefined) fillIfEmpty('blood_pressure', parseBloodPressure(input.blood_pressure));
+
+    if (input.custom_fields && Object.keys(input.custom_fields).length > 0) {
+      const definitions = await this.intervals.getWellnessCustomFields();
+      const byName = new Map(definitions.map((d) => [d.name.toLowerCase(), d]));
+      for (const [name, value] of Object.entries(input.custom_fields)) {
+        const definition = byName.get(name.toLowerCase());
+        if (!definition) {
+          throw new Error(
+            `No custom wellness field named "${name}". Available: ${definitions.map((d) => d.name).join(', ') || 'none'}`
+          );
+        }
+        updates[definition.code] = value;
+        updatedFields.push(`custom_fields.${definition.name}`);
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      if (skipped.length > 0) return { date, updated_fields: [], skipped_fields: skipped };
+      throw new Error('Nothing to log. Give at least one wellness value.');
+    }
+
+    await this.intervals.updateWellness(date, updates);
 
     return {
-      date: resolvedDate,
-      heat_adaptation_score: formatPercent(score),
+      date,
+      updated_fields: updatedFields,
+      ...(input.heat_adaptation_score !== undefined ? { heat_adaptation_score: formatPercent(input.heat_adaptation_score) } : {}),
+      ...(skipped.length > 0 ? { skipped_fields: skipped } : {}),
     };
   }
 }

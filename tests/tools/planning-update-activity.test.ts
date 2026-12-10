@@ -79,10 +79,69 @@ describe('PlanningTools updateActivity', () => {
       await expect(
         tools.updateActivity({ activity_id: 'i12345' })
       ).rejects.toThrow(
-        'No fields provided to update. Specify at least one of: name, description, form_score, form_head_pitch, form_peak_head_roll, form_time_to_neutral, form_set_pacing, form_interval_pacing'
+        'No fields provided to update. Specify at least one of: name, description, form_score, form_head_pitch, form_peak_head_roll, form_time_to_neutral, form_set_pacing, form_interval_pacing, carbs_ingested, commute, race, trainer, rpe, feel, add_tags, remove_tags, gear, custom_fields'
       );
 
       expect(mockIntervalsClient.updateActivity).not.toHaveBeenCalled();
+    });
+
+    it('maps RPE, feel, carbs and flags onto the API fields', async () => {
+      vi.mocked(mockIntervalsClient.updateActivity).mockResolvedValue(undefined);
+
+      const result = await tools.updateActivity({
+        activity_id: 'i1',
+        rpe: 7,
+        feel: 'poor',
+        carbs_ingested: 90,
+        commute: true,
+        trainer: false,
+      });
+
+      expect(mockIntervalsClient.updateActivity).toHaveBeenCalledWith('i1', {
+        icu_rpe: 7,
+        feel: 4,
+        carbs_ingested: 90,
+        commute: true,
+        trainer: false,
+      });
+      expect(result.updated_fields).toEqual(['carbs_ingested', 'commute', 'trainer', 'rpe', 'feel']);
+    });
+
+    it('adds and removes tags against the current tags, case-insensitively', async () => {
+      vi.mocked(mockIntervalsClient.getActivityTags).mockResolvedValue(['race-sim', 'Outdoor']);
+      vi.mocked(mockIntervalsClient.updateActivity).mockResolvedValue(undefined);
+
+      await tools.updateActivity({ activity_id: 'i1', add_tags: ['heat', 'RACE-SIM'], remove_tags: ['outdoor'] });
+
+      expect(mockIntervalsClient.updateActivity).toHaveBeenCalledWith('i1', { tags: ['race-sim', 'heat'] });
+    });
+
+    it('sets gear by name and lists the options when the name is unknown', async () => {
+      vi.mocked(mockIntervalsClient.findGearByName).mockResolvedValueOnce({ id: 'b123', name: 'Canyon Aeroad' });
+      vi.mocked(mockIntervalsClient.updateActivity).mockResolvedValue(undefined);
+
+      await tools.updateActivity({ activity_id: 'i1', gear: 'canyon aeroad' });
+      expect(mockIntervalsClient.updateActivity).toHaveBeenCalledWith('i1', { gear: { id: 'b123' } });
+
+      vi.mocked(mockIntervalsClient.findGearByName).mockResolvedValueOnce({ id: null, available: ['Canyon Aeroad', 'Pegasus'] });
+      await expect(tools.updateActivity({ activity_id: 'i1', gear: 'Trek' })).rejects.toThrow(
+        'No gear named "Trek" in Intervals.icu. Available: Canyon Aeroad, Pegasus'
+      );
+    });
+
+    it('writes custom fields by display name and rejects unknown names', async () => {
+      vi.mocked(mockIntervalsClient.getActivityCustomFields).mockResolvedValue([
+        { code: 'GutFeel', name: 'Gut Feel' },
+      ]);
+      vi.mocked(mockIntervalsClient.updateActivity).mockResolvedValue(undefined);
+
+      const result = await tools.updateActivity({ activity_id: 'i1', custom_fields: { 'gut feel': 'good' } });
+      expect(mockIntervalsClient.updateActivity).toHaveBeenCalledWith('i1', { GutFeel: 'good' });
+      expect(result.updated_fields).toEqual(['custom_fields.Gut Feel']);
+
+      await expect(tools.updateActivity({ activity_id: 'i1', custom_fields: { Mood: 3 } })).rejects.toThrow(
+        'No custom activity field named "Mood". Available: Gut Feel'
+      );
     });
 
     it('should propagate API errors', async () => {

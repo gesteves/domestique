@@ -58,13 +58,22 @@ const SCHEDULED_ORDERING_NOTE =
 import { HistoricalTools } from './historical.js';
 import type { GetActivityStreamsInput, GetWorkoutDetailsInput } from './types.js';
 import { STREAM_CHANNELS, DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS } from '../utils/streams.js';
-import { PlanningTools } from './planning.js';
+import {
+  PlanningTools,
+  WELLNESS_SCALES,
+  type CreateCalendarEventInput,
+  type LogWellnessInput,
+  type UpdateCalendarEventInput,
+} from './planning.js';
+import { CALENDAR_EVENT_KINDS, CALENDAR_EVENT_SPORT_TYPES } from '../utils/calendar-events.js';
+
+const CALENDAR_SPORTS = Object.keys(CALENDAR_EVENT_SPORT_TYPES) as [keyof typeof CALENDAR_EVENT_SPORT_TYPES, ...Array<keyof typeof CALENDAR_EVENT_SPORT_TYPES>];
 import * as schemas from '../schemas/index.js';
 import { buildToolResponse, type ToolResponse } from '../utils/response-builder.js';
 import { formatResponseDates } from '../utils/date-formatting.js';
 import { type HintGenerator, generateHints } from '../utils/hints.js';
 import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.js';
-import type { UnitPreferences, UpdateActivityInput, UpdateHeatAdaptationScoreInput } from '../types/index.js';
+import type { CreateWorkoutInput, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput } from '../types/index.js';
 import {
   trainerroadSyncHint,
   activityHistoryHints,
@@ -572,10 +581,14 @@ export class ToolRegistry {
         description: z.string().optional().describe('Optional athlete-facing prose: goals, focus, rationale. NOT the structure — that goes in `structure`. Example: "Recovery spin before tomorrow\'s threshold session."'),
         structure: z.string().describe('Plain-language description of the workout steps — warmup, intervals, recoveries, cooldown. NOT goals or rationale (those go in `description`). Cycling/running structures are converted server-side into Intervals.icu workout-doc syntax via Claude; swimming structures are stored verbatim. Example: "10 min warmup ramping 50→65% FTP, then 4×8 min at 95% FTP with 4 min recoveries at 55% FTP, then 10 min cooldown."'),
         trainerroad_uid: z.string().optional().describe('TrainerRoad workout UID for orphan tracking. Only meaningful when sport is "running"'),
+        start_time: z.string().optional().describe('Start time, 24-hour HH:MM (e.g., "06:30"). Defaults to midnight unless scheduled_for is a datetime'),
+        indoor: z.boolean().optional().describe('Whether the workout is done indoors (trainer or treadmill)'),
+        carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour'),
+        tags: z.array(z.string()).optional().describe('Extra tags for the workout'),
       },
       outputSchema: schemas.createWorkoutOutputSchema,
       annotations: CREATES_EXTERNAL,
-      handler: async (args: { sport: 'cycling' | 'running' | 'swimming'; scheduled_for: string; name: string; description?: string; structure: string; trainerroad_uid?: string }) =>
+      handler: async (args: CreateWorkoutInput) =>
         this.planningTools.createWorkout(args),
     });
 
@@ -595,7 +608,7 @@ export class ToolRegistry {
     register({
       name: 'update_workout',
       title: 'Update Workout',
-      description: `Updates a Domestique-created planned workout (name, description, scheduled date, sport \`type\`, or \`structure\`). Only works on events tagged \`domestique\`; the tag is preserved on update. Pass only the fields you want to change — omitted fields are left intact. Same two text fields as \`create_workout\`: \`description\` is athlete-facing prose (goals / focus / rationale), \`structure\` is the step-by-step prescription. When \`structure\` is provided for cycling or running, Domestique converts it server-side into Intervals.icu workout-doc syntax via Claude; swimming structures are stored verbatim, so for swim workouts pass \`description\` and \`structure\` together when changing either. The converted/stored syntax is returned as \`workout_doc\`. Changing \`type\` (e.g., Run to Ride) without also updating \`structure\` can leave the doc in a syntax invalid for the new sport. Event IDs are surfaced anywhere planned workouts are listed (today's snapshot, upcoming-workouts queries).`,
+      description: `Updates a Domestique-created planned workout (name, description, scheduled date or start time, sport \`type\`, \`structure\`, indoor flag, carbs per hour, or tags). Only works on events tagged \`domestique\`; the tag is preserved on update. Pass only the fields you want to change — omitted fields are left intact. Same two text fields as \`create_workout\`: \`description\` is athlete-facing prose (goals / focus / rationale), \`structure\` is the step-by-step prescription. When \`structure\` is provided for cycling or running, Domestique converts it server-side into Intervals.icu workout-doc syntax via Claude; swimming structures are stored verbatim, so for swim workouts pass \`description\` and \`structure\` together when changing either. The converted/stored syntax is returned as \`workout_doc\`. Changing \`type\` (e.g., Run to Ride) without also updating \`structure\` can leave the doc in a syntax invalid for the new sport. Event IDs are surfaced anywhere planned workouts are listed (today's snapshot, upcoming-workouts queries).`,
       inputSchema: {
         event_id: EVENT_ID.describe('Intervals.icu event ID to update'),
         name: z.string().optional().describe('New workout name'),
@@ -603,59 +616,92 @@ export class ToolRegistry {
         structure: z.string().optional().describe('New plain-language description of the workout steps. NOT goals or rationale (those go in `description`). Cycling/running structures are converted server-side into Intervals.icu workout-doc syntax via Claude; swimming structures are stored verbatim.'),
         scheduled_for: z.string().optional().describe('New date (YYYY-MM-DD) or datetime'),
         type: z.string().optional().describe('New event type (e.g., "Run", "Ride")'),
+        start_time: z.string().optional().describe('New start time, 24-hour HH:MM; keeps the date unless scheduled_for is also given'),
+        indoor: z.boolean().optional().describe('Whether the workout is done indoors (trainer or treadmill)'),
+        carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour'),
+        add_tags: z.array(z.string()).optional().describe('Tags to add'),
+        remove_tags: z.array(z.string()).optional().describe('Tags to remove (the domestique tag always stays)'),
       },
       outputSchema: schemas.updateWorkoutOutputSchema,
       annotations: MODIFIES_EXTERNAL,
-      handler: async (args: { event_id: string; name?: string; description?: string; structure?: string; scheduled_for?: string; type?: string }) =>
+      handler: async (args: UpdateWorkoutInput) =>
         this.planningTools.updateWorkout(args),
     });
 
     register({
-      name: 'create_annotation',
-      title: 'Create Calendar Annotation',
-      description: `Adds a non-workout entry to the user's Intervals.icu calendar — \`sick\`, \`injured\`, \`holiday\`, \`note\`, or \`season_start\`. Use \`sick\`/\`injured\` to record training-affecting illness or injury, \`holiday\` for vacation/travel days, \`note\` for freeform calendar notes, and \`season_start\` to anchor a new training season. \`sick\`/\`injured\`/\`holiday\` typically span multiple days — pass an \`end_date\`. \`note\`/\`season_start\` are usually single-day; omit \`end_date\`. Created annotations are tagged \`domestique\` (internally — the tag is not visible in the Intervals.icu UI), which is the gating condition for the matching update / delete tools.`,
+      name: 'create_calendar_event',
+      title: 'Create Calendar Event',
+      description: `Adds a non-workout entry to the user's Intervals.icu calendar. \`category\` is one of:
+- \`sick\` / \`injured\`: training-affecting illness or injury, usually with an \`end_date\`. Set \`availability\` (normal, limited, unavailable) and, when limited, \`max_training_minutes\`.
+- \`holiday\`: vacation or travel days, with the same availability options.
+- \`note\`: a freeform note; \`for_week\` shows it for the whole week.
+- \`season_start\`: anchors a new training season.
+- \`weekly_target\`: a load, time and/or distance target for the week containing \`start_date\` (moved to its Monday), optionally for one \`sport\`.
+- \`race\`: a single-day race with \`priority\` (A, B, C) and \`sport\`, plus optional \`distance\`, \`duration_minutes\`, \`load\` and \`carbs_per_hour\`.
+Options for other categories are refused. Only enter values the athlete gave. Entries are tagged \`domestique\` (not visible in the Intervals.icu UI), which is what the matching update and delete tools check. Plan workouts with create_workout instead.`,
       inputSchema: {
-        category: z.enum(['sick', 'injured', 'holiday', 'note', 'season_start']).describe('Annotation category'),
-        start_date: z.string().describe('Start date (YYYY-MM-DD or relative like "today", "tomorrow")'),
-        end_date: z.string().optional().describe('End date (YYYY-MM-DD or relative). Omit for single-day annotations'),
-        name: z.string().optional().describe('Annotation title; defaults to a generic label for the category'),
-        description: z.string().optional().describe('Optional details/notes'),
+        category: z.enum(CALENDAR_EVENT_KINDS).describe('Kind of calendar entry'),
+        start_date: z.string().describe('Start date (YYYY-MM-DD or relative like "today", "next Saturday")'),
+        end_date: z.string().optional().describe('End date (YYYY-MM-DD or relative) for multi-day sick, injured, holiday or note entries'),
+        name: z.string().optional().describe('Title; defaults to a generic label for the category'),
+        description: z.string().optional().describe('Details or notes'),
+        availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),
+        max_training_minutes: z.number().min(0).optional().describe('Most training time available per day, in minutes, when availability is limited (sick, injured, holiday)'),
+        for_week: z.boolean().optional().describe('Show the note for the whole week (note)'),
+        sport: z.enum(CALENDAR_SPORTS).optional().describe('Sport (race: required; weekly_target: optional)'),
+        load_target: z.number().min(0).optional().describe('Target training load for the week (weekly_target)'),
+        time_target_minutes: z.number().min(0).optional().describe('Target training time for the week, in minutes (weekly_target)'),
+        distance_target: z.string().optional().describe('Target distance for the week with its unit, e.g. "250 km" (weekly_target)'),
+        priority: z.enum(['A', 'B', 'C']).optional().describe('Race priority (race: required)'),
+        distance: z.string().optional().describe('Race distance with its unit, e.g. "42.2 km" or "70.3 mi" (race)'),
+        duration_minutes: z.number().min(0).optional().describe('Expected race duration in minutes (race)'),
+        load: z.number().min(0).optional().describe('Expected race load (race)'),
+        carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour (race)'),
       },
-      outputSchema: schemas.createAnnotationOutputSchema,
+      outputSchema: schemas.createCalendarEventOutputSchema,
       annotations: CREATES_EXTERNAL,
-      handler: async (args: { category: 'sick' | 'injured' | 'holiday' | 'note' | 'season_start'; start_date: string; end_date?: string; name?: string; description?: string }) =>
-        this.planningTools.createAnnotation(args),
+      handler: async (args: CreateCalendarEventInput) => this.planningTools.createCalendarEvent(args),
     });
 
     register({
-      name: 'update_annotation',
-      title: 'Update Calendar Annotation',
-      description: `Updates a Domestique-created calendar annotation (\`category\`, \`start_date\`, \`end_date\`, \`name\`, \`description\`). Only works on annotations tagged \`domestique\`; the tag is preserved on update. Pass only the fields you want to change — omitted fields are left intact. To clear an existing \`end_date\` (turning a multi-day annotation into a single-day one), pass an empty string for \`end_date\`. Annotation IDs are surfaced wherever annotations are listed (today's snapshot, upcoming-activities queries, history queries).`,
+      name: 'update_calendar_event',
+      title: 'Update Calendar Event',
+      description: `Updates a Domestique-created calendar entry (sick, injured, holiday, note, season start, weekly target or race). Only works on entries tagged \`domestique\`, and never on planned workouts; the tag is preserved. Pass only the fields to change; omitted fields are left intact. The category-specific options are the same as create_calendar_event's and must fit the entry's category (or the new \`category\`, if you change it). To clear an \`end_date\`, pass an empty string. Event IDs are listed wherever calendar annotations and races appear (today's snapshot, upcoming activities, history).`,
       inputSchema: {
         event_id: EVENT_ID.describe('Intervals.icu event ID to update'),
-        category: z.enum(['sick', 'injured', 'holiday', 'note', 'season_start']).optional().describe('New category'),
+        category: z.enum(CALENDAR_EVENT_KINDS).optional().describe('New category'),
         start_date: z.string().optional().describe('New start date (YYYY-MM-DD or relative)'),
         end_date: z.string().optional().describe('New end date (YYYY-MM-DD or relative). Pass an empty string to clear'),
-        name: z.string().optional().describe('New annotation title'),
-        description: z.string().optional().describe('New description/notes'),
+        name: z.string().optional().describe('New title'),
+        description: z.string().optional().describe('New details or notes'),
+        availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),
+        max_training_minutes: z.number().min(0).optional().describe('Most training time available per day, in minutes, when availability is limited (sick, injured, holiday)'),
+        for_week: z.boolean().optional().describe('Show the note for the whole week (note)'),
+        sport: z.enum(CALENDAR_SPORTS).optional().describe('Sport (race: required; weekly_target: optional)'),
+        load_target: z.number().min(0).optional().describe('Target training load for the week (weekly_target)'),
+        time_target_minutes: z.number().min(0).optional().describe('Target training time for the week, in minutes (weekly_target)'),
+        distance_target: z.string().optional().describe('Target distance for the week with its unit, e.g. "250 km" (weekly_target)'),
+        priority: z.enum(['A', 'B', 'C']).optional().describe('Race priority (race: required)'),
+        distance: z.string().optional().describe('Race distance with its unit, e.g. "42.2 km" or "70.3 mi" (race)'),
+        duration_minutes: z.number().min(0).optional().describe('Expected race duration in minutes (race)'),
+        load: z.number().min(0).optional().describe('Expected race load (race)'),
+        carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour (race)'),
       },
-      outputSchema: schemas.updateAnnotationOutputSchema,
+      outputSchema: schemas.updateCalendarEventOutputSchema,
       annotations: MODIFIES_EXTERNAL,
-      handler: async (args: { event_id: string; category?: 'sick' | 'injured' | 'holiday' | 'note' | 'season_start'; start_date?: string; end_date?: string; name?: string; description?: string }) =>
-        this.planningTools.updateAnnotation(args),
+      handler: async (args: UpdateCalendarEventInput) => this.planningTools.updateCalendarEvent(args),
     });
 
     register({
-      name: 'delete_annotation',
-      title: 'Delete Calendar Annotation',
-      description: `Permanently removes a Domestique-created calendar annotation from the user's Intervals.icu calendar. Only works on annotations tagged \`domestique\`; attempts to delete other events fail. Annotation IDs are surfaced wherever annotations are listed (today's snapshot, upcoming-activities queries, history queries).`,
+      name: 'delete_calendar_event',
+      title: 'Delete Calendar Event',
+      description: `Permanently removes a Domestique-created calendar entry (sick, injured, holiday, note, season start, weekly target or race) from the user's Intervals.icu calendar. Only works on entries tagged \`domestique\`; other events, and planned workouts, are refused. Event IDs are listed wherever calendar annotations and races appear (today's snapshot, upcoming activities, history).`,
       inputSchema: {
         event_id: EVENT_ID.describe('Intervals.icu event ID to delete'),
       },
-      outputSchema: schemas.deleteAnnotationOutputSchema,
+      outputSchema: schemas.deleteCalendarEventOutputSchema,
       annotations: DESTRUCTIVE,
-      handler: async (args: { event_id: string }) =>
-        this.planningTools.deleteAnnotation(args.event_id),
+      handler: async (args: { event_id: string }) => this.planningTools.deleteCalendarEvent(args.event_id),
     });
 
     if (this.hasTrainerRoad) {
@@ -713,7 +759,7 @@ export class ToolRegistry {
     register({
       name: 'update_activity',
       title: 'Update Activity',
-      description: `Updates a completed activity in Intervals.icu — fix auto-generated names, capture post-workout notes, or write FORM Goggles efficiency scores back to swim activities (e.g. transcribed from a screenshot of the FORM app). At least one field must be provided; omitted fields are left intact. Affects completed/recorded activities only — planned (future) workouts have a separate edit path. Activity IDs are surfaced anywhere completed workouts are listed. The FORM scores are unitless 0-100 values (higher is better); they're stored as custom fields on Intervals.icu and surface back through \`get_workout_details\` for swims.`,
+      description: `Updates a completed activity in Intervals.icu — fix auto-generated names, capture post-workout notes, record RPE, feel and carbs eaten, add or remove tags, flag it as a commute, race or indoor session, set the gear used, set custom fields by name, or write FORM Goggles efficiency scores back to swim activities (e.g. transcribed from a screenshot of the FORM app). Only set RPE, feel or carbs to values the athlete stated; never estimate them. At least one field must be provided; omitted fields are left intact. Affects completed/recorded activities only — planned (future) workouts have a separate edit path. Activity IDs are surfaced anywhere completed workouts are listed. The FORM scores are unitless 0-100 values (higher is better); they're stored as custom fields on Intervals.icu and surface back through \`get_workout_details\` for swims.`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID'),
         name: z.string().optional().describe('New name for the activity'),
@@ -724,6 +770,16 @@ export class ToolRegistry {
         form_time_to_neutral: z.number().int().min(0).max(100).optional().describe('FORM Goggles time-to-neutral score (0-100, higher is better)'),
         form_set_pacing: z.number().int().min(0).max(100).optional().describe('FORM Goggles set pacing score (0-100, higher is better)'),
         form_interval_pacing: z.number().int().min(0).max(100).optional().describe('FORM Goggles interval pacing score (0-100, higher is better)'),
+        rpe: z.number().int().min(1).max(10).optional().describe('Rating of perceived exertion (1-10), as the athlete stated it'),
+        feel: z.enum(['strong', 'good', 'normal', 'poor', 'weak']).optional().describe('How the athlete felt during the activity, as they stated it'),
+        carbs_ingested: z.number().int().min(0).optional().describe('Grams of carbohydrate eaten during the activity'),
+        add_tags: z.array(z.string()).optional().describe('Tags to add; existing tags are kept'),
+        remove_tags: z.array(z.string()).optional().describe('Tags to remove'),
+        commute: z.boolean().optional().describe('Mark or unmark the activity as a commute'),
+        race: z.boolean().optional().describe('Mark or unmark the activity as a race'),
+        trainer: z.boolean().optional().describe('Mark or unmark the activity as done indoors on a trainer or treadmill'),
+        gear: z.string().optional().describe('Name of the gear used, as listed in get_athlete_profile'),
+        custom_fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom activity fields, keyed by the field's display name"),
       },
       outputSchema: schemas.updateActivityOutputSchema,
       annotations: MODIFIES_EXTERNAL,
@@ -731,17 +787,67 @@ export class ToolRegistry {
     });
 
     register({
-      name: 'update_heat_adaptation_score',
-      title: 'Update Heat Adaptation Score',
-      description: `Sets the CORE heat adaptation score (0-100) on the Intervals.icu wellness record for a specific date. Defaults to today in the athlete's timezone. Only the heat adaptation score is changed; other wellness fields on that date are left intact. The \`date\` parameter accepts ISO YYYY-MM-DD or natural language (e.g., "yesterday", "3 days ago").`,
+      name: 'add_activity_comment',
+      title: 'Add Activity Comment',
+      description: `Adds a comment to a completed activity's chat in Intervals.icu, where the athlete and any coach can see it. Use it to keep a remark the athlete made about the session (how it went, a niggle, fuelling notes) with the activity. Only post the athlete's own words, or a summary they asked for; offer before posting rather than adding comments on your own initiative. To change the activity's description instead, use update_activity.`,
       inputSchema: {
-        score: z.number().min(0).max(100).describe('Heat adaptation score (0-100)'),
-        date: z.string().optional().describe('Date the score applies to (defaults to today)'),
+        activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID'),
+        comment: z.string().min(1).describe('Comment text'),
       },
-      outputSchema: schemas.updateHeatAdaptationScoreOutputSchema,
+      outputSchema: schemas.addActivityCommentOutputSchema,
+      annotations: CREATES_EXTERNAL,
+      handler: async (args: { activity_id: string; comment: string }) => this.planningTools.addActivityComment(args),
+    });
+
+    register({
+      name: 'log_activity',
+      title: 'Log Activity',
+      description: `Logs a manual activity in Intervals.icu for something done without a recording (a gym session, a run without a watch, yoga). Use only for activities that already happened, today or earlier; plan future sessions with create_workout. Give the duration and, when the athlete said them, the distance (with its unit), RPE, feel and load; never estimate those. Intervals.icu computes load from RPE and duration when no load is given. The activity is tagged as Domestique-created. \`date\` accepts ISO YYYY-MM-DD or natural language ("yesterday") and defaults to today; \`start_time\` defaults to 12:00.`,
+      inputSchema: {
+        sport: z.enum(['cycling', 'running', 'swimming', 'walking', 'hiking', 'rowing', 'strength', 'yoga', 'other']).describe('Sport'),
+        name: z.string().min(1).describe('Activity name'),
+        duration_minutes: z.number().positive().describe('Duration in minutes'),
+        date: z.string().optional().describe('Date of the activity (defaults to today; e.g. "2024-12-14", "yesterday")'),
+        start_time: z.string().optional().describe('Start time, 24-hour HH:MM (defaults to 12:00)'),
+        distance: z.string().optional().describe('Distance with its unit, e.g. "10 km", "6.2 mi", "1500 m", "1650 yd"'),
+        rpe: z.number().int().min(1).max(10).optional().describe('Rating of perceived exertion (1-10), as the athlete stated it'),
+        feel: z.enum(['strong', 'good', 'normal', 'poor', 'weak']).optional().describe('How the athlete felt, as they stated it'),
+        load: z.number().min(0).optional().describe('Training load, only if the athlete stated it'),
+        description: z.string().optional().describe('Notes for the activity'),
+      },
+      outputSchema: schemas.logActivityOutputSchema,
+      annotations: CREATES_EXTERNAL,
+      handler: async (args: Parameters<PlanningTools['logActivity']>[0]) => this.planningTools.logActivity(args),
+    });
+
+    register({
+      name: 'log_wellness',
+      title: 'Log Wellness',
+      description: `Logs how the athlete feels, and other wellness values, on the Intervals.icu wellness record for today or up to 7 days back. Subjective 1-4 scales (soreness, fatigue, stress, mood, motivation, injury, hydration, sleep quality), the CORE heat adaptation score and custom wellness fields (by display name, as listed in get_athlete_profile) are set as given. \`comments\` are appended to the day's existing comments. Sleep, weight, nutrition and blood pressure are only written when the day has no value yet, since a device may have recorded them; skipped values are listed in \`skipped_fields\`. Fields not given are left intact. Only log values the athlete stated; never infer them. Illness, injury and holidays that affect training belong on the calendar (create_calendar_event), not here. \`date\` accepts ISO YYYY-MM-DD or natural language ("yesterday") and defaults to today.`,
+      inputSchema: {
+        date: z.string().optional().describe('Date to log (defaults to today; at most 7 days back)'),
+        soreness: z.enum(WELLNESS_SCALES.soreness.values).optional().describe('Muscle soreness'),
+        fatigue: z.enum(WELLNESS_SCALES.fatigue.values).optional().describe('Fatigue'),
+        stress: z.enum(WELLNESS_SCALES.stress.values).optional().describe('Stress'),
+        mood: z.enum(WELLNESS_SCALES.mood.values).optional().describe('Mood'),
+        motivation: z.enum(WELLNESS_SCALES.motivation.values).optional().describe('Motivation'),
+        injury: z.enum(WELLNESS_SCALES.injury.values).optional().describe('Injury status'),
+        hydration: z.enum(WELLNESS_SCALES.hydration.values).optional().describe('Hydration'),
+        sleep_quality: z.enum(WELLNESS_SCALES.sleep_quality.values).optional().describe('Sleep quality'),
+        comments: z.string().optional().describe("Note for the day, appended to any existing comments"),
+        sleep_minutes: z.number().min(0).max(1440).optional().describe('Sleep duration in minutes (only if none is recorded)'),
+        weight: z.string().optional().describe('Body weight with its unit, e.g. "75.5 kg" or "166 lb" (only if none is recorded)'),
+        calories_consumed: z.number().min(0).optional().describe('Calories eaten (only if none are recorded)'),
+        carbs: z.number().min(0).optional().describe('Grams of carbohydrate eaten (only if none are recorded)'),
+        protein: z.number().min(0).optional().describe('Grams of protein eaten (only if none are recorded)'),
+        fat: z.number().min(0).optional().describe('Grams of fat eaten (only if none are recorded)'),
+        blood_pressure: z.string().optional().describe('Blood pressure as systolic/diastolic, e.g. "120/80" (only if none is recorded)'),
+        heat_adaptation_score: z.number().min(0).max(100).optional().describe('CORE heat adaptation score (0-100)'),
+        custom_fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom wellness fields, keyed by display name"),
+      },
+      outputSchema: schemas.logWellnessOutputSchema,
       annotations: MODIFIES_EXTERNAL,
-      handler: async (args: UpdateHeatAdaptationScoreInput) =>
-        this.planningTools.updateHeatAdaptationScore(args),
+      handler: async (args: LogWellnessInput) => this.planningTools.logWellness(args),
     });
 
     // ============================================

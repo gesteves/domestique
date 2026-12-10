@@ -6,7 +6,7 @@ import { TrainerRoadClient } from '../../src/clients/trainerroad.js';
 vi.mock('../../src/clients/intervals.js');
 vi.mock('../../src/clients/trainerroad.js');
 
-describe('PlanningTools annotation lifecycle', () => {
+describe('PlanningTools calendar event lifecycle', () => {
   let tools: PlanningTools;
   let mockIntervalsClient: IntervalsClient;
   let mockTrainerRoadClient: TrainerRoadClient;
@@ -28,7 +28,7 @@ describe('PlanningTools annotation lifecycle', () => {
     vi.useRealTimers();
   });
 
-  describe('createAnnotation', () => {
+  describe('createCalendarEvent', () => {
     it('creates a single-day SeasonStart with the domestique tag and no end_date', async () => {
       vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
         id: 200,
@@ -39,7 +39,7 @@ describe('PlanningTools annotation lifecycle', () => {
         category: 'SEASON_START',
       });
 
-      const result = await tools.createAnnotation({
+      const result = await tools.createCalendarEvent({
         category: 'season_start',
         start_date: '2025-01-01',
         name: '2025 season',
@@ -71,7 +71,7 @@ describe('PlanningTools annotation lifecycle', () => {
         category: 'SICK',
       });
 
-      const result = await tools.createAnnotation({
+      const result = await tools.createCalendarEvent({
         category: 'sick',
         start_date: '2024-12-16',
         end_date: '2024-12-18',
@@ -100,7 +100,7 @@ describe('PlanningTools annotation lifecycle', () => {
         category: 'HOLIDAY',
       });
 
-      await tools.createAnnotation({
+      await tools.createCalendarEvent({
         category: 'holiday',
         start_date: '2024-12-25',
         end_date: '2024-12-25',
@@ -113,7 +113,7 @@ describe('PlanningTools annotation lifecycle', () => {
 
     it('rejects an end_date earlier than start_date', async () => {
       await expect(
-        tools.createAnnotation({
+        tools.createCalendarEvent({
           category: 'sick',
           start_date: '2024-12-18',
           end_date: '2024-12-16',
@@ -132,7 +132,7 @@ describe('PlanningTools annotation lifecycle', () => {
         category: 'NOTE',
       });
 
-      await tools.createAnnotation({
+      await tools.createCalendarEvent({
         category: 'note',
         start_date: '2024-12-16',
         description: 'Felt sluggish today',
@@ -144,7 +144,7 @@ describe('PlanningTools annotation lifecycle', () => {
     });
   });
 
-  describe('updateAnnotation', () => {
+  describe('updateCalendarEvent', () => {
     it('updates name and description on a Domestique-tagged annotation', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 300,
@@ -165,7 +165,7 @@ describe('PlanningTools annotation lifecycle', () => {
         tags: ['domestique'],
       });
 
-      const result = await tools.updateAnnotation({
+      const result = await tools.updateCalendarEvent({
         event_id: '300',
         name: 'Flu',
         description: 'Fever, body aches',
@@ -203,7 +203,7 @@ describe('PlanningTools annotation lifecycle', () => {
         tags: ['domestique'],
       });
 
-      const result = await tools.updateAnnotation({
+      const result = await tools.updateCalendarEvent({
         event_id: '301',
         category: 'sick',
       });
@@ -236,7 +236,7 @@ describe('PlanningTools annotation lifecycle', () => {
         tags: ['domestique'],
       });
 
-      const result = await tools.updateAnnotation({
+      const result = await tools.updateCalendarEvent({
         event_id: '302',
         end_date: '',
       });
@@ -260,7 +260,7 @@ describe('PlanningTools annotation lifecycle', () => {
       });
 
       await expect(
-        tools.updateAnnotation({ event_id: '303', name: 'Hijack' })
+        tools.updateCalendarEvent({ event_id: '303', name: 'Hijack' })
       ).rejects.toThrow('not created by Domestique');
       expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
     });
@@ -276,14 +276,14 @@ describe('PlanningTools annotation lifecycle', () => {
         tags: ['domestique'],
       });
 
-      await expect(tools.updateAnnotation({ event_id: '304' })).rejects.toThrow(
+      await expect(tools.updateCalendarEvent({ event_id: '304' })).rejects.toThrow(
         'No fields provided to update'
       );
       expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
     });
   });
 
-  describe('deleteAnnotation', () => {
+  describe('deleteCalendarEvent', () => {
     it('deletes a Domestique-tagged annotation', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 400,
@@ -296,7 +296,7 @@ describe('PlanningTools annotation lifecycle', () => {
       });
       vi.mocked(mockIntervalsClient.deleteEvent).mockResolvedValue(undefined);
 
-      const result = await tools.deleteAnnotation('400');
+      const result = await tools.deleteCalendarEvent('400');
 
       expect(result.deleted).toBe(true);
       expect(mockIntervalsClient.deleteEvent).toHaveBeenCalledWith('400');
@@ -313,13 +313,13 @@ describe('PlanningTools annotation lifecycle', () => {
         tags: ['manual'],
       });
 
-      await expect(tools.deleteAnnotation('401')).rejects.toThrow(
+      await expect(tools.deleteCalendarEvent('401')).rejects.toThrow(
         'not created by Domestique'
       );
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
     });
 
-    it('refuses to delete a Domestique-created workout via the annotation tool', async () => {
+    it('refuses to delete a Domestique-created workout via the calendar-event tool', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 402,
         uid: 'uid-402',
@@ -330,7 +330,7 @@ describe('PlanningTools annotation lifecycle', () => {
         tags: ['domestique'],
       });
 
-      await expect(tools.deleteAnnotation('402')).rejects.toThrow('not a calendar annotation');
+      await expect(tools.deleteCalendarEvent('402')).rejects.toThrow('Use the delete_workout tool for planned workouts');
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
     });
   });
@@ -356,10 +356,10 @@ describe('PlanningTools annotation lifecycle', () => {
       tags: ['domestique'],
     };
 
-    it('refuses to turn a workout into an annotation via update_annotation', async () => {
+    it('refuses to turn a workout into an annotation via update_calendar_event', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(domestiqueWorkout);
-      await expect(tools.updateAnnotation({ event_id: '500', category: 'sick' })).rejects.toThrow(
-        'not a calendar annotation'
+      await expect(tools.updateCalendarEvent({ event_id: '500', category: 'sick' })).rejects.toThrow(
+        'Use the update_workout tool for planned workouts'
       );
       expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
     });
@@ -372,7 +372,7 @@ describe('PlanningTools annotation lifecycle', () => {
 
     it('rejects moving only end_date before the existing start_date', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(domestiqueSick);
-      await expect(tools.updateAnnotation({ event_id: '501', end_date: '2024-12-10' })).rejects.toThrow(
+      await expect(tools.updateCalendarEvent({ event_id: '501', end_date: '2024-12-10' })).rejects.toThrow(
         'must be on or after start_date'
       );
       expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
@@ -380,7 +380,7 @@ describe('PlanningTools annotation lifecycle', () => {
 
     it('rejects moving only start_date past the existing end_date', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(domestiqueSick);
-      await expect(tools.updateAnnotation({ event_id: '501', start_date: '2024-12-20' })).rejects.toThrow(
+      await expect(tools.updateCalendarEvent({ event_id: '501', start_date: '2024-12-20' })).rejects.toThrow(
         'must be on or after start_date'
       );
       expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
@@ -390,8 +390,103 @@ describe('PlanningTools annotation lifecycle', () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(domestiqueSick);
       vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...domestiqueSick, id: 501, name: 'Flu' });
       await expect(
-        tools.updateAnnotation({ event_id: '501', start_date: '2024-12-20', end_date: '' })
+        tools.updateCalendarEvent({ event_id: '501', start_date: '2024-12-20', end_date: '' })
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('races, weekly targets and availability', () => {
+    const created = (category: string) => ({
+      id: 300, uid: 'uid-300', name: 'x', start_date_local: '2024-12-21T00:00:00', type: 'Run', category,
+    });
+
+    it('creates a race with priority, sport and race details', async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue(created('RACE_B'));
+
+      const result = await tools.createCalendarEvent({
+        category: 'race',
+        start_date: '2025-03-01',
+        name: 'Half marathon',
+        priority: 'B',
+        sport: 'running',
+        distance: '21.1 km',
+        duration_minutes: 95,
+        carbs_per_hour: 60,
+      });
+
+      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(expect.objectContaining({
+        category: 'RACE_B',
+        type: 'Run',
+        distance: 21100,
+        moving_time: 5700,
+        carbs_per_hour: 60,
+        start_date_local: '2025-03-01T00:00:00',
+        tags: ['domestique'],
+      }));
+      expect(result.category).toBe('Race');
+      expect(result.details).toEqual({ sport: 'running', priority: 'B', distance: '21.1 km', duration: '1:35:00', carbs_per_hour: 60 });
+    });
+
+    it('refuses a race without priority or sport, and multi-day races', async () => {
+      await expect(tools.createCalendarEvent({ category: 'race', start_date: '2025-03-01', sport: 'running' })).rejects.toThrow('needs a priority');
+      await expect(
+        tools.createCalendarEvent({ category: 'race', start_date: '2025-03-01', end_date: '2025-03-02', priority: 'A', sport: 'cycling' })
+      ).rejects.toThrow('single day');
+      expect(mockIntervalsClient.createEvent).not.toHaveBeenCalled();
+    });
+
+    it('creates a weekly target on the Monday of its week', async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue(created('TARGET'));
+
+      const result = await tools.createCalendarEvent({
+        category: 'weekly_target',
+        start_date: '2024-12-19', // Thursday
+        load_target: 450,
+        time_target_minutes: 600,
+        sport: 'cycling',
+      });
+
+      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(expect.objectContaining({
+        category: 'TARGET',
+        start_date_local: '2024-12-16T00:00:00',
+        load_target: 450,
+        time_target: 36000,
+        type: 'Ride',
+      }));
+      expect(result.start_date).toBe('2024-12-16');
+      expect(result.category).toBe('WeeklyTarget');
+    });
+
+    it('refuses a weekly target with no target', async () => {
+      await expect(tools.createCalendarEvent({ category: 'weekly_target', start_date: '2024-12-16' })).rejects.toThrow('at least one of');
+    });
+
+    it('sets availability on a holiday and refuses options for other categories', async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue(created('HOLIDAY'));
+
+      await tools.createCalendarEvent({
+        category: 'holiday', start_date: '2024-12-24', end_date: '2024-12-28', availability: 'limited', max_training_minutes: 45,
+      });
+      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(expect.objectContaining({
+        category: 'HOLIDAY', training_availability: 'LIMITED', max_training_time: 2700,
+      }));
+
+      await expect(
+        tools.createCalendarEvent({ category: 'note', start_date: '2024-12-24', priority: 'A' })
+      ).rejects.toThrow('priority only applies to race entries, not note.');
+    });
+
+    it("changes a Domestique race's priority and keeps its tags", async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
+        id: 600, name: 'Gran Fondo', start_date_local: '2025-05-10T00:00:00', type: 'Ride', category: 'RACE_B', tags: ['domestique'],
+      } as never);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ id: 600, uid: 'u', name: 'Gran Fondo' } as never);
+
+      const result = await tools.updateCalendarEvent({ event_id: '600', priority: 'A' });
+
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('600', { category: 'RACE_A', tags: ['domestique'] });
+      expect(result.updated_fields).toEqual(['priority']);
+      expect(result.details).toMatchObject({ priority: 'A', sport: 'cycling' });
     });
   });
 });

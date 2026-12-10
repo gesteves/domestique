@@ -709,7 +709,7 @@ export interface CreateEventInput {
   /** Event type (e.g., "Run", "Ride"). Required for WORKOUT events; omit for annotations. */
   type?: string;
   /** Category */
-  category: 'WORKOUT' | 'NOTE' | 'RACE' | 'OTHER' | 'SICK' | 'INJURED' | 'HOLIDAY' | 'SEASON_START';
+  category: 'WORKOUT' | 'NOTE' | 'RACE' | 'OTHER' | 'SICK' | 'INJURED' | 'HOLIDAY' | 'SEASON_START' | 'TARGET' | 'RACE_A' | 'RACE_B' | 'RACE_C';
   /** Start date in YYYY-MM-DD or datetime format */
   start_date_local: string;
   /** End date in YYYY-MM-DD or datetime format (for multi-day annotations) */
@@ -722,6 +722,24 @@ export interface CreateEventInput {
   tags?: string[];
   /** External ID for linking to source (e.g., TrainerRoad UID) */
   external_id?: string;
+  /** Training availability for sick/injured/holiday entries */
+  training_availability?: 'NORMAL' | 'LIMITED' | 'UNAVAILABLE';
+  /** Most training time available, in seconds, with limited availability */
+  max_training_time?: number;
+  /** Whether a note applies to the whole week */
+  for_week?: boolean;
+  /** Weekly target load */
+  load_target?: number;
+  /** Weekly target time, in seconds */
+  time_target?: number;
+  /** Weekly target distance, in meters */
+  distance_target?: number;
+  /** Race distance, in meters */
+  distance?: number;
+  /** Planned carbohydrate intake, in grams per hour */
+  carbs_per_hour?: number;
+  /** Whether a planned workout is done indoors */
+  indoor?: boolean;
 }
 
 /**
@@ -750,7 +768,7 @@ export interface UpdateEventInput {
   /** Event type (e.g., "Run", "Ride") */
   type?: string;
   /** Category */
-  category?: 'WORKOUT' | 'NOTE' | 'RACE' | 'OTHER' | 'SICK' | 'INJURED' | 'HOLIDAY' | 'SEASON_START';
+  category?: 'WORKOUT' | 'NOTE' | 'RACE' | 'OTHER' | 'SICK' | 'INJURED' | 'HOLIDAY' | 'SEASON_START' | 'TARGET' | 'RACE_A' | 'RACE_B' | 'RACE_C';
   /** Start date in YYYY-MM-DD or datetime format */
   start_date_local?: string;
   /** End date in YYYY-MM-DD or datetime format (for multi-day annotations) */
@@ -2507,6 +2525,15 @@ export class IntervalsClient {
   }
 
   /**
+   * The raw wellness record for a date, as Intervals.icu stores it (custom
+   * fields included). Errors propagate, so callers never mistake a failed
+   * read for an empty record.
+   */
+  async getWellnessRecord(date: string): Promise<Record<string, unknown>> {
+    return (await this.fetch<Record<string, unknown>>(`/wellness/${date}`)) ?? {};
+  }
+
+  /**
    * Update wellness fields for a specific date.
    * PUT /api/v1/athlete/{id}/wellness/{date}
    *
@@ -2515,7 +2542,7 @@ export class IntervalsClient {
    */
   async updateWellness(
     date: string,
-    updates: Partial<IntervalsWellness>
+    updates: Partial<IntervalsWellness> | Record<string, unknown>
   ): Promise<IntervalsWellness> {
     return this.putJson<IntervalsWellness>(
       `/wellness/${date}`,
@@ -3528,6 +3555,71 @@ export class IntervalsClient {
    * Update a completed activity's metadata (name, description).
    * PUT /api/v1/activity/{id}
    */
+  /**
+   * Find a piece of gear (not a component) by name, case-insensitively.
+   * Returns its id and name, or null with the available names when there is
+   * no match.
+   */
+  async findGearByName(name: string): Promise<{ id: string; name: string } | { id: null; available: string[] }> {
+    const gear = await this.fetch<IntervalsGear[]>('/gear', undefined, { operation: 'fetch gear' });
+    const candidates = (gear ?? []).filter((g) => !g.component && g.id && g.name);
+    const wanted = name.trim().toLowerCase();
+    const match = candidates.find((g) => g.name!.toLowerCase() === wanted);
+    if (match) return { id: match.id!, name: match.name! };
+    return { id: null, available: candidates.filter((g) => !g.retired).map((g) => g.name!) };
+  }
+
+  /** The tags currently on an activity. */
+  async getActivityTags(activityId: string): Promise<string[]> {
+    const activity = await this.fetchActivity<{ tags?: string[] | null }>(activityId, '', {
+      operation: 'fetch activity tags',
+    });
+    return activity?.tags ?? [];
+  }
+
+  /**
+   * Add a comment to an activity's chat in Intervals.icu.
+   * POST /api/v1/activity/{id}/messages
+   */
+  async addActivityComment(activityId: string, content: string): Promise<{ id?: number }> {
+    logApiCall('Intervals', `/activity/${activityId}/messages`, 'POST');
+    const url = new URL(`${INTERVALS_API_BASE}/activity/${encodeURIComponent(activityId)}/messages`);
+    return httpRequestJson<{ id?: number }>({
+      url: url.toString(),
+      method: 'POST',
+      headers: {
+        Authorization: this.authHeader,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ content }),
+      context: { operation: 'add activity comment', resource: `activity ${activityId}` },
+      ...intervalsHttpErrorBuilders,
+    });
+  }
+
+  /**
+   * Create a manual activity (no recorded file).
+   * POST /api/v1/athlete/{id}/activities/manual
+   */
+  async createManualActivity(activity: {
+    start_date_local: string;
+    type: string;
+    name: string;
+    moving_time: number;
+    distance?: number;
+    icu_training_load?: number;
+    icu_rpe?: number;
+    feel?: number;
+    description?: string;
+    tags?: string[];
+    external_id?: string;
+  }): Promise<{ id: string; start_date_local?: string }> {
+    return this.postJson<{ id: string; start_date_local?: string }>('/activities/manual', activity, {
+      operation: 'create manual activity',
+    });
+  }
+
   async updateActivity(
     activityId: string,
     updates: Record<string, unknown>

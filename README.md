@@ -41,13 +41,15 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `delete_workout` - Delete a Domestique-created workout.
 - `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans.
 - `set_workout_intervals` - Set intervals on a completed activity.
-- `update_activity` - Update name and/or description of a completed activity.
-- `update_heat_adaptation_score` - Record a CORE heat adaptation score on the Intervals.icu wellness record for a date.
+- `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
+- `add_activity_comment` - Add a comment to a completed activity.
+- `log_activity` - Log a completed workout that wasn't recorded, such as a gym session.
+- `log_wellness` - Log how you feel, sleep, nutrition, comments, custom wellness fields, or a CORE heat adaptation score for today or the past week, without overwriting device data.
 
-### Calendar Annotations
-- `create_annotation` - Add a sick/injured/holiday/note annotation to the Intervals.icu calendar.
-- `update_annotation` - Update a Domestique-created annotation.
-- `delete_annotation` - Delete a Domestique-created annotation.
+### Calendar Events
+- `create_calendar_event` - Add a sick, injured, holiday, note, season start, weekly target, or race entry to the Intervals.icu calendar.
+- `update_calendar_event` - Update a Domestique-created calendar entry.
+- `delete_calendar_event` - Delete a Domestique-created calendar entry.
 
 ### Analysis
 - `get_training_load_trends` - CTL, ATL, TSB, ramp rate, and ACWR over time, daily or weekly, projected forward from planned workouts.
