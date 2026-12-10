@@ -16,7 +16,7 @@ const FEED_CHECK_TIMEOUT_MS = 10_000;
 async function requireViewer() {
   const web = webServices();
   const viewer = await currentViewer();
-  if (!web || !viewer) throw new Error('Not signed in');
+  if (!viewer) throw new Error('Not signed in');
   return { web, viewer };
 }
 

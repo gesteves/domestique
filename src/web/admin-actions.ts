@@ -11,7 +11,7 @@ export interface InviteFormState {
 async function requireOwner() {
   const web = webServices();
   const viewer = await currentViewer();
-  if (!web || !viewer?.principal.isOwner) throw new Error('Only the owner can manage invites');
+  if (!viewer?.principal.isOwner) throw new Error('Only the owner can manage invites');
   return web;
 }
 

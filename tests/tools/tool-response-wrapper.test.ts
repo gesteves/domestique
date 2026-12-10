@@ -63,7 +63,7 @@ describe('Tool Response Wrapper', () => {
     };
 
     registry = new ToolRegistry({
-      intervals: { apiKey: 'test', athleteId: 'test' },
+      intervals: { accessToken: 'test', athleteId: 'test' },
       whoop: {
         accessToken: 'test',
         refreshToken: 'test',

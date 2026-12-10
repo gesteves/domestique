@@ -1,6 +1,6 @@
 {
   // Compiles the operator scripts (and what they import) to dist/ for
-  // `npm run whoop:auth` and `npm run test:clients` in the production image.
+  // `npm run test:clients` in the production image.
   // The server itself is built by `next build`.
   "extends": "./tsconfig.json",
   "compilerOptions": {

@@ -13,8 +13,8 @@ export interface Principal {
    * the owner, however they authenticated, else the Better Auth user ID.
    */
   key: string;
-  /** Better Auth user ID; null for the owner before they've signed in. */
-  userId: string | null;
+  /** Better Auth user ID. */
+  userId: string;
   /** Intervals.icu athlete ID, normalized. */
   athleteId: string;
   isOwner: boolean;
@@ -84,28 +84,20 @@ export class UserDirectory {
 
   /**
    * The principal for an Intervals.icu athlete (from a webhook), or null when
-   * they haven't signed in or are no longer invited. The owner always has
-   * one, signed in or not.
+   * they haven't signed in or are no longer invited.
    */
   async principalForAthlete(athleteId: string): Promise<Principal | null> {
     const id = normalizeAthleteId(athleteId);
     const row = await this.findIntervalsAccount(id);
-    if (row) return this.toPrincipal(id, row.userId);
-    if (id === this.ownerAthleteId) return this.ownerOnly();
-    return null;
+    return row ? this.toPrincipal(id, row.userId) : null;
   }
 
   /**
    * The principal for a principal key (`owner` or a user ID), or null when
-   * that athlete is gone or no longer invited.
+   * that athlete is gone, no longer invited, or (the owner) hasn't signed in.
    */
   async principalForKey(key: string): Promise<Principal | null> {
-    return key === OWNER_PRINCIPAL_KEY ? this.ownerPrincipal() : this.principalForUser(key);
-  }
-
-  /** The owner, with their user ID once they've signed in. */
-  async ownerPrincipal(): Promise<Principal> {
-    return (await this.principalForAthlete(this.ownerAthleteId)) ?? this.ownerOnly();
+    return key === OWNER_PRINCIPAL_KEY ? this.principalForAthlete(this.ownerAthleteId) : this.principalForUser(key);
   }
 
   /**
@@ -179,9 +171,5 @@ export class UserDirectory {
     if (!(await isAthleteAllowed(this.db, id, this.ownerAthleteId))) return null;
     const isOwner = id === this.ownerAthleteId;
     return { key: isOwner ? OWNER_PRINCIPAL_KEY : userId, userId, athleteId: id, isOwner };
-  }
-
-  private ownerOnly(): Principal {
-    return { key: OWNER_PRINCIPAL_KEY, userId: null, athleteId: this.ownerAthleteId, isOwner: true };
   }
 }

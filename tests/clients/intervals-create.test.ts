@@ -10,7 +10,7 @@ describe('IntervalsClient CRUD operations', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    client = new IntervalsClient({ apiKey: 'test-key', athleteId: 'i12345' });
+    client = new IntervalsClient({ accessToken: 'test-key', athleteId: 'i12345' });
   });
 
   describe('createEvent', () => {

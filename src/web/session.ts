@@ -9,8 +9,8 @@ export interface Viewer {
   principal: Principal;
 }
 
-/** The web services, or null while sign-in is disabled. */
-export function webServices(): WebServices | null {
+/** Sign-in, users, invites and settings. */
+export function webServices(): WebServices {
   return getApp().web;
 }
 
@@ -20,7 +20,6 @@ export function webServices(): WebServices | null {
  */
 export async function currentViewer(): Promise<Viewer | null> {
   const web = webServices();
-  if (!web) return null;
   const session = await web.auth.api.getSession({ headers: await headers() });
   if (!session) return null;
   const principal = await web.directory.principalForUser(session.user.id);

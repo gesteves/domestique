@@ -1,14 +1,14 @@
 import { createMcpHandler, McpServer, type AuthInfo } from '@modelcontextprotocol/server';
 import { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } from '@better-auth/oauth-provider';
 import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resource-client';
-import { getConfig, rejectDisallowedOrigin, rejectInvalidToken, secureCompare } from '../auth/middleware.js';
+import { getConfig, rejectDisallowedOrigin } from '../auth/middleware.js';
 import { createAuth, mcpResourceUrl, type Auth } from '../auth/better-auth.js';
 import { normalizeAthleteId } from '../auth/allowlist.js';
 import { migrateDatabase, openDatabaseFile, type Database } from '../db/index.js';
 import { ToolRegistry, type ToolsConfig } from '../tools/index.js';
 import { RegistryCache } from '../users/registry-cache.js';
 import { UserDirectory, redisScope, type Principal } from '../users/directory.js';
-import { UserSettingsStore, type UserSettings } from '../users/settings.js';
+import { UserSettingsStore } from '../users/settings.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
 import { logInfo, logError } from '../utils/logger.js';
@@ -23,7 +23,6 @@ import { WorkoutAnalysisRoutineClient } from '../clients/workout-analysis-routin
 import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
 import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
 import { renderPrivacyPage } from './privacy-page.js';
-import { renderWhoopCallbackPage } from './callback-page.js';
 
 const HTML_HEADERS = { 'Content-Type': 'text/html; charset=utf-8' };
 const notFound = () => Response.json({ error: 'Not found' }, { status: 404 });
@@ -34,8 +33,8 @@ const REGISTRY_CACHE_SIZE = 20;
 const REGISTRY_IDLE_MS = 15 * 60 * 1000;
 
 /**
- * The signed-in web app: present once `INTERVALS_CLIENT_ID` is set. The
- * pages under `src/app/` use it for sessions, users and invites.
+ * The signed-in web app. The pages under `src/app/` use it for sessions,
+ * users, invites and settings.
  */
 export interface WebServices {
   auth: Auth;
@@ -55,39 +54,37 @@ export interface WebServices {
  */
 export interface DomestiqueApp {
   /**
-   * `/mcp`, any method. Authenticates with `MCP_AUTH_TOKEN` (the owner) or,
-   * once sign-in is enabled, an OAuth access token; then checks the Origin
-   * and serves the stateless MCP handler with that athlete's tools.
+   * `/mcp`, any method. Authenticates with an OAuth access token Domestique
+   * issued, then checks the Origin and serves the stateless MCP handler with
+   * that athlete's tools.
    */
   mcp(req: Request): Promise<Response>;
   /** `POST /webhooks/whoop`; 404 when Whoop isn't configured. */
   whoopWebhook(req: Request): Promise<Response>;
   /** `POST /webhooks/intervals`; 404 until `INTERVALS_WEBHOOK_SECRET` is set. */
   intervalsWebhook(req: Request): Promise<Response>;
-  /** `/api/auth/*`: Better Auth; 404 until sign-in is enabled. */
+  /** `/api/auth/*`: Better Auth. */
   auth(req: Request): Promise<Response>;
-  /** `GET /.well-known/oauth-protected-resource[/mcp]` (RFC 9728); 404 until sign-in is enabled. */
+  /** `GET /.well-known/oauth-protected-resource[/mcp]` (RFC 9728). */
   protectedResourceMetadata(req: Request): Promise<Response>;
-  /** `GET /.well-known/oauth-authorization-server[/api/auth]` (RFC 8414); 404 until sign-in is enabled. */
+  /** `GET /.well-known/oauth-authorization-server[/api/auth]` (RFC 8414). */
   authorizationServerMetadata(req: Request): Promise<Response>;
-  /** `GET /.well-known/openid-configuration[/api/auth]`; 404 until sign-in is enabled. */
+  /** `GET /.well-known/openid-configuration[/api/auth]`. */
   openIdConfiguration(req: Request): Promise<Response>;
   /** `GET /health` (no auth). */
   health(): Response;
   /** `GET /privacy` (no auth). */
   privacy(): Response;
-  /** `GET /callback`: the Whoop OAuth redirect target for `npm run whoop:auth` (no auth). */
-  callback(req: Request): Response;
-  /** `GET /api/connect/whoop/start`: send the signed-in athlete to Whoop; 404 without sign-in and Whoop. */
+  /** `GET /api/connect/whoop/start`: send the signed-in athlete to Whoop; 404 without Whoop. */
   whoopConnectStart(req: Request): Promise<Response>;
-  /** `GET /api/connect/whoop/callback`: Whoop's redirect back; 404 without sign-in and Whoop. */
+  /** `GET /api/connect/whoop/callback`: Whoop's redirect back; 404 without Whoop. */
   whoopConnectCallback(req: Request): Promise<Response>;
-  /** The workout analysis queue, when configured. The caller starts its sweep. */
+  /** The workout analysis queue, with `INTERVALS_WEBHOOK_SECRET`. The caller starts its sweep. */
   workoutAnalysisQueue: WorkoutAnalysisQueue | null;
   /** The Whoop → Intervals.icu sync queue, when Whoop is configured. The caller starts its sweep. */
   whoopSyncQueue: WhoopSyncQueue | null;
-  /** Sign-in, users and invites; null until `INTERVALS_CLIENT_ID` is set. */
-  web: WebServices | null;
+  /** Sign-in, users, invites and settings. */
+  web: WebServices;
   /** Startup work that must finish before serving: database migrations. */
   ready(): Promise<void>;
 }
@@ -106,100 +103,62 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   const config = getConfig();
   const registries = new RegistryCache<ToolRegistry>({ maxEntries: REGISTRY_CACHE_SIZE, idleMs: REGISTRY_IDLE_MS });
 
-  // --- Sign-in, users, MCP OAuth (only with INTERVALS_CLIENT_ID) ---------
-  let web: WebServices | null = null;
-  if (config.auth) {
-    const db = options.database ?? openDatabaseFile(config.auth.databasePath);
-    const ownerAthleteId = normalizeAthleteId(config.intervals.athleteId);
-    let directory: UserDirectory | null = null;
-    const auth = createAuth({
-      baseUrl: config.auth.baseUrl,
-      secret: config.auth.secret,
-      db,
-      intervals: config.auth.intervals,
-      ownerAthleteId,
-      // A new or changed Intervals.icu token: rebuild that athlete's tools.
-      onIntervalsAccountChanged: (athleteId) => {
-        if (normalizeAthleteId(athleteId) === ownerAthleteId) {
-          registries.invalidate(OWNER_PRINCIPAL_KEY);
-          return;
-        }
-        void directory
-          ?.principalForAthlete(athleteId)
-          .then((principal) => principal && registries.invalidate(principal.key))
-          .catch((error) => logError('Auth', 'Failed to refresh tools after sign-in', error));
-      },
-    });
-    directory = new UserDirectory(db, auth, ownerAthleteId);
-    const settings = new UserSettingsStore(db, config.auth.secret);
-    const invalidate = (key: string) => registries.invalidate(key);
-    const whoopConnect = config.whoop
-      ? createWhoopConnect({
-          auth,
-          directory,
-          settings,
-          baseUrl: config.auth.baseUrl,
-          clientId: config.whoop.clientId,
-          clientSecret: config.whoop.clientSecret,
-          onChanged: invalidate,
-        })
-      : null;
-    web = { auth, db, directory, settings, whoopConnect, invalidate };
-  }
-  const mcpResource = config.auth ? mcpResourceUrl(config.auth.baseUrl) : null;
-  const resourceClient = web ? oauthProviderResourceClient(web.auth).getActions() : null;
-
-  /** The owner, before or after they've signed in. */
-  const ownerPrincipal = async (): Promise<Principal> =>
-    web
-      ? web.directory.ownerPrincipal()
-      : { key: OWNER_PRINCIPAL_KEY, userId: null, athleteId: config.intervals.athleteId, isOwner: true };
-
-  /** A principal by key, or null when that athlete is gone or no longer invited. */
-  const principalForKey = async (principalKey: string): Promise<Principal | null> =>
-    web
-      ? web.directory.principalForKey(principalKey)
-      : principalKey === OWNER_PRINCIPAL_KEY
-        ? ownerPrincipal()
-        : null;
-
-  /** The athlete's saved settings; none for the owner before they've signed in. */
-  const settingsFor = async (principal: Principal): Promise<UserSettings> =>
-    web && principal.userId
-      ? web.settings.get(principal.userId)
-      : { trainerroadCalendarUrl: null, analysisRoutine: null };
+  // --- Sign-in, users, MCP OAuth -----------------------------------------
+  const db = options.database ?? openDatabaseFile(config.auth.databasePath);
+  const ownerAthleteId = normalizeAthleteId(config.ownerAthleteId);
+  let directory: UserDirectory | null = null;
+  const auth = createAuth({
+    baseUrl: config.auth.baseUrl,
+    secret: config.auth.secret,
+    db,
+    intervals: config.auth.intervals,
+    ownerAthleteId,
+    // A new or changed Intervals.icu token: rebuild that athlete's tools.
+    onIntervalsAccountChanged: (athleteId) => {
+      if (normalizeAthleteId(athleteId) === ownerAthleteId) {
+        registries.invalidate(OWNER_PRINCIPAL_KEY);
+        return;
+      }
+      void directory
+        ?.principalForAthlete(athleteId)
+        .then((principal) => principal && registries.invalidate(principal.key))
+        .catch((error) => logError('Auth', 'Failed to refresh tools after sign-in', error));
+    },
+  });
+  directory = new UserDirectory(db, auth, ownerAthleteId);
+  const users = directory;
+  const settings = new UserSettingsStore(db, config.auth.secret);
+  const invalidate = (key: string) => registries.invalidate(key);
+  const whoopConnect = config.whoop
+    ? createWhoopConnect({
+        auth,
+        directory,
+        settings,
+        baseUrl: config.auth.baseUrl,
+        clientId: config.whoop.clientId,
+        clientSecret: config.whoop.clientSecret,
+        onChanged: invalidate,
+      })
+    : null;
+  const web: WebServices = { auth, db, directory, settings, whoopConnect, invalidate };
+  const mcpResource = mcpResourceUrl(config.auth.baseUrl);
+  const resourceClient = oauthProviderResourceClient(auth).getActions();
 
   /**
-   * The tools configuration for an athlete. Intervals.icu uses their OAuth
-   * token once they've signed in; until then the owner uses the API key.
-   * TrainerRoad and Whoop come from the athlete's settings; the owner falls
-   * back to the environment for both. Google is shared, on the owner's key.
+   * The tools configuration for a signed-in athlete. Intervals.icu uses their
+   * OAuth token; TrainerRoad and Whoop come from their settings. Google is
+   * shared, on the server's key.
    */
   const toolsConfigFor = async (principal: Principal): Promise<ToolsConfig> => {
-    const token = web ? await web.directory.intervalsAccessToken(principal.athleteId) : null;
-    let intervals: ToolsConfig['intervals'];
-    if (token) {
-      intervals = { athleteId: principal.athleteId, accessToken: token };
-    } else if (principal.isOwner) {
-      intervals = config.intervals;
-    } else {
-      throw new Error(`No Intervals.icu token for athlete ${principal.athleteId}`);
-    }
-    const settings = await settingsFor(principal);
+    const token = await users.intervalsAccessToken(principal.athleteId);
+    if (!token) throw new Error(`No Intervals.icu token for athlete ${principal.athleteId}`);
+    const saved = await settings.get(principal.userId);
     const scope = redisScope(principal);
-
-    const calendarUrl = settings.trainerroadCalendarUrl ?? (principal.isOwner ? config.trainerRoad?.calendarUrl : null);
-    let whoop: ToolsConfig['whoop'] = null;
-    if (config.whoop) {
-      // The owner's Whoop is set up from the environment (npm run whoop:auth);
-      // anyone else's once they've linked it on the settings page.
-      const linked = principal.isOwner || (web && principal.userId ? (await web.settings.whoopUserId(principal.userId)) !== null : false);
-      if (linked) whoop = { ...config.whoop, tokenScope: scope };
-    }
+    const whoopLinked = config.whoop !== null && (await settings.whoopUserId(principal.userId)) !== null;
     return {
-      intervals,
-      whoop,
-      trainerroad: calendarUrl ? { calendarUrl, cacheScope: scope } : null,
+      intervals: { athleteId: principal.athleteId, accessToken: token },
+      whoop: whoopLinked && config.whoop ? { ...config.whoop, tokenScope: scope } : null,
+      trainerroad: saved.trainerroadCalendarUrl ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope } : null,
       googleWeather: config.googleWeather,
       googleAirQuality: config.googleAirQuality,
       googlePollen: config.googlePollen,
@@ -209,9 +168,8 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     };
   };
 
-  /** The athlete's analysis routine; the owner falls back to the environment. */
-  const routineFor = async (principal: Principal) =>
-    (await settingsFor(principal)).analysisRoutine ?? (principal.isOwner ? config.workoutAnalysis : null);
+  /** The athlete's analysis routine, from their settings. */
+  const routineFor = async (principal: Principal) => (await settings.get(principal.userId)).analysisRoutine;
 
   const registryFor = (principal: Principal): Promise<ToolRegistry> =>
     registries.get(principal.key, async () => {
@@ -242,34 +200,19 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   }
 
   /**
-   * Authenticate an MCP request: `MCP_AUTH_TOKEN` (as a bearer token or
-   * `?token=`) is the owner; any other bearer token must be an access token
+   * Authenticate an MCP request: the bearer token must be an access token
    * Domestique issued for `/mcp`, held by an athlete who's still invited.
+   * Anything else, including the retired `?token=`, gets the 401 challenge
+   * that starts the OAuth flow.
    */
   const authenticateMcp = async (req: Request): Promise<{ principal: Principal } | { response: Response }> => {
-    if (!web || !resourceClient || !mcpResource) {
-      const rejected = rejectInvalidToken(req);
-      return rejected ? { response: rejected } : { principal: await ownerPrincipal() };
-    }
-
-    const bearer = req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
-    const queryToken = new URL(req.url).searchParams.get('token');
-    const isLegacyToken = (value: string | null | undefined) =>
-      Boolean(value && config.mcpAuthToken && secureCompare(value, config.mcpAuthToken));
-    if (isLegacyToken(bearer) || (!bearer && isLegacyToken(queryToken))) {
-      return { principal: await ownerPrincipal() };
-    }
-    if (!bearer && queryToken) {
-      return { response: Response.json({ error: 'Invalid authentication token' }, { status: 403 }) };
-    }
-
     let payload;
     try {
       payload = await resourceClient.verifyAccessTokenRequest(req, { verifyOptions: { audience: mcpResource } });
     } catch (error) {
       return { response: challengeResponse(error) };
     }
-    const principal = typeof payload.sub === 'string' ? await web.directory.principalForUser(payload.sub) : null;
+    const principal = typeof payload.sub === 'string' ? await users.principalForUser(payload.sub) : null;
     if (!principal) {
       return { response: Response.json({ error: 'Access to Domestique has been withdrawn' }, { status: 403 }) };
     }
@@ -277,22 +220,18 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   };
 
   // --- Workout analysis ----------------------------------------------------
-  // Each athlete's own routine (the owner's may come from the environment).
-  // The queue runs when something can start an analysis: the Whoop webhook
-  // with the owner's routine, or the Intervals.icu webhook for anyone.
-  const useIntervalsWebhook = Boolean(web && config.intervalsWebhookSecret);
+  // The Intervals.icu webhook starts each athlete's own routine.
   let workoutAnalysisQueue: WorkoutAnalysisQueue | null = null;
-  if ((config.workoutAnalysis && config.whoop) || useIntervalsWebhook) {
+  if (config.intervalsWebhookSecret) {
     workoutAnalysisQueue = new WorkoutAnalysisQueue({
       resolveTarget: async (principalKey): Promise<AnalysisTarget | null> => {
-        const principal = await principalForKey(principalKey);
+        const principal = await users.principalForKey(principalKey);
         if (!principal) return null;
         const routine = await routineFor(principal);
         if (!routine) return null;
         const registry = await registryFor(principal);
         return {
           intervals: registry.getIntervalsClient(),
-          whoop: registry.getWhoopClient(),
           routine: new WorkoutAnalysisRoutineClient(routine),
         };
       },
@@ -300,14 +239,14 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   }
 
   // --- Whoop ---------------------------------------------------------------
-  // Every Whoop event of the owner or of an athlete who linked Whoop is
+  // Every Whoop event of an athlete who linked Whoop on the settings page is
   // copied into their Intervals.icu custom fields.
   let whoopSyncQueue: WhoopSyncQueue | null = null;
   let whoopWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   if (config.whoop) {
     const syncQueue = new WhoopSyncQueue({
       resolveTarget: async (principalKey): Promise<WhoopSyncTarget | null> => {
-        const principal = await principalForKey(principalKey);
+        const principal = await users.principalForKey(principalKey);
         if (!principal) return null;
         const registry = await registryFor(principal);
         const whoop = registry.getWhoopClient();
@@ -328,28 +267,12 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       'recovery.updated': [sync],
       'recovery.deleted': [sync],
     };
-    // The owner's analysis starts from workout.updated until the
-    // Intervals.icu webhook takes over.
-    const analysisQueue = workoutAnalysisQueue;
-    if (analysisQueue && !useIntervalsWebhook) {
-      handlers['workout.updated']!.push(async (payload, principalKey) => {
-        if (principalKey !== OWNER_PRINCIPAL_KEY) return;
-        await analysisQueue.enqueue(payload.id);
-        analysisQueue.kick();
-      });
-    }
 
     whoopWebhookHandler = createWhoopWebhookHandler({
       resolvePrincipalKey: async (whoopUserId) => {
-        if (web) {
-          const userId = await web.settings.userForWhoopUser(whoopUserId);
-          const principal = userId ? await web.directory.principalForUser(userId) : null;
-          if (principal) return principal.key;
-        }
-        // The owner's Whoop may be linked only through npm run whoop:auth.
-        const ownerWhoop = (await registryFor(await ownerPrincipal())).getWhoopClient();
-        if (ownerWhoop && (await ownerWhoop.getUserId()) === whoopUserId) return OWNER_PRINCIPAL_KEY;
-        return null;
+        const userId = await settings.userForWhoopUser(whoopUserId);
+        const principal = userId ? await users.principalForUser(userId) : null;
+        return principal?.key ?? null;
       },
       clientSecret: config.whoop.clientSecret,
       handlers,
@@ -358,8 +281,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
 
   // Intervals.icu webhook receiver: ACTIVITY_UPLOADED starts the analysis.
   let intervalsWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
-  if (web && config.intervalsWebhookSecret) {
-    const { directory } = web;
+  if (config.intervalsWebhookSecret) {
     const queue = workoutAnalysisQueue;
     intervalsWebhookHandler = createIntervalsWebhookHandler({
       secret: config.intervalsWebhookSecret,
@@ -367,7 +289,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         if (event.type !== 'ACTIVITY_UPLOADED') return;
         const activityId = event.activity?.id;
         if (activityId === undefined || activityId === null) return;
-        const principal = await directory.principalForAthlete(event.athlete_id);
+        const principal = await users.principalForAthlete(event.athlete_id);
         if (!principal) {
           logInfo('IntervalsWebhook', `Ignoring athlete ${event.athlete_id}: not signed in or not invited`);
           return;
@@ -379,8 +301,8 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     });
   }
 
-  const authServerMetadata = web ? oauthProviderAuthServerMetadata(web.auth) : null;
-  const openIdMetadata = web ? oauthProviderOpenIdConfigMetadata(web.auth) : null;
+  const authServerMetadata = oauthProviderAuthServerMetadata(auth);
+  const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth);
 
   return {
     async mcp(req) {
@@ -430,12 +352,10 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     },
 
     async auth(req) {
-      if (!web) return notFound();
-      return web.auth.handler(req);
+      return auth.handler(req);
     },
 
     async protectedResourceMetadata() {
-      if (!resourceClient || !mcpResource) return notFound();
       const metadata = await resourceClient.getProtectedResourceMetadata({
         resource: mcpResource,
         resource_name: 'Domestique',
@@ -446,11 +366,11 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     },
 
     async authorizationServerMetadata(req) {
-      return authServerMetadata ? authServerMetadata(req) : notFound();
+      return authServerMetadata(req);
     },
 
     async openIdConfiguration(req) {
-      return openIdMetadata ? openIdMetadata(req) : notFound();
+      return openIdMetadata(req);
     },
 
     health() {
@@ -461,16 +381,12 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       return new Response(renderPrivacyPage(), { headers: HTML_HEADERS });
     },
 
-    callback(req) {
-      return new Response(renderWhoopCallbackPage(new URL(req.url).searchParams), { headers: HTML_HEADERS });
-    },
-
     async whoopConnectStart(req) {
-      return web?.whoopConnect ? web.whoopConnect.start(req) : notFound();
+      return whoopConnect ? whoopConnect.start(req) : notFound();
     },
 
     async whoopConnectCallback(req) {
-      return web?.whoopConnect ? web.whoopConnect.callback(req) : notFound();
+      return whoopConnect ? whoopConnect.callback(req) : notFound();
     },
 
     workoutAnalysisQueue,
@@ -478,7 +394,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     web,
 
     async ready() {
-      if (web) await migrateDatabase(web.db);
+      await migrateDatabase(db);
     },
   };
 }

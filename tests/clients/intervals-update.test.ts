@@ -10,7 +10,7 @@ describe('IntervalsClient updateEvent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    client = new IntervalsClient({ apiKey: 'test-key', athleteId: 'i12345' });
+    client = new IntervalsClient({ accessToken: 'test-key', athleteId: 'i12345' });
   });
 
   it('should update event with all fields', async () => {
@@ -119,7 +119,7 @@ describe('IntervalsClient updateEvent', () => {
       expect.objectContaining({
         method: 'PUT',
         headers: expect.objectContaining({
-          Authorization: expect.stringContaining('Basic'),
+          Authorization: 'Bearer test-key',
           'Content-Type': 'application/json',
           Accept: 'application/json',
         }),

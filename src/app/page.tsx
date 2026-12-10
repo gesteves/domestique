@@ -1,15 +1,13 @@
 import { redirect } from 'next/navigation.js';
 import { Card, Nav } from '../components/card.js';
 import { SignInButton } from '../components/sign-in-button.js';
-import { currentViewer, webServices } from '../web/session.js';
+import { currentViewer } from '../web/session.js';
 
 export const dynamic = 'force-dynamic';
 
 const REPO_URL = 'https://github.com/gesteves/domestique';
 
 export default async function HomePage() {
-  // Until sign-in is enabled there's nothing to show here.
-  if (!webServices()) redirect(REPO_URL);
   const viewer = await currentViewer();
   if (viewer) redirect('/settings');
 

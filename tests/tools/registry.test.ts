@@ -41,7 +41,7 @@ vi.mock('../../src/clients/trainerroad.js', () => ({
 }));
 
 const fullConfig = {
-  intervals: { apiKey: 'test', athleteId: 'test' },
+  intervals: { accessToken: 'test', athleteId: 'test' },
   whoop: {
     accessToken: 'test',
     refreshToken: 'test',
@@ -77,7 +77,7 @@ describe('ToolRegistry', () => {
 
     it('should create registry without Whoop client', () => {
       const registryWithoutWhoop = new ToolRegistry({
-        intervals: { apiKey: 'test', athleteId: 'test' },
+        intervals: { accessToken: 'test', athleteId: 'test' },
         whoop: null,
         trainerroad: { calendarUrl: 'https://test.com' },
       });
@@ -87,7 +87,7 @@ describe('ToolRegistry', () => {
 
     it('should create registry without TrainerRoad client', () => {
       const registryWithoutTr = new ToolRegistry({
-        intervals: { apiKey: 'test', athleteId: 'test' },
+        intervals: { accessToken: 'test', athleteId: 'test' },
         whoop: {
           accessToken: 'test',
           refreshToken: 'test',

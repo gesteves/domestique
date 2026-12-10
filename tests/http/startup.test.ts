@@ -10,12 +10,16 @@ vi.mock('../../src/auth/middleware.js', async (importOriginal) => {
     validateEnvironment: () => validateEnvironment(),
     getConfig: vi.fn(() => ({
       port: 3000,
-      mcpAuthToken: 'test-token',
       mcpAllowedOrigins: [],
-      intervals: { apiKey: 'k', athleteId: 'i1' },
+      ownerAthleteId: 'i1',
       whoop: null,
-      workoutAnalysis: null,
-      trainerRoad: null,
+      auth: {
+        baseUrl: 'http://localhost:3000',
+        secret: 'a-long-random-test-secret-0123456789abcdef',
+        databasePath: ':memory:',
+        intervals: { clientId: 'cid', clientSecret: 'csecret' },
+      },
+      intervalsWebhookSecret: null,
       googleWeather: null,
       googleAirQuality: null,
       googlePollen: null,
@@ -70,7 +74,7 @@ describe('startServer', () => {
 
   it('exits with status 1 when the environment is invalid', async () => {
     validateEnvironment.mockImplementationOnce(() => {
-      throw new Error('Missing required environment variables: MCP_AUTH_TOKEN');
+      throw new Error('Missing required environment variables: INTERVALS_CLIENT_ID');
     });
     await startServer();
     expect(exit).toHaveBeenCalledWith(1);

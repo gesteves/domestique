@@ -444,8 +444,8 @@ export class WhoopClient {
   constructor(config: WhoopConfig) {
     this.config = config;
     this.tokens = {
-      accessToken: config.accessToken,
-      refreshToken: config.refreshToken,
+      accessToken: config.accessToken ?? "",
+      refreshToken: config.refreshToken ?? "",
       tokenExpiresAt: 0,
       loadedAt: 0,
     };
@@ -806,7 +806,7 @@ export class WhoopClient {
         attempt,
         new Error(`Unreadable token response from Whoop; the refresh token was consumed: ${error instanceof Error ? error.message : String(error)}`)
       );
-      logError('Whoop', 'Token refresh succeeded but the response could not be parsed — re-run whoop:auth', refreshError);
+      logError('Whoop', 'Token refresh succeeded but the response could not be parsed — reconnect Whoop on the settings page', refreshError);
       throw refreshError;
     }
     if (!data.access_token || !data.refresh_token || typeof data.expires_in !== 'number') {
@@ -814,7 +814,7 @@ export class WhoopClient {
         attempt,
         new Error('Whoop token response is missing access_token, refresh_token, or expires_in')
       );
-      logError('Whoop', 'Token refresh returned an incomplete response — re-run whoop:auth', refreshError);
+      logError('Whoop', 'Token refresh returned an incomplete response — reconnect Whoop on the settings page', refreshError);
       throw refreshError;
     }
 
@@ -843,7 +843,7 @@ export class WhoopClient {
       logError(
         'Whoop',
         'Refreshed tokens could not be saved to Redis; using them from memory and retrying the save. ' +
-        'If the server restarts before the save succeeds, re-run whoop:auth.'
+        'If the server restarts before the save succeeds, reconnect Whoop on the settings page.'
       );
     }
   }

@@ -81,7 +81,7 @@ export function createWhoopConnect(deps: WhoopConnectDeps) {
       if (!expected || !state || !code || !secureCompare(state, expected)) return settingsRedirect('error');
 
       const principal = await principalFor(req);
-      if (!principal?.userId) return new Response(null, { status: 303, headers: { Location: '/login' } });
+      if (!principal) return new Response(null, { status: 303, headers: { Location: '/login' } });
 
       try {
         const tokens = await exchangeWhoopCode({
@@ -110,7 +110,6 @@ export function createWhoopConnect(deps: WhoopConnectDeps) {
 
     /** Revoke and forget an athlete's Whoop link. */
     async disconnect(principal: Principal): Promise<void> {
-      if (!principal.userId) return;
       const scope = redisScope(principal);
       const access = await getWhoopAccessToken(scope);
       if (access) await revokeWhoopAccess(access.token);

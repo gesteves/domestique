@@ -808,17 +808,18 @@ export interface MatchedActivity {
 
 // API client configuration
 /**
- * Intervals.icu client configuration: the athlete, and either a personal API
- * key (the owner's legacy setup) or an OAuth access token from signing in.
+ * Intervals.icu client configuration: the athlete, and the OAuth access token
+ * from their signing in with Intervals.icu.
  */
-export type IntervalsConfig = { athleteId: string } & (
-  | { apiKey: string; accessToken?: undefined }
-  | { accessToken: string; apiKey?: undefined }
-);
+export interface IntervalsConfig {
+  athleteId: string;
+  accessToken: string;
+}
 
 export interface WhoopConfig {
-  accessToken: string;
-  refreshToken: string;
+  /** Initial tokens; normally omitted, since the tokens are loaded from Redis. */
+  accessToken?: string;
+  refreshToken?: string;
   clientId: string;
   clientSecret: string;
   /**

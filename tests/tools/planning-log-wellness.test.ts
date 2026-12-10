@@ -12,7 +12,7 @@ describe('PlanningTools logWellness', () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-05-07T12:00:00Z'));
-    intervals = new IntervalsClient({ apiKey: 'test', athleteId: 'test' });
+    intervals = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
     vi.mocked(intervals.getAthleteTimezone).mockResolvedValue('America/Denver');
     vi.mocked(intervals.updateWellness).mockResolvedValue({ id: '2026-05-07' } as never);
     vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ id: '2026-05-07' });

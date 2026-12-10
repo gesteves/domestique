@@ -1,15 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import {
-  CLIENT_CAPABILITIES_META_KEY,
-  CLIENT_INFO_META_KEY,
-  PROTOCOL_VERSION_META_KEY,
-} from '@modelcontextprotocol/server';
 import { createApp, type DomestiqueApp } from '../../src/http/app.js';
 import { createDatabase, migrateDatabase } from '../../src/db/index.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, browser, signIn, stubFetch } from '../helpers/browser.js';
+import { MCP_URL, connectorToken, mcpRequest } from '../helpers/connector.js';
 
 // The registry records which Intervals.icu credentials it was built with, and
 // registers one tool so the real MCP handler can answer tools/list.
@@ -51,13 +46,9 @@ vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) =
 });
 
 const BASE = 'http://localhost:3000';
-const MCP_URL = `${BASE}/mcp`;
-const CONNECTOR_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 const FRIEND = ATHLETES.friend;
 
 const ENV = {
-  MCP_AUTH_TOKEN: 'legacy-token',
-  INTERVALS_API_KEY: 'owner-api-key',
   INTERVALS_ATHLETE_ID: 'i1',
   INTERVALS_CLIENT_ID: 'client-id',
   INTERVALS_CLIENT_SECRET: 'client-secret',
@@ -65,100 +56,8 @@ const ENV = {
   BETTER_AUTH_URL: BASE,
   DATABASE_PATH: ':memory:',
   INTERVALS_WEBHOOK_SECRET: 'hook-secret',
-  WORKOUT_ANALYSIS_ROUTINE_URL: 'https://routine.example/fire',
-  WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
 };
-
-/** The whole connector flow (DCR, authorize, sign-in, consent, token) for an athlete. */
-async function connectorToken(appFetch: ReturnType<typeof createAppFetch>, code: string): Promise<string> {
-  const b = browser(appFetch);
-  const registration = await b('/api/auth/oauth2/register', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      redirect_uris: [CONNECTOR_CALLBACK],
-      token_endpoint_auth_method: 'none',
-      client_name: 'Claude',
-      grant_types: ['authorization_code', 'refresh_token'],
-      response_types: ['code'],
-    }),
-  });
-  expect(registration.status).toBe(201);
-  const client = (await registration.json()) as { client_id: string };
-
-  const verifier = randomBytes(32).toString('base64url');
-  const query = new URLSearchParams({
-    response_type: 'code',
-    client_id: client.client_id,
-    redirect_uri: CONNECTOR_CALLBACK,
-    scope: 'offline_access',
-    state: 'connector-state',
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-    code_challenge_method: 'S256',
-    resource: MCP_URL,
-  });
-
-  // No session yet: the authorization server sends the athlete to /login.
-  let res = await b(`/api/auth/oauth2/authorize?${query}`);
-  const login = new URL(res.headers.get('location')!, BASE);
-  expect(login.pathname).toBe('/login');
-
-  // The login page signs in and resumes the authorization, as its button does.
-  res = await signIn(b, code, `/api/auth/oauth2/authorize${login.search}`);
-  res = await b(res.headers.get('location')!);
-  const consent = new URL(res.headers.get('location')!, BASE);
-  expect(consent.pathname).toBe('/consent');
-
-  res = await b('/api/auth/oauth2/consent', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ accept: true, oauth_query: consent.search.slice(1) }),
-  });
-  const { url } = (await res.json()) as { url: string };
-  const authorizationCode = new URL(url).searchParams.get('code')!;
-
-  res = await b('/api/auth/oauth2/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code: authorizationCode,
-      redirect_uri: CONNECTOR_CALLBACK,
-      client_id: client.client_id,
-      code_verifier: verifier,
-      resource: MCP_URL,
-    }),
-  });
-  const tokens = (await res.json()) as { access_token: string };
-  expect(tokens.access_token).toBeTruthy();
-  return tokens.access_token;
-}
-
-function mcpRequest(method: string, auth?: string): RequestInit {
-  const version = '2026-07-28';
-  return {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json, text/event-stream',
-      'MCP-Protocol-Version': version,
-      'Mcp-Method': method,
-      ...(auth ? { Authorization: auth } : {}),
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method,
-      params: {
-        _meta: {
-          [PROTOCOL_VERSION_META_KEY]: version,
-          [CLIENT_CAPABILITIES_META_KEY]: {},
-          [CLIENT_INFO_META_KEY]: { name: 'test-client', version: '1.0.0' },
-        },
-      },
-    }),
-  };
-}
+const RETIRED_ENV = ['MCP_AUTH_TOKEN', 'INTERVALS_API_KEY', 'TRAINERROAD_CALENDAR_URL', 'WORKOUT_ANALYSIS_ROUTINE_URL', 'WORKOUT_ANALYSIS_ROUTINE_TOKEN'];
 
 describe('Intervals.icu sign-in and MCP OAuth', () => {
   const savedEnv = { ...process.env };
@@ -167,6 +66,7 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
 
   beforeEach(async () => {
     Object.assign(process.env, ENV);
+    for (const key of RETIRED_ENV) delete process.env[key];
     registryConfigs.length = 0;
     vi.clearAllMocks();
     stubFetch();
@@ -180,7 +80,7 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
     process.env = { ...savedEnv };
   });
 
-  const inviteFriend = () => app.web!.directory.addInvite(FRIEND.id, 'Friend');
+  const inviteFriend = () => app.web.directory.addInvite(FRIEND.id, 'Friend');
 
   it('serves a connector the athlete authorized, with their own Intervals.icu token', async () => {
     await inviteFriend();
@@ -203,13 +103,13 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
     const location = new URL(res.headers.get('location')!, BASE);
     expect(location.pathname).toBe('/login');
     expect(location.searchParams.get('error')).toBe('not_invited');
-    expect(await app.web!.directory.listMembers()).toEqual([]);
+    expect(await app.web.directory.listMembers()).toEqual([]);
   });
 
   it('cuts off a connector as soon as the invite is withdrawn', async () => {
     await inviteFriend();
     const token = await connectorToken(appFetch, 'friend');
-    await app.web!.directory.removeInvite(FRIEND.id);
+    await app.web.directory.removeInvite(FRIEND.id);
 
     const res = await appFetch(MCP_URL, mcpRequest('tools/list', `Bearer ${token}`));
 
@@ -217,27 +117,26 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
     expect(await res.json()).toEqual({ error: 'Access to Domestique has been withdrawn' });
   });
 
-  it('lets the owner sign in without an invite and switches their tools to the OAuth token', async () => {
-    // Before signing in, the owner's tools use the API key.
-    await appFetch(MCP_URL, mcpRequest('tools/list', 'Bearer legacy-token'));
-    expect(registryConfigs.at(-1)!.intervals).toEqual({ apiKey: 'owner-api-key', athleteId: 'i1' });
+  it('lets the owner sign in without an invite and serves them with their OAuth token', async () => {
+    const token = await connectorToken(appFetch, 'owner');
 
-    const res = await signIn(browser(appFetch), 'owner');
-    expect(new URL(res.headers.get('location')!, BASE).pathname).toBe('/settings');
+    const res = await appFetch(MCP_URL, mcpRequest('tools/list', `Bearer ${token}`));
 
-    await appFetch(MCP_URL, mcpRequest('tools/list', 'Bearer legacy-token'));
+    expect(res.status).toBe(200);
     expect(registryConfigs.at(-1)!.intervals).toEqual({ athleteId: 'i1', accessToken: 'icu-i1' });
+    // No environment fallbacks for the owner either.
+    expect(registryConfigs.at(-1)!.whoop).toBeNull();
+    expect(registryConfigs.at(-1)!.trainerroad).toBeNull();
   });
 
   describe('/mcp authentication', () => {
-    it('accepts the legacy token as a bearer token or ?token=', async () => {
-      expect((await appFetch(MCP_URL, mcpRequest('tools/list', 'Bearer legacy-token'))).status).toBe(200);
-      expect((await appFetch(`${MCP_URL}?token=legacy-token`, mcpRequest('tools/list'))).status).toBe(200);
-    });
-
-    it('rejects a wrong ?token= with 403', async () => {
-      const res = await appFetch(`${MCP_URL}?token=wrong`, mcpRequest('tools/list'));
-      expect(res.status).toBe(403);
+    it('challenges the retired ?token= and MCP_AUTH_TOKEN, even when the variable is still set', async () => {
+      process.env.MCP_AUTH_TOKEN = 'legacy-token';
+      const query = await appFetch(`${MCP_URL}?token=legacy-token`, mcpRequest('tools/list'));
+      expect(query.status).toBe(401);
+      expect(query.headers.get('www-authenticate')).toContain('resource_metadata=');
+      expect((await appFetch(MCP_URL, mcpRequest('tools/list', 'Bearer legacy-token'))).status).toBe(401);
+      expect(registryConfigs).toHaveLength(0);
     });
 
     it('challenges a request without a token, pointing at the resource metadata', async () => {
@@ -283,9 +182,20 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
         body: JSON.stringify({ secret, events }),
       });
 
-    it("queues the owner's uploaded activities for analysis", async () => {
-      const res = await deliver([{ athlete_id: 'i1', type: 'ACTIVITY_UPLOADED', activity: { id: 'i100' } }]);
+    it("queues the owner's uploaded activities once they've signed in and saved a routine", async () => {
+      const upload = [{ athlete_id: 'i1', type: 'ACTIVITY_UPLOADED', activity: { id: 'i100' } }];
+      // Not signed in yet: nobody to analyze for.
+      expect((await deliver(upload)).status).toBe(200);
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
 
+      await signIn(browser(appFetch), 'owner');
+      const [owner] = await app.web.directory.listMembers();
+      await app.web.settings.setAnalysisRoutine(owner.userId, {
+        url: 'https://api.anthropic.com/v1/claude_code/routines/r1/fire',
+        token: 'routine-token',
+      });
+
+      const res = await deliver(upload);
       expect(res.status).toBe(200);
       expect(queue.enqueueActivity).toHaveBeenCalledWith('owner', 'i100');
       expect(queue.kick).toHaveBeenCalled();
@@ -313,37 +223,22 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
   });
 });
 
-describe('with sign-in not configured', () => {
+describe('without INTERVALS_WEBHOOK_SECRET', () => {
   const savedEnv = { ...process.env };
-  let appFetch: ReturnType<typeof createAppFetch>;
-
-  beforeEach(() => {
-    Object.assign(process.env, ENV);
-    delete process.env.INTERVALS_CLIENT_ID;
-    appFetch = createAppFetch(createApp());
-  });
 
   afterEach(() => {
     process.env = { ...savedEnv };
   });
 
-  it.each([
-    '/.well-known/oauth-protected-resource/mcp',
-    '/.well-known/oauth-authorization-server/api/auth',
-    '/.well-known/openid-configuration/api/auth',
-    '/api/auth/ok',
-  ])('answers 404 for %s', async (path) => {
-    expect((await appFetch(`${BASE}${path}`)).status).toBe(404);
-  });
+  it('answers 404 for the Intervals.icu webhook and runs no analysis queue', async () => {
+    Object.assign(process.env, ENV);
+    delete process.env.INTERVALS_WEBHOOK_SECRET;
+    const app = createApp({ database: createDatabase(':memory:') });
+    await app.ready();
 
-  it('answers 404 for the Intervals.icu webhook', async () => {
-    const res = await appFetch(`${BASE}/webhooks/intervals`, { method: 'POST', body: '{}' });
+    const res = await createAppFetch(app)(`${BASE}/webhooks/intervals`, { method: 'POST', body: '{}' });
     expect(res.status).toBe(404);
-  });
-
-  it('still serves the owner with the legacy token', async () => {
-    expect((await appFetch(MCP_URL, mcpRequest('tools/list', 'Bearer legacy-token'))).status).toBe(200);
-    expect((await appFetch(MCP_URL, mcpRequest('tools/list'))).status).toBe(401);
+    expect(app.workoutAnalysisQueue).toBeNull();
   });
 });
 

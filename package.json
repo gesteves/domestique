@@ -12,8 +12,6 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "whoop:auth": "node dist/scripts/whoop-oauth.js",
-    "whoop:auth:dev": "tsx src/scripts/whoop-oauth.ts",
     "test:clients": "node dist/scripts/test-clients.js",
     "db:generate": "auth generate --config scripts/better-auth-schema.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate"
   },

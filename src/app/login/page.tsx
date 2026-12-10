@@ -1,7 +1,6 @@
-import { notFound } from 'next/navigation.js';
 import { Card, Nav } from '../../components/card.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { signInErrorMessage, webServices } from '../../web/session.js';
+import { signInErrorMessage } from '../../web/session.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +10,6 @@ export const dynamic = 'force-dynamic';
  * and signing in continues that authorization.
  */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  if (!webServices()) notFound();
   const params = await searchParams;
   const error = signInErrorMessage(params.error);
   const connecting = Boolean(params.client_id);

@@ -15,7 +15,7 @@ function captureInputSchemas(): Map<string, z.ZodType> {
       schemas.set(name, config.inputSchema);
     }),
   };
-  const registry = new ToolRegistry({ intervals: { apiKey: 'k', athleteId: 'i1' } });
+  const registry = new ToolRegistry({ intervals: { accessToken: 'k', athleteId: 'i1' } });
   registry.registerTools(server as unknown as Parameters<typeof registry.registerTools>[0]);
   return schemas;
 }

@@ -108,7 +108,7 @@ describe('tool output validates against its outputSchema', () => {
       },
     };
     const registry = new ToolRegistry({
-      intervals: { apiKey: 'k', athleteId: 'i1' },
+      intervals: { accessToken: 'k', athleteId: 'i1' },
       whoop: { accessToken: 'a', refreshToken: 'r', clientId: 'c', clientSecret: 's' },
       trainerroad: { calendarUrl: 'https://example.com/cal.ics' },
     });

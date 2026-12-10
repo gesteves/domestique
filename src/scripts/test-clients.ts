@@ -20,9 +20,8 @@ async function testWhoop() {
   }
 
   try {
+    // The owner's tokens, loaded from Redis (linked on the settings page).
     const client = new WhoopClient({
-      accessToken: '', // Will be loaded from Redis
-      refreshToken: '',
       clientId,
       clientSecret,
     });
@@ -60,16 +59,17 @@ async function testWhoop() {
 async function testIntervals() {
   console.log('\n🚴 Testing Intervals.icu API...\n');
 
-  const apiKey = process.env.INTERVALS_API_KEY;
+  // An Intervals.icu OAuth access token, supplied by the operator for this run.
+  const accessToken = process.env.INTERVALS_ACCESS_TOKEN;
   const athleteId = process.env.INTERVALS_ATHLETE_ID;
 
-  if (!apiKey || !athleteId) {
-    console.log('   ⏭️  Skipped: INTERVALS_API_KEY or INTERVALS_ATHLETE_ID not set');
+  if (!accessToken || !athleteId) {
+    console.log('   ⏭️  Skipped: INTERVALS_ACCESS_TOKEN or INTERVALS_ATHLETE_ID not set');
     return;
   }
 
   try {
-    const client = new IntervalsClient({ apiKey, athleteId });
+    const client = new IntervalsClient({ accessToken, athleteId });
 
     // Test recent activities
     const today = new Date().toISOString().split('T')[0];

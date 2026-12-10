@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { notFound, redirect } from 'next/navigation.js';
+import { redirect } from 'next/navigation.js';
 import { getConfig } from '../../auth/middleware.js';
 import { Card, Nav } from '../../components/card.js';
 import { AnalysisRoutineForm, TrainerRoadForm } from '../../components/settings-forms.js';
@@ -39,7 +39,6 @@ function RemoveButton({ action, label }: { action: () => Promise<void>; label: s
 /** The signed-in athlete's connections and how to add Domestique to an AI assistant. */
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const web = webServices();
-  if (!web) notFound();
   const viewer = await currentViewer();
   if (!viewer) redirect('/login');
 
@@ -51,8 +50,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     searchParams,
   ]);
   const whoopMessage = params.whoop ? WHOOP_MESSAGES[params.whoop] : undefined;
-  const ownerEnvTrainerRoad = principal.isOwner && !settings.trainerroadCalendarUrl && Boolean(config.trainerRoad);
-  const ownerEnvRoutine = principal.isOwner && !settings.analysisRoutine && Boolean(config.workoutAnalysis);
 
   return (
     <>
@@ -85,20 +82,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <a href="/api/connect/whoop/start" className="text-sm text-gray-600 underline hover:text-gray-900">
                 Reconnect
               </a>
-              {!principal.isOwner && <RemoveButton action={disconnectWhoop} label="Disconnect" />}
+              <RemoveButton action={disconnectWhoop} label="Disconnect" />
             </div>
           ) : (
-            <>
-              {principal.isOwner && (
-                <p className="mb-3 text-gray-600">Your Whoop is connected through the server setup. Reconnect here to replace those tokens.</p>
-              )}
-              <a
-                href="/api/connect/whoop/start"
-                className="inline-block rounded-md bg-red-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-red-700"
-              >
-                {principal.isOwner ? 'Reconnect Whoop' : 'Connect Whoop'}
-              </a>
-            </>
+            <a
+              href="/api/connect/whoop/start"
+              className="inline-block rounded-md bg-red-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-red-700"
+            >
+              Connect Whoop
+            </a>
           )}
           {web.whoopConnect && (
             <p className="mt-3 text-sm leading-relaxed text-gray-600">
@@ -113,9 +105,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <p className="mb-3 leading-relaxed text-gray-700">
             {settings.trainerroadCalendarUrl
               ? 'Your calendar feed is connected.'
-              : ownerEnvTrainerRoad
-                ? "Using the server's calendar feed. Save one here to replace it."
-                : 'Paste the private calendar feed URL from your TrainerRoad calendar settings.'}
+              : 'Paste the private calendar feed URL from your TrainerRoad calendar settings.'}
           </p>
           <TrainerRoadForm configured={Boolean(settings.trainerroadCalendarUrl)} />
           {settings.trainerroadCalendarUrl && <RemoveButton action={removeTrainerRoadCalendar} label="Remove calendar" />}
@@ -125,7 +115,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <p className="mb-3 leading-relaxed text-gray-700">
             A Claude Code routine that analyzes each new swim, ride, or run.
             {!config.intervalsWebhookSecret && ' Analyses start once the server receives Intervals.icu webhooks.'}
-            {ownerEnvRoutine && " Using the server's routine; save one here to replace it."}
           </p>
           <AnalysisRoutineForm configured={Boolean(settings.analysisRoutine)} url={settings.analysisRoutine?.url ?? null} />
           {settings.analysisRoutine && <RemoveButton action={removeAnalysisRoutine} label="Remove routine" />}

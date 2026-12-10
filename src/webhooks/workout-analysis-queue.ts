@@ -1,13 +1,10 @@
 import type { IntervalsClient } from '../clients/intervals.js';
-import type { WhoopClient } from '../clients/whoop.js';
 import { IntervalsApiError } from '../errors/index.js';
 import {
   isPermanentFireError,
   type WorkoutAnalysisRoutineClient,
 } from '../clients/workout-analysis-routine.js';
-import { findMatchingIntervalsActivity } from '../utils/activity-matcher.js';
 import { RedisRetryQueue, requireRedis, type RetryOutcome } from './redis-retry-queue.js';
-import { addDaysToYMD } from '../utils/tz.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import type { ActivityType } from '../types/index.js';
 
@@ -15,8 +12,9 @@ const SCOPE = 'WorkoutAnalysis';
 
 /**
  * Sorted set of entries waiting for an attempt; score = next attempt (ms).
- * A member is a Whoop workout ID (the owner's, from the Whoop webhook) or
- * `icu:<principal>:<activity ID>` (from the Intervals.icu webhook).
+ * A member is `icu:<principal>:<activity ID>`, from the Intervals.icu webhook.
+ * A bare Whoop workout ID, left over from when the Whoop webhook started the
+ * analysis, is dropped on its first attempt.
  */
 export const PENDING_KEY = 'workout_analysis:pending';
 /** Per-entry `{ firstSeenAt, attempts }`. */
@@ -27,7 +25,7 @@ export const firedKey = (activityId: string) => `workout_analysis:fired:${activi
 /** Queue member for an Intervals.icu activity. */
 export const activityMember = (principalKey: string, activityId: string) => `icu:${principalKey}:${activityId}`;
 
-/** Principal key of the owner, whose Whoop workouts the Whoop webhook queues. */
+/** Principal key of the owner, whatever their user ID. */
 export const OWNER_PRINCIPAL_KEY = 'owner';
 
 /** Sports that get an analysis. */
@@ -43,8 +41,6 @@ const RETRY_WINDOW_MS = 6 * 60 * 60 * 1000;
 export interface AnalysisTarget {
   intervals: IntervalsClient;
   routine: Pick<WorkoutAnalysisRoutineClient, 'fire'>;
-  /** Needed only for Whoop-triggered entries. */
-  whoop?: WhoopClient | null;
 }
 
 export interface WorkoutAnalysisQueueDeps {
@@ -59,7 +55,7 @@ export interface WorkoutAnalysisQueueDeps {
 }
 
 type Entry =
-  | { kind: 'whoop'; member: string; whoopId: string }
+  | { kind: 'legacy'; member: string }
   | { kind: 'activity'; member: string; principalKey: string; activityId: string };
 
 function parseMember(member: string): Entry {
@@ -68,25 +64,23 @@ function parseMember(member: string): Entry {
     const split = rest.lastIndexOf(':');
     return { kind: 'activity', member, principalKey: rest.slice(0, split), activityId: rest.slice(split + 1) };
   }
-  return { kind: 'whoop', member, whoopId: member };
+  return { kind: 'legacy', member };
 }
 
 function describe(entry: Entry): string {
-  return entry.kind === 'whoop' ? `Whoop workout ${entry.whoopId}` : `activity ${entry.activityId}`;
+  return entry.kind === 'legacy' ? `Whoop workout ${entry.member}` : `activity ${entry.activityId}`;
 }
 
 /**
  * Fires the workout analysis routine once per new swim, ride, or run, from
- * Intervals.icu `ACTIVITY_UPLOADED` webhooks or (the owner's legacy setup)
- * Whoop `workout.updated` webhooks.
+ * Intervals.icu `ACTIVITY_UPLOADED` webhooks.
  *
  * Webhooks only enqueue. A sweep, every minute and on boot, looks the
- * activity up (for a Whoop workout, matches it to an Intervals.icu activity
- * once Whoop has scored it) and fires the athlete's routine.
- * Pending entries live in Redis, so a deploy or restart doesn't lose them,
- * and a Lua lease lets several machines sweep without doing the same entry
- * twice. Whoop sends `workout.updated` more than once per workout, so the
- * `fired:<activityId>` key, not the queue, makes the analysis once-only.
+ * activity up and fires the athlete's routine. Pending entries live in
+ * Redis, so a deploy or restart doesn't lose them, and a Lua lease lets
+ * several machines sweep without doing the same entry twice. The
+ * `fired:<activityId>` key, not the queue, makes the analysis once-only,
+ * since a webhook can be delivered more than once.
  */
 export class WorkoutAnalysisQueue {
   private readonly now: () => number;
@@ -102,15 +96,6 @@ export class WorkoutAnalysisQueue {
       describe: (member) => describe(parseMember(member)),
       now: this.now,
     });
-  }
-
-  /**
-   * Add a Whoop workout to the queue, due now. A workout already pending
-   * keeps its backoff and first-seen time.
-   * @throws when Redis is unavailable, so the webhook answers non-2xx and Whoop retries.
-   */
-  async enqueue(whoopId: string): Promise<void> {
-    await this.queue.enqueue(whoopId);
   }
 
   /**
@@ -142,7 +127,11 @@ export class WorkoutAnalysisQueue {
   }
 
   private attempt(entry: Entry): Promise<RetryOutcome> {
-    return entry.kind === 'whoop' ? this.attemptWhoop(entry.whoopId) : this.attemptActivity(entry);
+    if (entry.kind === 'legacy') {
+      logInfo(SCOPE, `Whoop workout ${entry.member} was queued by the retired Whoop trigger — dropping`);
+      return Promise.resolve('drop');
+    }
+    return this.attemptActivity(entry);
   }
 
   /** An Intervals.icu activity: check it, then fire. */
@@ -177,52 +166,8 @@ export class WorkoutAnalysisQueue {
     return this.fire(target, activityId, entry.member);
   }
 
-  /** The owner's Whoop workout: wait for scoring, match it to an Intervals.icu activity, then fire. */
-  private async attemptWhoop(whoopId: string): Promise<RetryOutcome> {
-    const target = await this.deps.resolveTarget(OWNER_PRINCIPAL_KEY);
-    if (!target?.whoop) {
-      logInfo(SCOPE, `Whoop workout ${whoopId} has no analysis routine or Whoop client — dropping`);
-      return 'drop';
-    }
-    const lookup = await target.whoop.getWorkoutById(whoopId);
-    if (lookup.status === 'not_found') {
-      logInfo(SCOPE, `Whoop workout ${whoopId} not found — dropping`);
-      return 'drop';
-    }
-    if (lookup.status === 'unscored') {
-      logInfo(SCOPE, `Whoop workout ${whoopId} not scored yet — retrying later`);
-      return 'retry';
-    }
-    const workout = lookup.workout;
-
-    if (this.now() - Date.parse(workout.start_time) > MAX_WORKOUT_AGE_MS) {
-      logInfo(SCOPE, `Whoop workout ${whoopId} started ${workout.start_time}, too long ago — dropping`);
-      return 'drop';
-    }
-    if (!SPORTS.has(workout.activity_type)) {
-      logInfo(SCOPE, `Whoop workout ${whoopId} is ${workout.activity_type}, not a swim, ride, or run — dropping`);
-      return 'drop';
-    }
-
-    // start_time is in the athlete's timezone, so its date is the local date.
-    const date = workout.start_time.slice(0, 10);
-    const candidates = await target.intervals.getActivities(
-      addDaysToYMD(date, -1),
-      addDaysToYMD(date, 1),
-      undefined,
-      { skipExpensiveCalls: true }
-    );
-    const match = findMatchingIntervalsActivity(workout, candidates);
-    if (!match) {
-      logInfo(SCOPE, `No Intervals.icu activity matches Whoop workout ${whoopId} yet — retrying later`);
-      return 'retry';
-    }
-
-    return this.fire(target, match.id, whoopId, ` (Whoop workout ${whoopId})`);
-  }
-
   /** Claim the activity's once-only key and fire the routine. */
-  private async fire(target: AnalysisTarget, activityId: string, claimedBy: string, note = ''): Promise<RetryOutcome> {
+  private async fire(target: AnalysisTarget, activityId: string, claimedBy: string): Promise<RetryOutcome> {
     const redis = await requireRedis();
     const key = firedKey(activityId);
     const claimed = await redis.set(key, claimedBy, {
@@ -230,7 +175,7 @@ export class WorkoutAnalysisQueue {
       expiration: { type: 'EX', value: FIRED_TTL_SECONDS },
     });
     if (claimed !== 'OK') {
-      logInfo(SCOPE, `Analysis already started for activity ${activityId} — dropping${note}`);
+      logInfo(SCOPE, `Analysis already started for activity ${activityId} — dropping`);
       return 'drop';
     }
 
@@ -248,7 +193,7 @@ export class WorkoutAnalysisQueue {
       throw error;
     }
 
-    logInfo(SCOPE, `Workout analysis started for activity ${activityId}${note}`);
+    logInfo(SCOPE, `Workout analysis started for activity ${activityId}`);
     return 'done';
   }
 }
