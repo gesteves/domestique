@@ -936,6 +936,62 @@ describe('WhoopClient', () => {
     });
   });
 
+  describe('getWorkoutById', () => {
+    const workout = {
+      id: 'b2c3d4e5-0000-4000-8000-000000000001',
+      user_id: 1,
+      created_at: '2024-12-15T10:00:00Z',
+      updated_at: '2024-12-15T11:00:00Z',
+      start: '2024-12-15T10:00:00Z',
+      end: '2024-12-15T11:00:00Z',
+      timezone_offset: '-05:00',
+      sport_name: 'cycling',
+      score_state: 'SCORED',
+      score: { strain: 12.4, average_heart_rate: 140, max_heart_rate: 170, kilojoule: 2500, percent_recorded: 100 },
+    };
+
+    it('returns the normalized workout when it is scored', async () => {
+      mockFetch.mockResolvedValueOnce(createMockOkResponse(workout));
+
+      const result = await client.getWorkoutById(workout.id);
+
+      expect(mockFetch.mock.calls[0][0]).toContain(`/activity/workout/${workout.id}`);
+      expect(result.status).toBe('scored');
+      if (result.status !== 'scored') return;
+      expect(result.workout.id).toBe(workout.id);
+      expect(result.workout.activity_type).toBe('Cycling');
+      expect(result.workout.strain_score).toBe(12.4);
+    });
+
+    it('returns unscored for a workout Whoop has not scored yet', async () => {
+      mockFetch.mockResolvedValueOnce(
+        createMockOkResponse({ ...workout, score_state: 'PENDING_SCORE', score: null })
+      );
+      expect(await client.getWorkoutById(workout.id)).toEqual({ status: 'unscored' });
+    });
+
+    it('returns not_found on a 404', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: () => Promise.resolve('') });
+      expect(await client.getWorkoutById(workout.id)).toEqual({ status: 'not_found' });
+    });
+
+    it('throws on other errors', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, text: () => Promise.resolve('') });
+      await expect(client.getWorkoutById(workout.id)).rejects.toThrow();
+    });
+  });
+
+  describe('getUserId', () => {
+    it('fetches the basic profile once and caches the user_id', async () => {
+      mockFetch.mockResolvedValueOnce(createMockOkResponse({ user_id: 10129, email: 'x', first_name: 'a', last_name: 'b' }));
+
+      expect(await client.getUserId()).toBe(10129);
+      expect(await client.getUserId()).toBe(10129);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0][0]).toContain('/user/profile/basic');
+    });
+  });
+
   describe('token refresh', () => {
     it('should use cached token from Redis', async () => {
       vi.mocked(getWhoopAccessToken).mockResolvedValueOnce({

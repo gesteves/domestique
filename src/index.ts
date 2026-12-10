@@ -15,6 +15,7 @@ async function main() {
     logInfo('Startup', 'Starting Domestique MCP Server...');
     logInfo('Startup', `Intervals.icu: configured for athlete ${config.intervals.athleteId}`);
     logInfo('Startup', `Whoop: ${config.whoop ? 'configured' : 'not configured'}`);
+    logInfo('Startup', `Workout analysis routine: ${config.workoutAnalysis ? 'configured' : 'not configured'}`);
     logInfo('Startup', `TrainerRoad: ${config.trainerRoad ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Weather: ${config.googleWeather ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Air Quality: ${config.googleAirQuality ? 'configured' : 'not configured'}`);

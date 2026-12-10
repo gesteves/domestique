@@ -11,6 +11,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Fitness trends (CTL/ATL/TSB) and detailed workout analysis with intervals, notes, and weather
 - Heat strain and heat adaptation score from a [CORE Body Temperature](https://corebodytemp.com/) sensor
 - Weather, AQI, and pollen forecasts up to 9 days out for Intervals.icu weather locations or any geocoded place
+- Starts a Claude Code workout analysis routine once for each new swim, ride, or run, from Whoop webhooks
 
 **Note:** Workouts imported from Strava can't be analyzed due to API restrictions. Sync them from Zwift, Garmin Connect, Dropbox, etc. instead.
 
@@ -110,6 +111,10 @@ For Whoop integration:
 For TrainerRoad integration:
 - `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL
 
+For the workout analysis routine (optional; needs Whoop, Redis, and the Whoop webhook below):
+- `WORKOUT_ANALYSIS_ROUTINE_URL` - The fire URL of the Claude Code routine that analyzes a completed workout.
+- `WORKOUT_ANALYSIS_ROUTINE_TOKEN` - The routine's bearer token.
+
 For weather forecasts (optional):
 - `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.
 
@@ -133,6 +138,10 @@ Whoop uses OAuth 2.0 with single-use refresh tokens stored in Redis. One-time se
 5. Open the displayed URL, authorize, and paste the resulting code back into the script.
 
 The server refreshes tokens automatically thereafter.
+
+### Whoop Webhook
+
+In the same Whoop developer app, set the webhook URL to `https://{FLY_APP_NAME}.fly.dev/webhooks/whoop` with model version v2. Requests are verified with `WHOOP_CLIENT_SECRET`. A `workout.updated` event for a scored swim, ride, or run from the last two days is matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity. Other events are acknowledged and ignored.
 
 ## Local Development
 

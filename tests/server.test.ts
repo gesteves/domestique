@@ -36,6 +36,8 @@ vi.mock('../src/auth/middleware.js', async (importOriginal) => {
 vi.mock('../src/tools/index.js', () => ({
   ToolRegistry: vi.fn().mockImplementation(function () {
     return {
+      getWhoopClient: vi.fn(() => null),
+      getIntervalsClient: vi.fn(() => ({})),
       registerTools: vi.fn((server: any) => {
         server.registerTool(
           'echo',
@@ -288,7 +290,6 @@ describe('Server', () => {
 
   describe('Removed endpoints', () => {
     it.each([
-      ['POST', '/webhooks/whoop'],
       ['PUT', '/api/location'],
       ['POST', '/api/activities/descriptions'],
       ['POST', '/admin/notify-tools-changed'],
@@ -302,6 +303,11 @@ describe('Server', () => {
         body: '{}',
       });
 
+      expect(response.status).toBe(404);
+    });
+
+    it('does not mount POST /webhooks/whoop when Whoop is not configured', async () => {
+      const response = await fetch(`${baseUrl}/webhooks/whoop`, { method: 'POST', body: '{}' });
       expect(response.status).toBe(404);
     });
   });
