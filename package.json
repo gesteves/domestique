@@ -14,7 +14,8 @@
     "test:coverage": "vitest run --coverage",
     "whoop:auth": "node dist/scripts/whoop-oauth.js",
     "whoop:auth:dev": "tsx src/scripts/whoop-oauth.ts",
-    "test:clients": "node dist/scripts/test-clients.js"
+    "test:clients": "node dist/scripts/test-clients.js",
+    "db:generate": "auth generate --config scripts/better-auth-schema.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate"
   },
   "keywords": [
     "mcp",
@@ -27,11 +28,16 @@
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
+    "@better-auth/cimd": "^1.7.30",
+    "@better-auth/oauth-provider": "^1.7.30",
     "@bugsnag/js": "^9.1.0",
+    "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/server": "^2.4.0",
+    "better-auth": "^1.7.30",
     "chrono-node": "^2.10.3",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
+    "drizzle-orm": "^0.45.4",
     "next": "^16.5.1",
     "node-ical": "^0.27.7",
     "react": "^19.3.1",
@@ -40,10 +46,14 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "auth": "^1.7.30",
+    "drizzle-kit": "^0.31.11",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

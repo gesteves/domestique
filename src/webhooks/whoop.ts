@@ -37,7 +37,8 @@ export type WhoopEventHandler = (payload: WhoopWebhookPayload) => Promise<void>;
 export type WhoopEventHandlers = Partial<Record<WhoopWebhookEventType, WhoopEventHandler[]>>;
 
 export interface WhoopWebhookDeps {
-  whoop: WhoopClient;
+  /** Only the user ID is needed: events for any other Whoop user are ignored. */
+  whoop: Pick<WhoopClient, 'getUserId'>;
   /** Whoop OAuth client secret, the HMAC signing key. */
   clientSecret: string;
   handlers: WhoopEventHandlers;

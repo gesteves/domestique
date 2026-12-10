@@ -26,7 +26,13 @@ export async function startServer(): Promise<void> {
     logInfo('Startup', `Google Geocoding: ${config.googleGeocoding ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Time Zone: ${config.googleTimezone ? 'configured' : 'not configured'}`);
 
-    const queue = getApp().workoutAnalysisQueue;
+    logInfo('Startup', `Sign-in with Intervals.icu: ${config.auth ? 'enabled' : 'not configured'}`);
+    logInfo('Startup', `Intervals.icu webhook: ${config.intervalsWebhookSecret ? 'configured' : 'not configured'}`);
+
+    const app = getApp();
+    await app.ready();
+
+    const queue = app.workoutAnalysisQueue;
     if (queue) {
       queue.start();
       logInfo('Server', 'Workout analysis queue started');

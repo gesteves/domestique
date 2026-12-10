@@ -1051,9 +1051,14 @@ export class IntervalsClient {
 
   constructor(config: IntervalsConfig) {
     this.config = config;
-    // Intervals.icu uses API key as password with "API_KEY" as username
-    const credentials = Buffer.from(`API_KEY:${config.apiKey}`).toString('base64');
-    this.authHeader = `Basic ${credentials}`;
+    if (config.accessToken !== undefined) {
+      // OAuth access token from signing in with Intervals.icu.
+      this.authHeader = `Bearer ${config.accessToken}`;
+    } else {
+      // Personal API key: the password, with "API_KEY" as the username.
+      const credentials = Buffer.from(`API_KEY:${config.apiKey}`).toString('base64');
+      this.authHeader = `Basic ${credentials}`;
+    }
   }
 
   /**
@@ -1710,6 +1715,16 @@ export class IntervalsClient {
     const activity = fetched.id ? fetched : { ...fetched, id: activityId };
     // Always fetch full details for single activity requests (skipExpensiveCalls: false)
     return await this.normalizeActivity(activity, { skipExpensiveCalls: false });
+  }
+
+  /**
+   * Get a single activity by ID without the extra lookups `getActivity` makes
+   * (notes, weather, heat): enough to know what and when it was.
+   */
+  async getActivitySummary(activityId: string): Promise<NormalizedWorkout> {
+    const fetched = await this.fetchActivity<IntervalsActivity>(activityId, '');
+    const activity = fetched.id ? fetched : { ...fetched, id: activityId };
+    return await this.normalizeActivity(activity, { skipExpensiveCalls: true });
   }
 
   /**

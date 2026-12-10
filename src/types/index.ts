@@ -807,10 +807,14 @@ export interface MatchedActivity {
 }
 
 // API client configuration
-export interface IntervalsConfig {
-  apiKey: string;
-  athleteId: string;
-}
+/**
+ * Intervals.icu client configuration: the athlete, and either a personal API
+ * key (the owner's legacy setup) or an OAuth access token from signing in.
+ */
+export type IntervalsConfig = { athleteId: string } & (
+  | { apiKey: string; accessToken?: undefined }
+  | { accessToken: string; apiKey?: undefined }
+);
 
 export interface WhoopConfig {
   accessToken: string;

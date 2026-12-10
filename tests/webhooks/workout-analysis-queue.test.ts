@@ -9,10 +9,12 @@ vi.mock('../../src/utils/redis.js', () => ({
 import {
   WorkoutAnalysisQueue,
   PENDING_KEY,
+  activityMember,
   firedKey,
   metaKey,
 } from '../../src/webhooks/workout-analysis-queue.js';
 import { WorkoutAnalysisApiError } from '../../src/clients/workout-analysis-routine.js';
+import { IntervalsApiError } from '../../src/errors/index.js';
 import type { StrainActivity, NormalizedWorkout } from '../../src/types/index.js';
 
 const MINUTE = 60_000;
@@ -48,19 +50,20 @@ function setup() {
   const whoop = { getWorkoutById: vi.fn().mockResolvedValue({ status: 'scored', workout: whoopWorkout() }) };
   const intervals = {
     getActivities: vi.fn().mockResolvedValue([icuActivity()]),
+    getActivitySummary: vi.fn().mockResolvedValue(icuActivity()),
     // Spies only: the queue must never write to Intervals.icu.
     updateActivity: vi.fn(),
     updateWellness: vi.fn(),
   };
   const routine = { fire: vi.fn().mockResolvedValue(undefined) };
-  const queue = new WorkoutAnalysisQueue({
-    whoop: whoop as any,
-    intervals: intervals as any,
-    routine: routine as any,
-    now: () => now,
-  });
+  // Only the owner has a routine, as in the app until per-user settings.
+  const resolveTarget = vi.fn(async (principalKey: string) =>
+    principalKey === 'owner' ? { whoop: whoop as any, intervals: intervals as any, routine: routine as any } : null
+  );
+  const queue = new WorkoutAnalysisQueue({ resolveTarget, now: () => now });
   return {
     queue,
+    resolveTarget,
     whoop,
     intervals,
     routine,
@@ -253,5 +256,89 @@ describe('WorkoutAnalysisQueue', () => {
     await t.queue.enqueue('w1');
     await Promise.all([t.queue.sweep(), t.queue.sweep()]);
     expect(t.whoop.getWorkoutById).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Intervals.icu activities', () => {
+    const member = activityMember('owner', 'i100');
+
+    it('fires once for a new ride', async () => {
+      const t = setup();
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.resolveTarget).toHaveBeenCalledWith('owner');
+      expect(t.intervals.getActivitySummary).toHaveBeenCalledWith('i100');
+      expect(t.whoop.getWorkoutById).not.toHaveBeenCalled();
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      expect(await redis.get(firedKey('i100'))).toBe(member);
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+      expect(await redis.get(metaKey(member))).toBeNull();
+    });
+
+    it('fires once when Whoop and Intervals.icu both queue the same activity', async () => {
+      const t = setup();
+      await t.queue.enqueue('w1');
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+    });
+
+    it('drops the activity of an athlete with no analysis routine', async () => {
+      const t = setup();
+      await t.queue.enqueueActivity('user-2', 'i200');
+      await t.queue.sweep();
+
+      expect(t.resolveTarget).toHaveBeenCalledWith('user-2');
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, activityMember('user-2', 'i200'))).toBeNull();
+    });
+
+    it('drops an activity other than a swim, ride, or run', async () => {
+      const t = setup();
+      t.intervals.getActivitySummary.mockResolvedValue(icuActivity({ activity_type: 'Strength' as any }));
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+    });
+
+    it('drops an activity that started more than two days ago', async () => {
+      const t = setup();
+      t.intervals.getActivitySummary.mockResolvedValue(icuActivity({ start_time: '2026-07-06T08:00:00-06:00' }));
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+    });
+
+    it.each([401, 403, 404])('drops an activity Intervals.icu answers %i for', async (status) => {
+      const t = setup();
+      t.intervals.getActivitySummary.mockRejectedValue(
+        new IntervalsApiError(`HTTP ${status}`, 'not_found', false, { operation: 'fetch activity' }, status)
+      );
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+    });
+
+    it('retries with backoff when the lookup fails otherwise', async () => {
+      const t = setup();
+      t.intervals.getActivitySummary.mockRejectedValueOnce(new Error('socket hang up'));
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, member)).toBe(t.now() + MINUTE);
+
+      await sweepWhenDue(t, member);
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+    });
   });
 });

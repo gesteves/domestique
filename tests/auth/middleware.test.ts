@@ -142,6 +142,30 @@ describe('auth/middleware', () => {
       );
     });
 
+    it('requires the sign-in settings once INTERVALS_CLIENT_ID is set', () => {
+      process.env.MCP_AUTH_TOKEN = 'token';
+      process.env.INTERVALS_API_KEY = 'key';
+      process.env.INTERVALS_ATHLETE_ID = 'athlete';
+      process.env.INTERVALS_CLIENT_ID = 'client-id';
+
+      expect(() => validateEnvironment()).toThrow(
+        'Missing required environment variables: INTERVALS_CLIENT_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_URL, DATABASE_PATH'
+      );
+    });
+
+    it('requires sign-in and Redis for the Intervals.icu webhook', () => {
+      process.env.MCP_AUTH_TOKEN = 'token';
+      process.env.INTERVALS_API_KEY = 'key';
+      process.env.INTERVALS_ATHLETE_ID = 'athlete';
+      process.env.INTERVALS_WEBHOOK_SECRET = 'secret';
+      delete process.env.INTERVALS_CLIENT_ID;
+      delete process.env.REDIS_URL;
+
+      expect(() => validateEnvironment()).toThrow(
+        'Missing required environment variables: INTERVALS_CLIENT_ID, REDIS_URL'
+      );
+    });
+
     it('should not require Whoop vars when client ID is not set', () => {
       process.env.MCP_AUTH_TOKEN = 'token';
       process.env.INTERVALS_API_KEY = 'key';
@@ -189,6 +213,35 @@ describe('auth/middleware', () => {
         clientId: 'whoop-client',
         clientSecret: 'whoop-secret',
       });
+    });
+
+    it('leaves sign-in and the Intervals.icu webhook off without INTERVALS_CLIENT_ID', () => {
+      delete process.env.INTERVALS_CLIENT_ID;
+      process.env.INTERVALS_WEBHOOK_SECRET = 'secret';
+
+      const config = getConfig();
+
+      expect(config.auth).toBeNull();
+      expect(config.intervalsWebhookSecret).toBeNull();
+    });
+
+    it('returns the sign-in settings when INTERVALS_CLIENT_ID is set', () => {
+      process.env.INTERVALS_CLIENT_ID = 'cid';
+      process.env.INTERVALS_CLIENT_SECRET = 'csecret';
+      process.env.BETTER_AUTH_SECRET = 'auth-secret';
+      process.env.BETTER_AUTH_URL = 'https://domestique.example';
+      process.env.DATABASE_PATH = '/data/domestique.db';
+      process.env.INTERVALS_WEBHOOK_SECRET = 'hook-secret';
+
+      const config = getConfig();
+
+      expect(config.auth).toEqual({
+        baseUrl: 'https://domestique.example',
+        secret: 'auth-secret',
+        databasePath: '/data/domestique.db',
+        intervals: { clientId: 'cid', clientSecret: 'csecret' },
+      });
+      expect(config.intervalsWebhookSecret).toBe('hook-secret');
     });
 
     it('should return null for Whoop when client ID is not set', () => {

@@ -73,7 +73,7 @@ import { buildToolResponse, type ToolResponse } from '../utils/response-builder.
 import { formatResponseDates } from '../utils/date-formatting.js';
 import { type HintGenerator, generateHints } from '../utils/hints.js';
 import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.js';
-import type { CreateWorkoutInput, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput } from '../types/index.js';
+import type { CreateWorkoutInput, IntervalsConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput } from '../types/index.js';
 import {
   trainerroadSyncHint,
   activityHistoryHints,
@@ -236,7 +236,7 @@ function withToolResponse<TArgs, TResult>(
 }
 
 export interface ToolsConfig {
-  intervals: { apiKey: string; athleteId: string };
+  intervals: IntervalsConfig;
   whoop?: {
     accessToken: string;
     refreshToken: string;

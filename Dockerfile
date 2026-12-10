@@ -10,7 +10,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 # Copy source files
-COPY tsconfig.json tsconfig.scripts.json next.config.ts ./
+COPY tsconfig.json tsconfig.scripts.json next.config.ts postcss.config.mjs ./
 COPY src/ ./src/
 
 # Build the Next.js server (.next/standalone) and the operator scripts (dist/)
@@ -29,8 +29,10 @@ CMD ["npm", "run", "test"]
 # Production stage
 FROM node:26-alpine AS production
 
-# Create non-root user for security
-RUN addgroup -g 1001 -S nodejs && \
+# Create non-root user for security. su-exec lets the entrypoint drop to it
+# after taking ownership of the database volume.
+RUN apk add --no-cache su-exec && \
+    addgroup -g 1001 -S nodejs && \
     adduser -S nodejs -u 1001
 
 WORKDIR /app
@@ -47,11 +49,12 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/dist ./dist
 
-# Set ownership to non-root user
-RUN chown -R nodejs:nodejs /app
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-# Switch to non-root user
-USER nodejs
+# Set ownership to non-root user. The container starts as root only so the
+# entrypoint can hand the (root-owned) database volume to that user; the
+# server itself runs as nodejs.
+RUN chown -R nodejs:nodejs /app && chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # Expose port. Docker sets HOSTNAME to the container ID, and the standalone
 # server binds to HOSTNAME, so listen on all interfaces explicitly.
@@ -63,4 +66,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
 
 # Start server
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "server.js"]

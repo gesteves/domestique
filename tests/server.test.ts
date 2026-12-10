@@ -262,17 +262,6 @@ describe('Server', () => {
     });
   });
 
-  describe('Root redirect', () => {
-    it('should redirect to GitHub repository', async () => {
-      const response = await appFetch(`${baseUrl}/`, {
-        redirect: 'manual',
-      });
-
-      expect(response.status).toBe(302);
-      expect(response.headers.get('location')).toBe('https://github.com/gesteves/domestique');
-    });
-  });
-
   describe('Privacy policy', () => {
     it('serves the privacy policy as HTML without authentication', async () => {
       const response = await appFetch(`${baseUrl}/privacy`);
