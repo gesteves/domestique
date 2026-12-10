@@ -8,6 +8,7 @@ import { logInfo, logError } from './utils/logger.js';
 import { createWhoopWebhookHandler, type WhoopEventHandlers } from './webhooks/whoop.js';
 import { WorkoutAnalysisQueue } from './webhooks/workout-analysis-queue.js';
 import { WorkoutAnalysisRoutineClient } from './clients/workout-analysis-routine.js';
+import { renderPrivacyPage } from './pages/privacy.js';
 
 export interface ServerOptions {
   port: number;
@@ -115,6 +116,11 @@ export async function createServer(options: ServerOptions): Promise<express.Expr
   // Root redirect to GitHub
   app.get('/', (_req: Request, res: Response) => {
     res.redirect(302, 'https://github.com/gesteves/domestique');
+  });
+
+  // Privacy policy, linked from the Intervals.icu OAuth application (no auth)
+  app.get('/privacy', (_req: Request, res: Response) => {
+    res.type('html').send(renderPrivacyPage());
   });
 
   // OAuth callback page for Whoop authorization
