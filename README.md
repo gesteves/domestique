@@ -163,7 +163,11 @@ With an approved Intervals.icu OAuth app:
 4. Sign in at `https://{FLY_APP_NAME}.fly.dev` with the Intervals.icu account in `INTERVALS_ATHLETE_ID`. From then on, your tools use your OAuth token instead of the API key.
 5. Optionally set `INTERVALS_WEBHOOK_SECRET` to start the workout analysis from Intervals.icu.
 
-The owner (`INTERVALS_ATHLETE_ID`) can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Invited athletes get their own Intervals.icu data; Whoop, TrainerRoad and the analysis routine are the owner's only for now. Withdrawing an invite cuts off access at once.
+The owner (`INTERVALS_ATHLETE_ID`) can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
+
+On `/settings`, each athlete connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets their own workout analysis routine (its fire URL and token). The feed URL and routine token are stored encrypted. Anthropic and Google features run on the server's keys for everyone. Until the owner saves their own settings there, the owner keeps using `TRAINERROAD_CALENDAR_URL`, `WORKOUT_ANALYSIS_ROUTINE_*`, and the Whoop tokens from `npm run whoop:auth`.
+
+To connect Whoop from the settings page, add `https://{FLY_APP_NAME}.fly.dev/api/connect/whoop/callback` as a redirect URI in the Whoop developer app.
 
 `MCP_AUTH_TOKEN` keeps working for the owner, so existing connectors are unaffected.
 

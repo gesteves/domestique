@@ -9,6 +9,7 @@ import {
 import { createApp, type DomestiqueApp } from '../../src/http/app.js';
 import { createDatabase, migrateDatabase } from '../../src/db/index.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
+import { ATHLETES, browser, signIn, stubFetch } from '../helpers/browser.js';
 
 // The registry records which Intervals.icu credentials it was built with, and
 // registers one tool so the real MCP handler can answer tools/list.
@@ -52,9 +53,7 @@ vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) =
 const BASE = 'http://localhost:3000';
 const MCP_URL = `${BASE}/mcp`;
 const CONNECTOR_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
-const OWNER = { id: 'i1', name: 'Owner Athlete' };
-const FRIEND = { id: 'i2', name: 'Friend Athlete' };
-const STRANGER = { id: 'i3', name: 'Stranger' };
+const FRIEND = ATHLETES.friend;
 
 const ENV = {
   MCP_AUTH_TOKEN: 'legacy-token',
@@ -69,56 +68,6 @@ const ENV = {
   WORKOUT_ANALYSIS_ROUTINE_URL: 'https://routine.example/fire',
   WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
 };
-
-/** Intervals.icu's token endpoint: the code names the athlete signing in. */
-function stubIntervalsTokenEndpoint() {
-  const athletes: Record<string, { id: string; name: string }> = { owner: OWNER, friend: FRIEND, stranger: STRANGER };
-  const realFetch = globalThis.fetch;
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith('https://intervals.icu/api/oauth/token')) {
-      const code = new URLSearchParams(String(init?.body ?? '')).get('code') ?? '';
-      const athlete = athletes[code];
-      if (!athlete) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-      return Response.json({ token_type: 'Bearer', access_token: `icu-${athlete.id}`, scope: 'ACTIVITY:WRITE', athlete });
-    }
-    return realFetch(input, init);
-  });
-}
-
-/** A browser: one cookie jar, no automatic redirects. */
-function browser(appFetch: ReturnType<typeof createAppFetch>) {
-  const jar = new Map<string, string>();
-  return async (path: string, init: RequestInit = {}) => {
-    const headers = new Headers(init.headers);
-    headers.set('origin', BASE);
-    if (jar.size) headers.set('cookie', [...jar].map(([k, v]) => `${k}=${v}`).join('; '));
-    const res = await appFetch(new URL(path, BASE).toString(), { ...init, headers, redirect: 'manual' });
-    for (const cookie of res.headers.getSetCookie()) {
-      const [pair] = cookie.split(';');
-      const eq = pair.indexOf('=');
-      const name = pair.slice(0, eq);
-      const value = pair.slice(eq + 1);
-      if (!value || /Max-Age=0/i.test(cookie)) jar.delete(name);
-      else jar.set(name, value);
-    }
-    return res;
-  };
-}
-
-type Browser = ReturnType<typeof browser>;
-
-/** Sign in with Intervals.icu: returns the callback response. */
-async function signIn(b: Browser, code: string, callbackURL = '/settings') {
-  const res = await b('/api/auth/sign-in/social', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ provider: 'intervals', callbackURL, errorCallbackURL: '/login' }),
-  });
-  const { url } = (await res.json()) as { url: string };
-  const state = new URL(url).searchParams.get('state');
-  return b(`/api/auth/callback/intervals?code=${code}&state=${state}`);
-}
 
 /** The whole connector flow (DCR, authorize, sign-in, consent, token) for an athlete. */
 async function connectorToken(appFetch: ReturnType<typeof createAppFetch>, code: string): Promise<string> {
@@ -220,7 +169,7 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
     Object.assign(process.env, ENV);
     registryConfigs.length = 0;
     vi.clearAllMocks();
-    stubIntervalsTokenEndpoint();
+    stubFetch();
     app = createApp({ database: createDatabase(':memory:') });
     await app.ready();
     appFetch = createAppFetch(app);

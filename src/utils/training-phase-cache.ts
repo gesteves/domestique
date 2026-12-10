@@ -30,15 +30,23 @@ export interface CachedPhaseMarker {
 }
 
 const KEY = 'domestique:training-phase-markers:v1';
+
+/**
+ * The cache key for one athlete's markers. Without a scope (the owner) it's
+ * the original key, so the owner's cached history is kept.
+ */
+export function markersKey(scope?: string): string {
+  return scope ? `${KEY}:${scope}` : KEY;
+}
 const TTL_SECONDS = 60 * 60 * 24 * 365; // 1 year
 
 /**
  * Read all cached markers, sorted ascending by date. Returns an empty array
  * when Redis is not configured or unreachable.
  */
-export async function loadMarkers(): Promise<CachedPhaseMarker[]> {
+export async function loadMarkers(scope?: string): Promise<CachedPhaseMarker[]> {
   if (!(await isRedisAvailable())) return [];
-  const cached = await redisGetJson<CachedPhaseMarker[]>(KEY);
+  const cached = await redisGetJson<CachedPhaseMarker[]>(markersKey(scope));
   if (!Array.isArray(cached)) return [];
   return [...cached].sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -68,12 +76,13 @@ export function isWithinFeedWindow(date: string, window: FeedWindow | null): boo
  */
 export async function rememberMarkers(
   seen: CachedPhaseMarker[],
-  window: FeedWindow | null = null
+  window: FeedWindow | null = null,
+  scope?: string
 ): Promise<void> {
   if (seen.length === 0 && window === null) return;
   if (!(await isRedisAvailable())) return;
 
-  const existing = (await redisGetJson<CachedPhaseMarker[]>(KEY)) ?? [];
+  const existing = (await redisGetJson<CachedPhaseMarker[]>(markersKey(scope))) ?? [];
   const byDate = new Map<string, CachedPhaseMarker>();
   for (const m of existing) {
     if (!isWithinFeedWindow(m.date, window)) byDate.set(m.date, m);
@@ -84,7 +93,7 @@ export async function rememberMarkers(
   const merged = [...byDate.values()].sort((a, b) =>
     a.date.localeCompare(b.date)
   );
-  await redisSetJson(KEY, merged, TTL_SECONDS);
+  await redisSetJson(markersKey(scope), merged, TTL_SECONDS);
 }
 
 /**

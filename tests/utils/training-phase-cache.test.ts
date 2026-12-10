@@ -62,6 +62,22 @@ describe('training-phase-cache', () => {
     });
   });
 
+  describe('scopes', () => {
+    it("keeps each athlete's markers apart, and the owner's under the original key", async () => {
+      const { rememberMarkers, loadMarkers, markersKey, _CACHE_KEY_FOR_TESTING } = await import(
+        '../../src/utils/training-phase-cache.js'
+      );
+      expect(markersKey()).toBe(_CACHE_KEY_FOR_TESTING);
+
+      await rememberMarkers([{ date: '2024-12-29', name: 'Build' }]);
+      await rememberMarkers([{ date: '2025-01-26', name: 'Specialty' }], null, 'user-2');
+
+      expect((await loadMarkers()).map((m) => m.name)).toEqual(['Build']);
+      expect((await loadMarkers('user-2')).map((m) => m.name)).toEqual(['Specialty']);
+      expect(store.has(`${_CACHE_KEY_FOR_TESTING}:user-2`)).toBe(true);
+    });
+  });
+
   describe('rememberMarkers', () => {
     it('is a no-op when Redis is unavailable', async () => {
       isAvailable = false;

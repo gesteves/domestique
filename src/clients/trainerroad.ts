@@ -123,7 +123,7 @@ export class TrainerRoadClient {
           name: this.normalizePhaseName(event.summary),
         });
       }
-      await rememberMarkers(seen, this.feedWindow(events));
+      await rememberMarkers(seen, this.feedWindow(events), this.config.cacheScope);
     } catch (error) {
       logError('TrainerRoad', 'Failed to cache phase markers', error);
     }
@@ -540,7 +540,7 @@ export class TrainerRoadClient {
         name: this.normalizePhaseName(event.summary),
       }));
 
-    const cached = await loadMarkers();
+    const cached = await loadMarkers(this.config.cacheScope);
     const window = this.feedWindow(events);
     const byDate = new Map<string, CachedPhaseMarker>();
     // Inside the live feed's window the feed is authoritative: a cached marker

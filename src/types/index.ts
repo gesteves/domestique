@@ -821,10 +821,20 @@ export interface WhoopConfig {
   refreshToken: string;
   clientId: string;
   clientSecret: string;
+  /**
+   * Whose Whoop tokens these are, namespacing their Redis keys. Omitted for
+   * the owner, whose tokens use the original un-namespaced keys.
+   */
+  tokenScope?: string;
 }
 
 export interface TrainerRoadConfig {
   calendarUrl: string;
+  /**
+   * Whose calendar this is, namespacing the training-phase cache. Omitted for
+   * the owner, whose cache uses the original key.
+   */
+  cacheScope?: string;
 }
 
 // Date range for queries

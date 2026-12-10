@@ -1040,10 +1040,34 @@ describe('WhoopClient', () => {
 
       await client.getWorkouts('2024-12-15', '2024-12-15');
 
-      expect(storeWhoopTokens).toHaveBeenCalledWith(expect.objectContaining({
-        accessToken: 'new-access-token',
-        refreshToken: 'new-refresh-token',
-      }));
+      expect(storeWhoopTokens).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accessToken: 'new-access-token',
+          refreshToken: 'new-refresh-token',
+        }),
+        undefined
+      );
+    });
+
+    it("keeps an athlete's tokens and refresh lock under their own scope", async () => {
+      const scoped = new WhoopClient({ ...defaultConfig, tokenScope: 'user-2' });
+      (scoped as any).tokens.tokenExpiresAt = 0;
+      vi.mocked(getWhoopAccessToken).mockResolvedValue(null);
+      vi.mocked(getWhoopRefreshToken).mockResolvedValue({ token: 'stored', version: 1, updatedAt: Date.now() });
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ access_token: 'a', refresh_token: 'r', expires_in: 3600 }),
+        })
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ records: [] }) });
+
+      await scoped.getWorkouts('2024-12-15', '2024-12-15');
+
+      expect(getWhoopAccessToken).toHaveBeenCalledWith('user-2');
+      expect(getWhoopRefreshToken).toHaveBeenCalledWith('user-2');
+      expect(acquireRefreshLock).toHaveBeenCalledWith(expect.any(String), 'user-2');
+      expect(releaseRefreshLock).toHaveBeenCalledWith(expect.any(String), 'user-2');
+      expect(storeWhoopTokens).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'a' }), 'user-2');
     });
 
     it('should throw error when token refresh fails', async () => {

@@ -7,7 +7,9 @@ import { normalizeAthleteId } from '../auth/allowlist.js';
 import { migrateDatabase, openDatabaseFile, type Database } from '../db/index.js';
 import { ToolRegistry, type ToolsConfig } from '../tools/index.js';
 import { RegistryCache } from '../users/registry-cache.js';
-import { UserDirectory, type Principal } from '../users/directory.js';
+import { UserDirectory, redisScope, type Principal } from '../users/directory.js';
+import { UserSettingsStore, type UserSettings } from '../users/settings.js';
+import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
 import { logInfo, logError } from '../utils/logger.js';
 import { createWhoopWebhookHandler, type WhoopEventHandlers } from '../webhooks/whoop.js';
@@ -37,6 +39,9 @@ export interface WebServices {
   auth: Auth;
   db: Database;
   directory: UserDirectory;
+  settings: UserSettingsStore;
+  /** Linking Whoop from the settings page; null without `WHOOP_CLIENT_ID`. */
+  whoopConnect: WhoopConnect | null;
   /** Drop a principal's cached tool registry after their token or settings change. */
   invalidate(principalKey: string): void;
 }
@@ -69,8 +74,12 @@ export interface DomestiqueApp {
   health(): Response;
   /** `GET /privacy` (no auth). */
   privacy(): Response;
-  /** `GET /callback`: the Whoop OAuth redirect target (no auth). */
+  /** `GET /callback`: the Whoop OAuth redirect target for `npm run whoop:auth` (no auth). */
   callback(req: Request): Response;
+  /** `GET /api/connect/whoop/start`: send the signed-in athlete to Whoop; 404 without sign-in and Whoop. */
+  whoopConnectStart(req: Request): Promise<Response>;
+  /** `GET /api/connect/whoop/callback`: Whoop's redirect back; 404 without sign-in and Whoop. */
+  whoopConnectCallback(req: Request): Promise<Response>;
   /** The workout analysis queue, when configured. The caller starts its sweep. */
   workoutAnalysisQueue: WorkoutAnalysisQueue | null;
   /** Sign-in, users and invites; null until `INTERVALS_CLIENT_ID` is set. */
@@ -118,7 +127,20 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       },
     });
     directory = new UserDirectory(db, auth, ownerAthleteId);
-    web = { auth, db, directory, invalidate: (key) => registries.invalidate(key) };
+    const settings = new UserSettingsStore(db, config.auth.secret);
+    const invalidate = (key: string) => registries.invalidate(key);
+    const whoopConnect = config.whoop
+      ? createWhoopConnect({
+          auth,
+          directory,
+          settings,
+          baseUrl: config.auth.baseUrl,
+          clientId: config.whoop.clientId,
+          clientSecret: config.whoop.clientSecret,
+          onChanged: invalidate,
+        })
+      : null;
+    web = { auth, db, directory, settings, whoopConnect, invalidate };
   }
   const mcpResource = config.auth ? mcpResourceUrl(config.auth.baseUrl) : null;
   const resourceClient = web ? oauthProviderResourceClient(web.auth).getActions() : null;
@@ -129,11 +151,17 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       ? web.directory.ownerPrincipal()
       : { key: OWNER_PRINCIPAL_KEY, userId: null, athleteId: config.intervals.athleteId, isOwner: true };
 
+  /** The athlete's saved settings; none for the owner before they've signed in. */
+  const settingsFor = async (principal: Principal): Promise<UserSettings> =>
+    web && principal.userId
+      ? web.settings.get(principal.userId)
+      : { trainerroadCalendarUrl: null, analysisRoutine: null };
+
   /**
    * The tools configuration for an athlete. Intervals.icu uses their OAuth
    * token once they've signed in; until then the owner uses the API key.
-   * Whoop and TrainerRoad are the owner's only, from the environment.
-   * Google is shared, on the owner's key.
+   * TrainerRoad and Whoop come from the athlete's settings; the owner falls
+   * back to the environment for both. Google is shared, on the owner's key.
    */
   const toolsConfigFor = async (principal: Principal): Promise<ToolsConfig> => {
     const token = web ? await web.directory.intervalsAccessToken(principal.athleteId) : null;
@@ -145,11 +173,21 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     } else {
       throw new Error(`No Intervals.icu token for athlete ${principal.athleteId}`);
     }
-    const owner = principal.isOwner;
+    const settings = await settingsFor(principal);
+    const scope = redisScope(principal);
+
+    const calendarUrl = settings.trainerroadCalendarUrl ?? (principal.isOwner ? config.trainerRoad?.calendarUrl : null);
+    let whoop: ToolsConfig['whoop'] = null;
+    if (config.whoop) {
+      // The owner's Whoop is set up from the environment (npm run whoop:auth);
+      // anyone else's once they've linked it on the settings page.
+      const linked = principal.isOwner || (web && principal.userId ? (await web.settings.whoopUserId(principal.userId)) !== null : false);
+      if (linked) whoop = { ...config.whoop, tokenScope: scope };
+    }
     return {
       intervals,
-      whoop: owner ? config.whoop : null,
-      trainerroad: owner ? config.trainerRoad : null,
+      whoop,
+      trainerroad: calendarUrl ? { calendarUrl, cacheScope: scope } : null,
       googleWeather: config.googleWeather,
       googleAirQuality: config.googleAirQuality,
       googlePollen: config.googlePollen,
@@ -158,6 +196,10 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       googleTimezone: config.googleTimezone,
     };
   };
+
+  /** The athlete's analysis routine; the owner falls back to the environment. */
+  const routineFor = async (principal: Principal) =>
+    (await settingsFor(principal)).analysisRoutine ?? (principal.isOwner ? config.workoutAnalysis : null);
 
   const registryFor = (principal: Principal): Promise<ToolRegistry> =>
     registries.get(principal.key, async () => {
@@ -223,17 +265,24 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   };
 
   // --- Workout analysis ----------------------------------------------------
-  // The routine is the owner's (from the environment) for now; friends'
-  // routines come with per-user settings.
-  const routine = config.workoutAnalysis ? new WorkoutAnalysisRoutineClient(config.workoutAnalysis) : null;
+  // Each athlete's own routine (the owner's may come from the environment).
+  // The queue runs when something can start an analysis: the Whoop webhook
+  // with the owner's routine, or the Intervals.icu webhook for anyone.
   const useIntervalsWebhook = Boolean(web && config.intervalsWebhookSecret);
   let workoutAnalysisQueue: WorkoutAnalysisQueue | null = null;
-  if (routine && (config.whoop || useIntervalsWebhook)) {
+  if ((config.workoutAnalysis && config.whoop) || useIntervalsWebhook) {
     workoutAnalysisQueue = new WorkoutAnalysisQueue({
       resolveTarget: async (principalKey): Promise<AnalysisTarget | null> => {
-        if (principalKey !== OWNER_PRINCIPAL_KEY) return null;
-        const registry = await registryFor(await ownerPrincipal());
-        return { intervals: registry.getIntervalsClient(), whoop: registry.getWhoopClient(), routine };
+        const principal = web ? await web.directory.principalForKey(principalKey) : principalKey === OWNER_PRINCIPAL_KEY ? await ownerPrincipal() : null;
+        if (!principal) return null;
+        const routine = await routineFor(principal);
+        if (!routine) return null;
+        const registry = await registryFor(principal);
+        return {
+          intervals: registry.getIntervalsClient(),
+          whoop: registry.getWhoopClient(),
+          routine: new WorkoutAnalysisRoutineClient(routine),
+        };
       },
     });
   }
@@ -281,8 +330,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           logInfo('IntervalsWebhook', `Ignoring athlete ${event.athlete_id}: not signed in or not invited`);
           return;
         }
-        // Only the owner has an analysis routine for now.
-        if (!queue || principal.key !== OWNER_PRINCIPAL_KEY) return;
+        if (!queue || !(await routineFor(principal))) return;
         await queue.enqueueActivity(principal.key, String(activityId));
         queue.kick();
       },
@@ -373,6 +421,14 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
 
     callback(req) {
       return new Response(renderWhoopCallbackPage(new URL(req.url).searchParams), { headers: HTML_HEADERS });
+    },
+
+    async whoopConnectStart(req) {
+      return web?.whoopConnect ? web.whoopConnect.start(req) : notFound();
+    },
+
+    async whoopConnectCallback(req) {
+      return web?.whoopConnect ? web.whoopConnect.callback(req) : notFound();
     },
 
     workoutAnalysisQueue,

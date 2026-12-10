@@ -455,7 +455,7 @@ export class WhoopClient {
         accessToken: this.tokens.accessToken,
         refreshToken: this.tokens.refreshToken,
         expiresAt: this.tokens.tokenExpiresAt,
-      });
+      }, this.config.tokenScope);
       if (!retry.success) {
         return { access: false, refresh: false };
       }
@@ -464,8 +464,8 @@ export class WhoopClient {
     }
 
     const [access, refresh] = await Promise.all([
-      getWhoopAccessToken(),
-      getWhoopRefreshToken(),
+      getWhoopAccessToken(this.config.tokenScope),
+      getWhoopRefreshToken(this.config.tokenScope),
     ]);
 
     if (!access && !refresh) {
@@ -563,10 +563,10 @@ export class WhoopClient {
     logDebug('Whoop', `Token expired, attempting refresh with lock ID: ${lockId}`);
 
     // Record the current token version before attempting refresh
-    const versionBeforeRefresh = await getRefreshTokenVersion();
+    const versionBeforeRefresh = await getRefreshTokenVersion(this.config.tokenScope);
 
     // Try to acquire the lock
-    const lockAcquired = await acquireRefreshLock(lockId);
+    const lockAcquired = await acquireRefreshLock(lockId, this.config.tokenScope);
 
     if (lockAcquired) {
       // We got the lock - perform the refresh
@@ -574,7 +574,7 @@ export class WhoopClient {
       try {
         await this.performTokenRefresh(lockId);
       } finally {
-        await releaseRefreshLock(lockId);
+        await releaseRefreshLock(lockId, this.config.tokenScope);
       }
     } else {
       // Another process is refreshing - wait and check for fresh token
@@ -600,7 +600,7 @@ export class WhoopClient {
       }
 
       // Check if the token version has changed (indicating successful refresh)
-      const currentVersion = await getRefreshTokenVersion();
+      const currentVersion = await getRefreshTokenVersion(this.config.tokenScope);
       if (currentVersion > versionBeforeRefresh) {
         const reSynced = await this.syncFromRedis();
         if (reSynced.access) {
@@ -618,13 +618,13 @@ export class WhoopClient {
     // Exhausted wait attempts - try to refresh ourselves
     logDebug('Whoop', 'Wait timeout, attempting our own refresh...');
     const lockId = generateLockId();
-    const lockAcquired = await acquireRefreshLock(lockId);
+    const lockAcquired = await acquireRefreshLock(lockId, this.config.tokenScope);
 
     if (lockAcquired) {
       try {
         await this.performTokenRefresh(lockId);
       } finally {
-        await releaseRefreshLock(lockId);
+        await releaseRefreshLock(lockId, this.config.tokenScope);
       }
     } else {
       // Still can't get lock - one more check for fresh tokens
@@ -653,7 +653,7 @@ export class WhoopClient {
     // If Redis has nothing AND we've already rotated tokens this process, the in-memory
     // refresh token is almost certainly the previous (single-use, now-invalidated) value;
     // bail rather than burn it on a guaranteed 400.
-    const storedRefreshToken = this.unpersistedTokens ? null : await getWhoopRefreshToken();
+    const storedRefreshToken = this.unpersistedTokens ? null : await getWhoopRefreshToken(this.config.tokenScope);
     let refreshToken: string;
     let tokenSource: string;
     if (this.unpersistedTokens) {
@@ -826,7 +826,7 @@ export class WhoopClient {
       accessToken: this.tokens.accessToken,
       refreshToken: this.tokens.refreshToken,
       expiresAt: this.tokens.tokenExpiresAt,
-    });
+    }, this.config.tokenScope);
     if (storeResult.success) {
       this.unpersistedTokens = false;
       logDebug('Whoop', `Tokens stored in Redis, version: ${storeResult.version}`);
@@ -902,7 +902,7 @@ export class WhoopClient {
       logDebug('Whoop', `Got 401 on ${endpoint}, invalidating token and retrying...`);
 
       // Invalidate the cached access token to force refresh
-      await invalidateWhoopAccessToken();
+      await invalidateWhoopAccessToken(this.config.tokenScope);
 
       // Reset in-memory token expiry to force refresh
       this.tokens = { ...this.tokens, tokenExpiresAt: 0 };
