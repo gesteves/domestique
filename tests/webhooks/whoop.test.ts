@@ -1,6 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import express from 'express';
-import { createServer as createHttpServer, type Server } from 'http';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHmac } from 'crypto';
 import { FakeRedis } from './fake-redis.js';
 
@@ -12,6 +10,7 @@ vi.mock('../../src/utils/redis.js', () => ({
 import {
   createWhoopWebhookHandler,
   isFreshTimestamp,
+  MAX_BODY_BYTES,
   verifyWhoopSignature,
   type WhoopEventHandlers,
 } from '../../src/webhooks/whoop.js';
@@ -25,14 +24,6 @@ function sign(body: string, timestamp: string, secret = SECRET): string {
 
 function payload(overrides: Record<string, unknown> = {}) {
   return { user_id: USER_ID, id: 'w-uuid-1', type: 'workout.updated', trace_id: 'trace-1', ...overrides };
-}
-
-async function listen(app: express.Express): Promise<{ server: Server; url: string }> {
-  const server = createHttpServer(app);
-  await new Promise<void>((resolve) => server.listen(0, () => resolve()));
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-  return { server, url: `http://localhost:${port}/webhooks/whoop` };
 }
 
 describe('verifyWhoopSignature', () => {
@@ -67,28 +58,22 @@ describe('isFreshTimestamp', () => {
 });
 
 describe('createWhoopWebhookHandler', () => {
-  let server: Server;
-  let url: string;
+  let handle: (req: Request) => Promise<Response>;
+  const url = 'http://localhost/webhooks/whoop';
   let whoop: { getUserId: ReturnType<typeof vi.fn> };
   let handler: ReturnType<typeof vi.fn>;
 
   async function start(handlers?: WhoopEventHandlers) {
-    const app = express();
-    app.post(
-      '/webhooks/whoop',
-      express.raw({ type: '*/*' }),
-      createWhoopWebhookHandler({
-        whoop: whoop as any,
-        clientSecret: SECRET,
-        handlers: handlers ?? { 'workout.updated': [handler] },
-      })
-    );
-    ({ server, url } = await listen(app));
+    handle = createWhoopWebhookHandler({
+      whoop: whoop as any,
+      clientSecret: SECRET,
+      handlers: handlers ?? { 'workout.updated': [handler] },
+    });
   }
 
   function post(body: string, headers: Record<string, string> = {}) {
     const ts = String(Date.now());
-    return fetch(url, {
+    return handle(new Request(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -97,7 +82,7 @@ describe('createWhoopWebhookHandler', () => {
         ...headers,
       },
       body,
-    });
+    }));
   }
 
   beforeEach(() => {
@@ -105,10 +90,6 @@ describe('createWhoopWebhookHandler', () => {
     redis.ttls.clear();
     whoop = { getUserId: vi.fn().mockResolvedValue(USER_ID) };
     handler = vi.fn().mockResolvedValue(undefined);
-  });
-
-  afterEach(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
   it('runs the handlers for a signed event from the athlete and answers 200', async () => {
@@ -128,8 +109,16 @@ describe('createWhoopWebhookHandler', () => {
     expect((await post(body, { 'X-WHOOP-Signature': 'nope' })).status).toBe(401);
     const stale = String(Date.now() - 10 * 60_000);
     expect((await post(body, { 'X-WHOOP-Signature-Timestamp': stale, 'X-WHOOP-Signature': sign(body, stale) })).status).toBe(401);
-    const bare = await fetch(url, { method: 'POST', body });
+    const bare = await handle(new Request(url, { method: 'POST', body }));
     expect(bare.status).toBe(401);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('answers 413 for a body over the size limit', async () => {
+    await start();
+    const body = JSON.stringify(payload({ padding: 'x'.repeat(MAX_BODY_BYTES) }));
+
+    expect((await post(body)).status).toBe(413);
     expect(handler).not.toHaveBeenCalled();
   });
 

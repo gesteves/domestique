@@ -1,69 +1,59 @@
-import type { Request, Response, NextFunction } from 'express';
-import { localhostAllowedOrigins } from '@modelcontextprotocol/server';
-import { originValidation } from '@modelcontextprotocol/node';
+import { localhostAllowedOrigins, originValidationResponse } from '@modelcontextprotocol/server';
 import { logError } from '../utils/logger.js';
 
 /**
- * Build Express middleware that validates the `Origin` header, as the
- * 2026-07-28 Streamable HTTP transport requires (DNS rebinding protection).
+ * Validate the `Origin` header, as the 2026-07-28 Streamable HTTP transport
+ * requires (DNS rebinding protection).
  *
  * Requests without an `Origin` (server-to-server connectors like Claude and
  * ChatGPT) pass. Requests with one must come from localhost (e.g. MCP
- * Inspector) or a hostname in `extraHostnames`; anything else gets a 403.
+ * Inspector) or a hostname in `extraHostnames`.
+ *
+ * @returns a 403 response to send, or `undefined` when the request may proceed.
  */
-export function createOriginValidator(
-  extraHostnames: string[] = []
-): (req: Request, res: Response, next: NextFunction) => void {
-  const validate = originValidation([...localhostAllowedOrigins(), ...extraHostnames]);
-  return (req, res, next) => {
-    if (validate(req, res)) next();
-  };
+export function rejectDisallowedOrigin(req: Request, extraHostnames: string[] = []): Response | undefined {
+  return originValidationResponse(req, [...localhostAllowedOrigins(), ...extraHostnames]);
 }
 
 /**
- * Validate MCP authentication token from Authorization header or query parameter.
- * Supports:
+ * Validate the MCP authentication token from the Authorization header or the
+ * `token` query parameter. Supports:
  * - Authorization: Bearer <token> (preferred)
  * - ?token=<token> (for connectors that only accept a URL, e.g. the Claude and
  *   ChatGPT connector setup documented in the README)
+ *
+ * @returns an error response to send, or `undefined` when the token is valid.
  */
-export function validateToken(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
+export function rejectInvalidToken(req: Request): Response | undefined {
   const expectedToken = process.env.MCP_AUTH_TOKEN;
 
   if (!expectedToken) {
     logError('Auth', 'MCP_AUTH_TOKEN environment variable not set');
-    res.status(500).json({ error: 'Server configuration error' });
-    return;
+    return Response.json({ error: 'Server configuration error' }, { status: 500 });
   }
 
   // Try Authorization header first (Bearer token)
   let providedToken: string | undefined;
-  const authHeader = req.headers.authorization;
+  const authHeader = req.headers.get('authorization');
   if (authHeader?.startsWith('Bearer ')) {
     providedToken = authHeader.slice(7);
   }
 
   // Fall back to query parameter for legacy support
   if (!providedToken) {
-    providedToken = req.query.token as string | undefined;
+    providedToken = new URL(req.url).searchParams.get('token') ?? undefined;
   }
 
   if (!providedToken) {
-    res.status(401).json({ error: 'Authentication token required' });
-    return;
+    return Response.json({ error: 'Authentication token required' }, { status: 401 });
   }
 
   // Constant-time comparison to prevent timing attacks
   if (!secureCompare(providedToken, expectedToken)) {
-    res.status(403).json({ error: 'Invalid authentication token' });
-    return;
+    return Response.json({ error: 'Invalid authentication token' }, { status: 403 });
   }
 
-  next();
+  return undefined;
 }
 
 /**

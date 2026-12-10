@@ -9,6 +9,7 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./tsconfig.json:/app/tsconfig.json:ro
+      - ./next.config.ts:/app/next.config.ts:ro
     env_file:
       - .env
     environment:

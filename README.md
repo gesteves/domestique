@@ -151,8 +151,8 @@ Without Docker:
 
 ```bash
 npm install
-npm run dev          # hot reload
-npm run build && npm start
+npm run dev          # Next.js dev server with hot reload
+npm run build && npm start   # production build (standalone server)
 ```
 
 ### Testing with MCP Inspector

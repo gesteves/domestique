@@ -10,10 +10,10 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 # Copy source files
-COPY tsconfig.json ./
+COPY tsconfig.json tsconfig.scripts.json next.config.ts ./
 COPY src/ ./src/
 
-# Build TypeScript
+# Build the Next.js server (.next/standalone) and the operator scripts (dist/)
 RUN npm run build
 
 # Test stage
@@ -41,7 +41,10 @@ COPY package.json package-lock.json ./
 # Install production dependencies only, exactly as pinned in package-lock.json
 RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy built files from builder
+# Copy the standalone Next.js server, its static assets, and the operator
+# scripts (npm run whoop:auth, npm run test:clients) from the builder
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/dist ./dist
 
 # Set ownership to non-root user
@@ -50,7 +53,9 @@ RUN chown -R nodejs:nodejs /app
 # Switch to non-root user
 USER nodejs
 
-# Expose port
+# Expose port. Docker sets HOSTNAME to the container ID, and the standalone
+# server binds to HOSTNAME, so listen on all interfaces explicitly.
+ENV HOSTNAME=0.0.0.0
 EXPOSE 3000
 
 # Health check
@@ -58,4 +63,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
 
 # Start server
-CMD ["node", "dist/index.js"]
+CMD ["node", "server.js"]

@@ -1,0 +1,75 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+const queue = { start: vi.fn() };
+const validateEnvironment = vi.fn();
+
+vi.mock('../../src/auth/middleware.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/auth/middleware.js')>();
+  return {
+    ...actual,
+    validateEnvironment: () => validateEnvironment(),
+    getConfig: vi.fn(() => ({
+      port: 3000,
+      mcpAuthToken: 'test-token',
+      mcpAllowedOrigins: [],
+      intervals: { apiKey: 'k', athleteId: 'i1' },
+      whoop: null,
+      workoutAnalysis: null,
+      trainerRoad: null,
+      googleWeather: null,
+      googleAirQuality: null,
+      googlePollen: null,
+      googleElevation: null,
+      googleGeocoding: null,
+      googleTimezone: null,
+    })),
+  };
+});
+
+vi.mock('../../src/tools/index.js', () => ({
+  ToolRegistry: vi.fn().mockImplementation(function () {
+    return { getWhoopClient: () => null, getIntervalsClient: () => ({}), registerTools: vi.fn() };
+  }),
+}));
+
+import { getApp } from '../../src/http/app.js';
+import { startServer } from '../../src/http/startup.js';
+import { ToolRegistry } from '../../src/tools/index.js';
+
+describe('getApp', () => {
+  it('creates the app once per process', () => {
+    const first = getApp();
+    expect(getApp()).toBe(first);
+    expect(vi.mocked(ToolRegistry)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('startServer', () => {
+  let exit: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    getApp().workoutAnalysisQueue = queue as never;
+  });
+
+  afterEach(() => {
+    exit.mockRestore();
+    getApp().workoutAnalysisQueue = null;
+  });
+
+  it('starts the workout analysis queue sweep', async () => {
+    await startServer();
+    expect(queue.start).toHaveBeenCalledOnce();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('exits with status 1 when the environment is invalid', async () => {
+    validateEnvironment.mockImplementationOnce(() => {
+      throw new Error('Missing required environment variables: MCP_AUTH_TOKEN');
+    });
+    await startServer();
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(queue.start).not.toHaveBeenCalled();
+  });
+});
