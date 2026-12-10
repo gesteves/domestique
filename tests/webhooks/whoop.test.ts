@@ -17,6 +17,7 @@ import {
 
 const SECRET = 'test-whoop-client-secret';
 const USER_ID = 10129;
+const OTHER_USER_ID = 20258;
 
 function sign(body: string, timestamp: string, secret = SECRET): string {
   return createHmac('sha256', secret).update(timestamp).update(body).digest('base64');
@@ -60,12 +61,12 @@ describe('isFreshTimestamp', () => {
 describe('createWhoopWebhookHandler', () => {
   let handle: (req: Request) => Promise<Response>;
   const url = 'http://localhost/webhooks/whoop';
-  let whoop: { getUserId: ReturnType<typeof vi.fn> };
+  let resolvePrincipalKey: ReturnType<typeof vi.fn>;
   let handler: ReturnType<typeof vi.fn>;
 
   async function start(handlers?: WhoopEventHandlers) {
     handle = createWhoopWebhookHandler({
-      whoop: whoop as any,
+      resolvePrincipalKey: resolvePrincipalKey as any,
       clientSecret: SECRET,
       handlers: handlers ?? { 'workout.updated': [handler] },
     });
@@ -88,18 +89,26 @@ describe('createWhoopWebhookHandler', () => {
   beforeEach(() => {
     redis.strings.clear();
     redis.ttls.clear();
-    whoop = { getUserId: vi.fn().mockResolvedValue(USER_ID) };
+    resolvePrincipalKey = vi.fn(async (id: number) => (id === USER_ID ? 'owner' : id === OTHER_USER_ID ? 'user-2' : null));
     handler = vi.fn().mockResolvedValue(undefined);
   });
 
-  it('runs the handlers for a signed event from the athlete and answers 200', async () => {
+  it('runs the handlers for a signed event from the owner and answers 200', async () => {
     await start();
     const response = await post(JSON.stringify(payload()));
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(handler).toHaveBeenCalledExactlyOnceWith(payload());
+    expect(handler).toHaveBeenCalledExactlyOnceWith(payload(), 'owner');
+    expect(resolvePrincipalKey).toHaveBeenCalledWith(USER_ID);
     expect(redis.ttls.get('whoop:webhook:trace-1')).toBe(300);
+  });
+
+  it('passes the principal of the athlete who linked the Whoop user', async () => {
+    await start();
+    const event = payload({ user_id: OTHER_USER_ID });
+    expect((await post(JSON.stringify(event))).status).toBe(200);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(event, 'user-2');
   });
 
   it('answers 401 for a bad signature, missing headers, or a stale timestamp', async () => {
@@ -129,15 +138,17 @@ describe('createWhoopWebhookHandler', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('answers 403 for another Whoop user', async () => {
+  it('answers 200 and does nothing for a Whoop user nobody linked', async () => {
     await start();
     const response = await post(JSON.stringify(payload({ user_id: 999 })));
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, ignored: true });
     expect(handler).not.toHaveBeenCalled();
+    expect(redis.strings.size).toBe(0);
   });
 
-  it('answers 500 when the user check fails, so Whoop retries', async () => {
-    whoop.getUserId.mockRejectedValue(new Error('whoop down'));
+  it('answers 500 when the user lookup fails, so Whoop retries', async () => {
+    resolvePrincipalKey.mockRejectedValue(new Error('whoop down'));
     await start();
     expect((await post(JSON.stringify(payload()))).status).toBe(500);
     expect(handler).not.toHaveBeenCalled();

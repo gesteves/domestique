@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   formatYMDInTimezone,
+  formatYMDFromOffset,
   getTodayInTimezone,
   addDaysToYMD,
   addMonthsToYMD,
@@ -49,6 +50,18 @@ describe('formatYMDInTimezone', () => {
     // We just assert the YMD is correct.
     expect(formatYMDInTimezone(new Date('2024-03-10T07:00:00Z'), 'America/New_York')).toBe('2024-03-10');
     expect(formatYMDInTimezone(new Date('2024-03-10T04:00:00Z'), 'America/New_York')).toBe('2024-03-09');
+  });
+});
+
+describe('formatYMDFromOffset', () => {
+  it('gives the local date under a fixed offset', () => {
+    expect(formatYMDFromOffset('2026-07-10T05:30:00.000Z', '-06:00')).toBe('2026-07-09');
+    expect(formatYMDFromOffset('2026-07-09T20:00:00.000Z', '+0530')).toBe('2026-07-10');
+    expect(formatYMDFromOffset('2026-07-09T23:59:00.000Z', 'Z')).toBe('2026-07-09');
+  });
+
+  it('throws on an offset it cannot read', () => {
+    expect(() => formatYMDFromOffset('2026-07-09T12:00:00Z', 'America/Denver')).toThrow('Unrecognized fixed timezone offset');
   });
 });
 

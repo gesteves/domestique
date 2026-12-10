@@ -265,7 +265,7 @@ export class WhoopApiError extends ApiError {
   }
 }
 
-interface WhoopRecovery {
+export interface WhoopRecovery {
   cycle_id: number;
   sleep_id: number;
   user_id: number;
@@ -282,7 +282,7 @@ interface WhoopRecovery {
   };
 }
 
-interface WhoopSleep {
+export interface WhoopSleep {
   id: number;
   cycle_id: number;
   user_id: number;
@@ -317,7 +317,7 @@ interface WhoopSleep {
   };
 }
 
-interface WhoopCycle {
+export interface WhoopCycle {
   id: number;
   user_id: number;
   created_at: string;
@@ -400,11 +400,19 @@ interface CachedTokenState {
   loadedAt: number;
 }
 
+/** Most pages of cycles {@link WhoopClient.getRawCycles} reads, 25 cycles each. */
+const MAX_CYCLE_PAGES = 40;
+
 /** Result of {@link WhoopClient.getWorkoutById}. */
 export type WhoopWorkoutLookup =
   | { status: 'not_found' }
   | { status: 'unscored' }
-  | { status: 'scored'; workout: StrainActivity };
+  | {
+      status: 'scored';
+      workout: StrainActivity;
+      /** Whoop's unrounded strain score (0–21). */
+      strain: number;
+    };
 
 export class WhoopClient {
   private config: WhoopConfig;
@@ -1248,7 +1256,77 @@ export class WhoopClient {
     if (workout.score_state !== 'SCORED' || !workout.score) {
       return { status: 'unscored' };
     }
-    return { status: 'scored', workout: await this.normalizeWorkout(workout) };
+    return { status: 'scored', workout: await this.normalizeWorkout(workout), strain: workout.score.strain };
+  }
+
+  /**
+   * Get one sleep by its UUID. A recovery webhook carries the UUID of the sleep it scores.
+   * @param sleepId - The Whoop sleep UUID.
+   * @returns The sleep, or null on a 404 or until Whoop has scored it.
+   * @throws WhoopApiError on any other failure.
+   */
+  async getSleepById(sleepId: string): Promise<WhoopSleep | null> {
+    let sleep: WhoopSleep;
+    try {
+      sleep = await this.fetch<WhoopSleep>(`/activity/sleep/${encodeURIComponent(sleepId)}`, undefined, {
+        operation: 'fetch sleep by id',
+        resource: sleepId,
+      });
+    } catch (error) {
+      if (error instanceof WhoopApiError && error.statusCode === 404) return null;
+      throw error;
+    }
+    return sleep.score_state === 'SCORED' ? sleep : null;
+  }
+
+  /**
+   * Get the recovery of a cycle. Whoop v2 has no lookup by recovery ID.
+   * @param cycleId - The Whoop cycle ID.
+   * @returns The recovery, or null on a 404 or until Whoop has scored it.
+   * @throws WhoopApiError on any other failure.
+   */
+  async getRecoveryForCycle(cycleId: number | string): Promise<WhoopRecovery | null> {
+    let recovery: WhoopRecovery;
+    try {
+      recovery = await this.fetch<WhoopRecovery>(
+        `/cycle/${encodeURIComponent(String(cycleId))}/recovery`,
+        undefined,
+        { operation: 'fetch recovery for cycle', resource: String(cycleId) }
+      );
+    } catch (error) {
+      if (error instanceof WhoopApiError && error.statusCode === 404) return null;
+      throw error;
+    }
+    return recovery.score_state === 'SCORED' ? recovery : null;
+  }
+
+  /**
+   * Get the raw cycles that overlap a UTC date range, every page of them.
+   * Stops after {@link MAX_CYCLE_PAGES} pages, or when Whoop repeats a page token.
+   * @param startDate - First day (YYYY-MM-DD), from 00:00 UTC.
+   * @param endDate - Last day (YYYY-MM-DD), to 23:59 UTC.
+   */
+  async getRawCycles(startDate: string, endDate: string): Promise<WhoopCycle[]> {
+    const all: WhoopCycle[] = [];
+    const seenTokens = new Set<string>();
+    let nextToken: string | undefined;
+    for (let page = 0; page < MAX_CYCLE_PAGES; page++) {
+      const params: Record<string, string> = {
+        start: `${startDate}T00:00:00.000Z`,
+        end: `${endDate}T23:59:59.999Z`,
+        limit: '25',
+      };
+      if (nextToken) params.nextToken = nextToken;
+      const response = await this.fetch<{ records: WhoopCycle[]; next_token?: string | null }>('/cycle', params, {
+        operation: 'fetch cycles',
+      });
+      all.push(...response.records);
+      nextToken = response.next_token ?? undefined;
+      if (!nextToken || seenTokens.has(nextToken)) return all;
+      seenTokens.add(nextToken);
+    }
+    logWarn('Whoop', `Stopped paging cycles for ${startDate}..${endDate} after ${MAX_CYCLE_PAGES} pages`);
+    return all;
   }
 
   /**

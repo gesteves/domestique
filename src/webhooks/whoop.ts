@@ -1,6 +1,5 @@
 import { createHmac } from 'crypto';
 import { secureCompare } from '../auth/middleware.js';
-import type { WhoopClient } from '../clients/whoop.js';
 import { getRedisClient } from '../utils/redis.js';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
 
@@ -31,14 +30,18 @@ export interface WhoopWebhookPayload {
  * Work for one event type. It runs before the response, so it must be quick
  * (Whoop wants a 2xx within about a second): enqueue, don't process. A throw
  * answers 500, so Whoop retries the event.
+ * @param principalKey - The athlete the event belongs to: `owner`, or a signed-in user's ID.
  */
-export type WhoopEventHandler = (payload: WhoopWebhookPayload) => Promise<void>;
+export type WhoopEventHandler = (payload: WhoopWebhookPayload, principalKey: string) => Promise<void>;
 
 export type WhoopEventHandlers = Partial<Record<WhoopWebhookEventType, WhoopEventHandler[]>>;
 
 export interface WhoopWebhookDeps {
-  /** Only the user ID is needed: events for any other Whoop user are ignored. */
-  whoop: Pick<WhoopClient, 'getUserId'>;
+  /**
+   * The principal key of the athlete who linked a Whoop user, or null when
+   * nobody did. Events for an unknown Whoop user are acknowledged and ignored.
+   */
+  resolvePrincipalKey: (whoopUserId: number) => Promise<string | null>;
   /** Whoop OAuth client secret, the HMAC signing key. */
   clientSecret: string;
   handlers: WhoopEventHandlers;
@@ -93,9 +96,9 @@ async function readRawBody(req: Request): Promise<Buffer | null> {
  * covers the exact bytes Whoop sent.
  *
  * Responses: 401 bad signature or stale timestamp; 400 malformed payload;
- * 413 oversized body; 403 another Whoop user; 500 when the user check, Redis,
- * or a handler fails (Whoop retries); 200 otherwise, including events with no
- * handler and repeats of a trace ID already handled.
+ * 413 oversized body; 500 when the user lookup, Redis, or a handler fails
+ * (Whoop retries); 200 otherwise, including events for a Whoop user nobody
+ * linked, events with no handler, and repeats of a trace ID already handled.
  */
 export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
   return async (req: Request): Promise<Response> => {
@@ -126,20 +129,19 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
     }
     const payload = parsed;
 
-    let expectedUserId: number;
+    let principalKey: string | null;
     try {
-      expectedUserId = await deps.whoop.getUserId();
+      principalKey = await deps.resolvePrincipalKey(payload.user_id);
     } catch (error) {
-      logWarn('WhoopWebhook', 'Failed to resolve the authenticated Whoop user_id', error);
+      logWarn('WhoopWebhook', `Failed to resolve Whoop user_id=${payload.user_id}`, error);
       return Response.json({ error: 'Unable to verify user identity' }, { status: 500 });
     }
-    if (payload.user_id !== expectedUserId) {
-      logWarn(
+    if (principalKey === null) {
+      logInfo(
         'WhoopWebhook',
-        `Rejecting event for user_id=${payload.user_id} ` +
-        `(expected ${expectedUserId}, type=${payload.type}, trace=${payload.trace_id})`
+        `Ignoring ${payload.type} for unlinked Whoop user_id=${payload.user_id} (trace=${payload.trace_id})`
       );
-      return Response.json({ error: 'user_id does not match configured athlete' }, { status: 403 });
+      return Response.json({ ok: true, ignored: true });
     }
 
     const handlers = deps.handlers[payload.type as WhoopWebhookEventType] ?? [];
@@ -170,10 +172,10 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
       return Response.json({ error: 'Temporarily unavailable' }, { status: 500 });
     }
 
-    logInfo('WhoopWebhook', `Received ${payload.type} (id=${payload.id}, trace=${payload.trace_id})`);
+    logInfo('WhoopWebhook', `Received ${payload.type} for ${principalKey} (id=${payload.id}, trace=${payload.trace_id})`);
     try {
       for (const handler of handlers) {
-        await handler(payload);
+        await handler(payload, principalKey);
       }
     } catch (error) {
       logError('WhoopWebhook', `Handling ${payload.type} (id=${payload.id}) failed`, error);

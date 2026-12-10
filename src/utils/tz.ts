@@ -16,6 +16,26 @@ export function getTodayInTimezone(timezone: string): string {
 }
 
 /**
+ * The local date (YYYY-MM-DD) of a UTC timestamp under a fixed offset such as
+ * Whoop's `timezone_offset`: the offset in force when the event happened,
+ * wherever the athlete is now.
+ * @param timestamp - ISO 8601 timestamp.
+ * @param offset - `Z`, `±HH:MM`, or `±HHMM`.
+ * @throws Error when the offset can't be read.
+ */
+export function formatYMDFromOffset(timestamp: string, offset: string): string {
+  return new Date(new Date(timestamp).getTime() + parseFixedOffsetMs(offset)).toISOString().slice(0, 10);
+}
+
+function parseFixedOffsetMs(offset: string): number {
+  if (offset === 'Z') return 0;
+  const match = /^([+-])(\d{2}):?(\d{2})$/.exec(offset);
+  if (!match) throw new Error(`Unrecognized fixed timezone offset: ${offset}`);
+  const sign = match[1] === '-' ? -1 : 1;
+  return sign * (Number(match[2]) * 60 + Number(match[3])) * 60 * 1000;
+}
+
+/**
  * Add a (possibly negative) number of days to a YYYY-MM-DD string.
  * Operates on UTC components only, so the result is independent of the JS runtime's timezone.
  */

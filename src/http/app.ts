@@ -12,7 +12,7 @@ import { UserSettingsStore, type UserSettings } from '../users/settings.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
 import { logInfo, logError } from '../utils/logger.js';
-import { createWhoopWebhookHandler, type WhoopEventHandlers } from '../webhooks/whoop.js';
+import { createWhoopWebhookHandler, type WhoopEventHandlers, type WhoopWebhookPayload } from '../webhooks/whoop.js';
 import { createIntervalsWebhookHandler } from '../webhooks/intervals.js';
 import {
   OWNER_PRINCIPAL_KEY,
@@ -20,6 +20,8 @@ import {
   type AnalysisTarget,
 } from '../webhooks/workout-analysis-queue.js';
 import { WorkoutAnalysisRoutineClient } from '../clients/workout-analysis-routine.js';
+import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
+import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
 import { renderPrivacyPage } from './privacy-page.js';
 import { renderWhoopCallbackPage } from './callback-page.js';
 
@@ -82,6 +84,8 @@ export interface DomestiqueApp {
   whoopConnectCallback(req: Request): Promise<Response>;
   /** The workout analysis queue, when configured. The caller starts its sweep. */
   workoutAnalysisQueue: WorkoutAnalysisQueue | null;
+  /** The Whoop → Intervals.icu sync queue, when Whoop is configured. The caller starts its sweep. */
+  whoopSyncQueue: WhoopSyncQueue | null;
   /** Sign-in, users and invites; null until `INTERVALS_CLIENT_ID` is set. */
   web: WebServices | null;
   /** Startup work that must finish before serving: database migrations. */
@@ -150,6 +154,14 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     web
       ? web.directory.ownerPrincipal()
       : { key: OWNER_PRINCIPAL_KEY, userId: null, athleteId: config.intervals.athleteId, isOwner: true };
+
+  /** A principal by key, or null when that athlete is gone or no longer invited. */
+  const principalForKey = async (principalKey: string): Promise<Principal | null> =>
+    web
+      ? web.directory.principalForKey(principalKey)
+      : principalKey === OWNER_PRINCIPAL_KEY
+        ? ownerPrincipal()
+        : null;
 
   /** The athlete's saved settings; none for the owner before they've signed in. */
   const settingsFor = async (principal: Principal): Promise<UserSettings> =>
@@ -273,7 +285,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   if ((config.workoutAnalysis && config.whoop) || useIntervalsWebhook) {
     workoutAnalysisQueue = new WorkoutAnalysisQueue({
       resolveTarget: async (principalKey): Promise<AnalysisTarget | null> => {
-        const principal = web ? await web.directory.principalForKey(principalKey) : principalKey === OWNER_PRINCIPAL_KEY ? await ownerPrincipal() : null;
+        const principal = await principalForKey(principalKey);
         if (!principal) return null;
         const routine = await routineFor(principal);
         if (!routine) return null;
@@ -287,27 +299,57 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     });
   }
 
-  // Whoop webhook receiver. It starts the analysis from workout.updated
-  // until the Intervals.icu webhook takes over.
+  // --- Whoop ---------------------------------------------------------------
+  // Every Whoop event of the owner or of an athlete who linked Whoop is
+  // copied into their Intervals.icu custom fields.
+  let whoopSyncQueue: WhoopSyncQueue | null = null;
   let whoopWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   if (config.whoop) {
-    const handlers: WhoopEventHandlers = {};
-    const queue = workoutAnalysisQueue;
-    if (queue && !useIntervalsWebhook) {
-      handlers['workout.updated'] = [
-        async (payload) => {
-          await queue.enqueue(payload.id);
-          queue.kick();
-        },
-      ];
+    const syncQueue = new WhoopSyncQueue({
+      resolveTarget: async (principalKey): Promise<WhoopSyncTarget | null> => {
+        const principal = await principalForKey(principalKey);
+        if (!principal) return null;
+        const registry = await registryFor(principal);
+        const whoop = registry.getWhoopClient();
+        return whoop ? { intervals: registry.getIntervalsClient(), whoop } : null;
+      },
+    });
+    whoopSyncQueue = syncQueue;
+
+    const sync = async (payload: WhoopWebhookPayload, principalKey: string) => {
+      await syncQueue.enqueue(principalKey, payload.type, payload.id);
+      syncQueue.kick();
+    };
+    const handlers: WhoopEventHandlers = {
+      'workout.updated': [sync],
+      'workout.deleted': [sync],
+      'sleep.updated': [sync],
+      'sleep.deleted': [sync],
+      'recovery.updated': [sync],
+      'recovery.deleted': [sync],
+    };
+    // The owner's analysis starts from workout.updated until the
+    // Intervals.icu webhook takes over.
+    const analysisQueue = workoutAnalysisQueue;
+    if (analysisQueue && !useIntervalsWebhook) {
+      handlers['workout.updated']!.push(async (payload, principalKey) => {
+        if (principalKey !== OWNER_PRINCIPAL_KEY) return;
+        await analysisQueue.enqueue(payload.id);
+        analysisQueue.kick();
+      });
     }
+
     whoopWebhookHandler = createWhoopWebhookHandler({
-      whoop: {
-        getUserId: async () => {
-          const whoop = (await registryFor(await ownerPrincipal())).getWhoopClient();
-          if (!whoop) throw new Error('Whoop client unavailable');
-          return whoop.getUserId();
-        },
+      resolvePrincipalKey: async (whoopUserId) => {
+        if (web) {
+          const userId = await web.settings.userForWhoopUser(whoopUserId);
+          const principal = userId ? await web.directory.principalForUser(userId) : null;
+          if (principal) return principal.key;
+        }
+        // The owner's Whoop may be linked only through npm run whoop:auth.
+        const ownerWhoop = (await registryFor(await ownerPrincipal())).getWhoopClient();
+        if (ownerWhoop && (await ownerWhoop.getUserId()) === whoopUserId) return OWNER_PRINCIPAL_KEY;
+        return null;
       },
       clientSecret: config.whoop.clientSecret,
       handlers,
@@ -432,6 +474,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     },
 
     workoutAnalysisQueue,
+    whoopSyncQueue,
     web,
 
     async ready() {

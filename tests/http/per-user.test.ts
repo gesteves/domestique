@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createHmac } from 'crypto';
 import { createApp, type DomestiqueApp } from '../../src/http/app.js';
 import { createDatabase } from '../../src/db/index.js';
 import type { AnalysisTarget, WorkoutAnalysisQueueDeps } from '../../src/webhooks/workout-analysis-queue.js';
+import type { WhoopSyncQueueDeps } from '../../src/webhooks/whoop-sync-queue.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, TEST_BASE_URL as BASE, browser, signIn, stubFetch, type Browser } from '../helpers/browser.js';
 
@@ -11,7 +13,8 @@ vi.mock('../../src/tools/index.js', () => ({
   ToolRegistry: vi.fn().mockImplementation(function (config: Record<string, any>) {
     registryConfigs.push(config);
     return {
-      getWhoopClient: vi.fn(() => null),
+      // The owner's Whoop user is 100 (whoopUsers below).
+      getWhoopClient: vi.fn(() => (config.whoop ? { tokenScope: config.whoop.tokenScope, getUserId: async () => 100 } : null)),
       getIntervalsClient: vi.fn(() => ({ athleteId: config.intervals.athleteId })),
       registerTools: vi.fn(),
     };
@@ -32,6 +35,23 @@ vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) =
     WorkoutAnalysisQueue: vi.fn().mockImplementation(function (deps: WorkoutAnalysisQueueDeps) {
       queue.deps = deps;
       return { enqueue: queue.enqueue, enqueueActivity: queue.enqueueActivity, kick: queue.kick, start: vi.fn(), stop: vi.fn() };
+    }),
+  };
+});
+
+// The Whoop sync queue too.
+const syncQueue = vi.hoisted(() => ({
+  deps: null as WhoopSyncQueueDeps | null,
+  enqueue: vi.fn(),
+  kick: vi.fn(),
+}));
+vi.mock('../../src/webhooks/whoop-sync-queue.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/webhooks/whoop-sync-queue.js')>();
+  return {
+    ...actual,
+    WhoopSyncQueue: vi.fn().mockImplementation(function (deps: WhoopSyncQueueDeps) {
+      syncQueue.deps = deps;
+      return { enqueue: syncQueue.enqueue, kick: syncQueue.kick, start: vi.fn(), stop: vi.fn() };
     }),
   };
 });
@@ -215,6 +235,73 @@ describe('per-athlete integrations', () => {
         [userId, 'i201'],
         ['owner', 'i100'],
       ]);
+    });
+  });
+
+  describe('Whoop webhook', () => {
+    /** Deliver a signed Whoop event for a Whoop user. */
+    function deliver(whoopUserId: number, type = 'sleep.updated', id = 'sleep-uuid') {
+      const body = JSON.stringify({ user_id: whoopUserId, id, type, trace_id: `trace-${whoopUserId}-${type}` });
+      const ts = String(Date.now());
+      return appFetch(`${BASE}/webhooks/whoop`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'X-WHOOP-Signature': createHmac('sha256', 'whoop-secret').update(ts).update(body).digest('base64'),
+          'X-WHOOP-Signature-Timestamp': ts,
+        },
+        body,
+      });
+    }
+
+    it('queues the sync for the athlete who linked the Whoop user', async () => {
+      const { userId } = await signInFriend();
+      await app.web!.settings.saveWhoopConnection(userId, 200);
+
+      expect((await deliver(200)).status).toBe(200);
+      expect((await deliver(200, 'workout.updated', 'workout-uuid')).status).toBe(200);
+
+      expect(syncQueue.enqueue.mock.calls).toEqual([
+        [userId, 'sleep.updated', 'sleep-uuid'],
+        [userId, 'workout.updated', 'workout-uuid'],
+      ]);
+      // The Intervals.icu webhook starts the analysis, never a friend's Whoop.
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('ignores a Whoop user nobody linked, and one whose athlete lost their invite', async () => {
+      const { userId } = await signInFriend();
+      await app.web!.settings.saveWhoopConnection(userId, 200);
+      await app.web!.directory.removeInvite(ATHLETES.friend.id);
+
+      for (const whoopUserId of [200, 999]) {
+        const res = await deliver(whoopUserId);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ok: true, ignored: true });
+      }
+      expect(syncQueue.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("queues the owner's events by their Whoop user, linked from the environment", async () => {
+      expect((await deliver(100)).status).toBe(200);
+      expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith('owner', 'sleep.updated', 'sleep-uuid');
+    });
+
+    it("targets the athlete's own Intervals.icu and Whoop, and nobody without Whoop", async () => {
+      const { userId } = await signInFriend();
+      expect(await syncQueue.deps!.resolveTarget(userId)).toBeNull();
+
+      await app.web!.settings.saveWhoopConnection(userId, 200);
+      app.web!.invalidate(userId);
+      expect(await syncQueue.deps!.resolveTarget(userId)).toMatchObject({
+        intervals: { athleteId: 'i2' },
+        whoop: { tokenScope: userId },
+      });
+      expect(await syncQueue.deps!.resolveTarget('owner')).toMatchObject({
+        intervals: { athleteId: 'i1' },
+        whoop: { tokenScope: undefined },
+      });
+      expect(await syncQueue.deps!.resolveTarget('no-such-user')).toBeNull();
     });
   });
 
