@@ -2837,6 +2837,28 @@ describe('IntervalsClient', () => {
       expect(trends.data[0].custom_fields).toEqual([{ name: 'Caffeine', value: '200 mg' }]);
     });
 
+    it('tells whether the athlete created a wellness or activity field', async () => {
+      route({
+        '/custom-item': [
+          { id: 1, type: 'INPUT_FIELD', name: 'Whoop Strain', content: { code: 'WhoopStrain' } },
+          { id: 2, type: 'ACTIVITY_FIELD', name: 'Whoop Workout Strain', content: { code: 'WhoopWorkoutStrain' } },
+        ],
+      });
+
+      expect(await client.hasCustomField('wellness', 'WhoopStrain')).toBe(true);
+      expect(await client.hasCustomField('activity', 'WhoopWorkoutStrain')).toBe(true);
+      expect(await client.hasCustomField('activity', 'WhoopStrain')).toBe(false);
+      expect(await client.hasCustomField('wellness', 'WhoopRecovery')).toBe(false);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws, rather than guessing, when the custom fields or the timezone cannot be read', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 500, text: () => Promise.resolve('') });
+      await expect(client.hasCustomField('wellness', 'WhoopStrain')).rejects.toThrow();
+      await expect(client.getAthleteTimezoneStrict()).rejects.toThrow();
+      expect(await client.getAthleteTimezone()).toBe('UTC');
+    });
+
     it('adds model values, load priority and warmup/cooldown to sport settings', async () => {
       route({
         '/sport-settings': [

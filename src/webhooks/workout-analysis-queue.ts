@@ -6,7 +6,7 @@ import {
   type WorkoutAnalysisRoutineClient,
 } from '../clients/workout-analysis-routine.js';
 import { findMatchingIntervalsActivity } from '../utils/activity-matcher.js';
-import { getRedisClient } from '../utils/redis.js';
+import { RedisRetryQueue, requireRedis, type RetryOutcome } from './redis-retry-queue.js';
 import { addDaysToYMD } from '../utils/tz.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import type { ActivityType } from '../types/index.js';
@@ -38,31 +38,6 @@ const MAX_WORKOUT_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 const FIRED_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** Give up on a workout this long after its first webhook. */
 const RETRY_WINDOW_MS = 6 * 60 * 60 * 1000;
-/** Wait before each retry, in minutes; the last entry repeats. */
-const BACKOFF_MINUTES = [1, 2, 5, 10, 15, 30, 30, 60];
-/** How long a claimed entry stays hidden from other sweeps (and other machines). */
-const LEASE_MS = 10 * 60 * 1000;
-const SWEEP_INTERVAL_MS = 60 * 1000;
-const SWEEP_BATCH = 20;
-
-/**
- * Moves a due member's score to the lease deadline, only if it is still due.
- * Returns 1 for the one caller that wins the claim.
- */
-const CLAIM_SCRIPT = `
-local score = redis.call("zscore", KEYS[1], ARGV[1])
-if score and tonumber(score) <= tonumber(ARGV[2]) then
-  redis.call("zadd", KEYS[1], ARGV[3], ARGV[1])
-  return 1
-end
-return 0`;
-
-interface PendingMeta {
-  firstSeenAt: number;
-  attempts: number;
-}
-
-type AttemptOutcome = 'fired' | 'drop' | 'retry';
 
 /** What an analysis needs for one athlete. */
 export interface AnalysisTarget {
@@ -115,11 +90,18 @@ function describe(entry: Entry): string {
  */
 export class WorkoutAnalysisQueue {
   private readonly now: () => number;
-  private timer: NodeJS.Timeout | null = null;
-  private sweeping: Promise<void> | null = null;
+  private readonly queue: RedisRetryQueue;
 
   constructor(private readonly deps: WorkoutAnalysisQueueDeps) {
     this.now = deps.now ?? Date.now;
+    this.queue = new RedisRetryQueue({
+      keyPrefix: 'workout_analysis',
+      scope: SCOPE,
+      retryWindowMs: RETRY_WINDOW_MS,
+      attempt: (member) => this.attempt(parseMember(member)),
+      describe: (member) => describe(parseMember(member)),
+      now: this.now,
+    });
   }
 
   /**
@@ -128,13 +110,7 @@ export class WorkoutAnalysisQueue {
    * @throws when Redis is unavailable, so the webhook answers non-2xx and Whoop retries.
    */
   async enqueue(whoopId: string): Promise<void> {
-    const redis = await requireRedis();
-    const now = this.now();
-    const added = await redis.zAdd(PENDING_KEY, { score: now, value: whoopId }, { condition: 'NX' });
-    if (added === 1) {
-      await this.writeMeta(whoopId, { firstSeenAt: now, attempts: 0 });
-      logInfo(SCOPE, `Queued Whoop workout ${whoopId}`);
-    }
+    await this.queue.enqueue(whoopId);
   }
 
   /**
@@ -142,96 +118,35 @@ export class WorkoutAnalysisQueue {
    * @throws when Redis is unavailable, so the webhook answers non-2xx and Intervals.icu retries.
    */
   async enqueueActivity(principalKey: string, activityId: string): Promise<void> {
-    const redis = await requireRedis();
-    const now = this.now();
-    const member = activityMember(principalKey, activityId);
-    const added = await redis.zAdd(PENDING_KEY, { score: now, value: member }, { condition: 'NX' });
-    if (added === 1) {
-      await this.writeMeta(member, { firstSeenAt: now, attempts: 0 });
-      logInfo(SCOPE, `Queued activity ${activityId}`);
-    }
+    await this.queue.enqueue(activityMember(principalKey, activityId));
   }
 
   /** Start the periodic sweep, with one sweep at once. */
   start(): void {
-    if (this.timer) return;
-    this.kick();
-    this.timer = setInterval(() => this.kick(), SWEEP_INTERVAL_MS);
-    this.timer.unref();
+    this.queue.start();
   }
 
   /** Stop the periodic sweep. */
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.queue.stop();
   }
 
   /** Run a sweep in the background, unless one is already running. */
   kick(): void {
-    void this.sweep().catch((error) => logWarn(SCOPE, 'Sweep failed', error));
+    this.queue.kick();
   }
 
-  /**
-   * Attempt every due entry this process can claim. Concurrent calls share
-   * one sweep.
-   */
+  /** Attempt every due entry this process can claim. Concurrent calls share one sweep. */
   sweep(): Promise<void> {
-    if (!this.sweeping) {
-      this.sweeping = this.runSweep().finally(() => {
-        this.sweeping = null;
-      });
-    }
-    return this.sweeping;
+    return this.queue.sweep();
   }
 
-  private async runSweep(): Promise<void> {
-    const redis = await requireRedis();
-    const now = this.now();
-    const due = await redis.zRangeByScore(PENDING_KEY, 0, now, {
-      LIMIT: { offset: 0, count: SWEEP_BATCH },
-    });
-    for (const member of due) {
-      const claimed = await redis.eval(CLAIM_SCRIPT, {
-        keys: [PENDING_KEY],
-        arguments: [member, String(now), String(now + LEASE_MS)],
-      });
-      if (claimed !== 1) continue;
-      await this.process(parseMember(member));
-    }
-  }
-
-  /** Make one attempt for a claimed entry, then remove or reschedule it. */
-  private async process(entry: Entry): Promise<void> {
-    const redis = await requireRedis();
-    const { member } = entry;
-    let outcome: AttemptOutcome;
-    try {
-      outcome = entry.kind === 'whoop' ? await this.attemptWhoop(entry.whoopId) : await this.attemptActivity(entry);
-    } catch (error) {
-      logWarn(SCOPE, `Attempt for ${describe(entry)} failed`, error);
-      outcome = 'retry';
-    }
-
-    if (outcome !== 'retry') {
-      await this.remove(member);
-      return;
-    }
-
-    const now = this.now();
-    const meta = (await this.readMeta(member)) ?? { firstSeenAt: now, attempts: 0 };
-    const attempts = meta.attempts + 1;
-    if (now - meta.firstSeenAt >= RETRY_WINDOW_MS) {
-      logWarn(SCOPE, `Giving up on ${describe(entry)} after ${attempts} attempts`);
-      await this.remove(member);
-      return;
-    }
-    const waitMinutes = BACKOFF_MINUTES[Math.min(attempts, BACKOFF_MINUTES.length) - 1];
-    await redis.zAdd(PENDING_KEY, { score: now + waitMinutes * 60_000, value: member });
-    await this.writeMeta(member, { firstSeenAt: meta.firstSeenAt, attempts });
+  private attempt(entry: Entry): Promise<RetryOutcome> {
+    return entry.kind === 'whoop' ? this.attemptWhoop(entry.whoopId) : this.attemptActivity(entry);
   }
 
   /** An Intervals.icu activity: check it, then fire. */
-  private async attemptActivity(entry: Extract<Entry, { kind: 'activity' }>): Promise<AttemptOutcome> {
+  private async attemptActivity(entry: Extract<Entry, { kind: 'activity' }>): Promise<RetryOutcome> {
     const { principalKey, activityId } = entry;
     const target = await this.deps.resolveTarget(principalKey);
     if (!target) {
@@ -263,7 +178,7 @@ export class WorkoutAnalysisQueue {
   }
 
   /** The owner's Whoop workout: wait for scoring, match it to an Intervals.icu activity, then fire. */
-  private async attemptWhoop(whoopId: string): Promise<AttemptOutcome> {
+  private async attemptWhoop(whoopId: string): Promise<RetryOutcome> {
     const target = await this.deps.resolveTarget(OWNER_PRINCIPAL_KEY);
     if (!target?.whoop) {
       logInfo(SCOPE, `Whoop workout ${whoopId} has no analysis routine or Whoop client — dropping`);
@@ -307,7 +222,7 @@ export class WorkoutAnalysisQueue {
   }
 
   /** Claim the activity's once-only key and fire the routine. */
-  private async fire(target: AnalysisTarget, activityId: string, claimedBy: string, note = ''): Promise<AttemptOutcome> {
+  private async fire(target: AnalysisTarget, activityId: string, claimedBy: string, note = ''): Promise<RetryOutcome> {
     const redis = await requireRedis();
     const key = firedKey(activityId);
     const claimed = await redis.set(key, claimedBy, {
@@ -334,38 +249,6 @@ export class WorkoutAnalysisQueue {
     }
 
     logInfo(SCOPE, `Workout analysis started for activity ${activityId}${note}`);
-    return 'fired';
+    return 'done';
   }
-
-  private async remove(member: string): Promise<void> {
-    const redis = await requireRedis();
-    await redis.zRem(PENDING_KEY, member);
-    await redis.del(metaKey(member));
-  }
-
-  private async readMeta(member: string): Promise<PendingMeta | null> {
-    const redis = await requireRedis();
-    const raw = await redis.get(metaKey(member));
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as PendingMeta;
-    } catch {
-      return null;
-    }
-  }
-
-  private async writeMeta(member: string, meta: PendingMeta): Promise<void> {
-    const redis = await requireRedis();
-    // Outlives the retry window so the give-up check always has firstSeenAt.
-    const ttlSeconds = Math.ceil((RETRY_WINDOW_MS + LEASE_MS) / 1000) + 24 * 60 * 60;
-    await redis.set(metaKey(member), JSON.stringify(meta), {
-      expiration: { type: 'EX', value: ttlSeconds },
-    });
-  }
-}
-
-async function requireRedis() {
-  const redis = await getRedisClient();
-  if (!redis) throw new Error('Redis is not configured');
-  return redis;
 }

@@ -100,6 +100,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </a>
             </>
           )}
+          {web.whoopConnect && (
+            <p className="mt-3 text-sm leading-relaxed text-gray-600">
+              Whoop strain, sleep performance and recovery are copied into the Intervals.icu custom fields{' '}
+              <code>WhoopStrain</code>, <code>WhoopSleepPerformance</code>, <code>WhoopRecovery</code> (wellness) and{' '}
+              <code>WhoopWorkoutStrain</code> (activity), for each of them you create.
+            </p>
+          )}
         </Section>
 
         <Section title="TrainerRoad">

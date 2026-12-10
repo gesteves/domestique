@@ -1062,6 +1062,15 @@ export class IntervalsClient {
   }
 
   /**
+   * The athlete's IANA timezone, like {@link getAthleteTimezone} but with no
+   * UTC fallback, for writes that a wrong date would corrupt.
+   * @throws IntervalsApiError when the profile can't be read.
+   */
+  async getAthleteTimezoneStrict(): Promise<string> {
+    return this.fetchTimezone();
+  }
+
+  /**
    * Get the athlete's timezone from their profile.
    * Cached after first successful fetch; defaults to UTC on error (and retries
    * on the next call rather than caching the fallback).
@@ -1239,6 +1248,19 @@ export class IntervalsClient {
       const units = item.content?.units;
       return [{ code, name: item.name, ...(typeof units === 'string' && units.trim() ? { units: units.trim() } : {}) }];
     });
+  }
+
+  /**
+   * Whether the athlete has created a custom field. Memoized with the other
+   * custom fields.
+   * @param kind - `wellness` or `activity`.
+   * @param code - The field's code, as API payloads key it.
+   * @throws IntervalsApiError when the definitions can't be read.
+   */
+  async hasCustomField(kind: 'wellness' | 'activity', code: string): Promise<boolean> {
+    const type = kind === 'wellness' ? 'INPUT_FIELD' : 'ACTIVITY_FIELD';
+    const items = await this.fetchCustomItemsCached();
+    return items.some((item) => item.type === type && item.content?.code === code);
   }
 
   /**

@@ -961,6 +961,13 @@ describe('WhoopClient', () => {
       expect(result.workout.id).toBe(workout.id);
       expect(result.workout.activity_type).toBe('Cycling');
       expect(result.workout.strain_score).toBe(12.4);
+      expect(result.strain).toBe(12.4);
+    });
+
+    it('returns the unrounded strain beside the normalized workout', async () => {
+      mockFetch.mockResolvedValueOnce(createMockOkResponse({ ...workout, score: { ...workout.score, strain: 12.43718 } }));
+      const result = await client.getWorkoutById(workout.id);
+      expect(result.status === 'scored' && result.strain).toBe(12.43718);
     });
 
     it('returns unscored for a workout Whoop has not scored yet', async () => {
@@ -978,6 +985,74 @@ describe('WhoopClient', () => {
     it('throws on other errors', async () => {
       mockFetch.mockResolvedValueOnce({ ok: false, status: 500, text: () => Promise.resolve('') });
       await expect(client.getWorkoutById(workout.id)).rejects.toThrow();
+    });
+  });
+
+  describe('getSleepById', () => {
+    const sleep = { id: 'sleep-uuid', cycle_id: 77, nap: false, score_state: 'SCORED', end: '2024-12-15T12:00:00Z', timezone_offset: '-05:00', score: {} };
+
+    it('returns a scored sleep', async () => {
+      mockFetch.mockResolvedValueOnce(createMockOkResponse(sleep));
+      expect(await client.getSleepById('sleep-uuid')).toEqual(sleep);
+      expect(mockFetch.mock.calls[0][0]).toContain('/activity/sleep/sleep-uuid');
+    });
+
+    it('returns null for an unscored sleep or a 404, and throws on other errors', async () => {
+      mockFetch.mockResolvedValueOnce(createMockOkResponse({ ...sleep, score_state: 'PENDING_SCORE' }));
+      expect(await client.getSleepById('sleep-uuid')).toBeNull();
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: () => Promise.resolve('') });
+      expect(await client.getSleepById('sleep-uuid')).toBeNull();
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, text: () => Promise.resolve('') });
+      await expect(client.getSleepById('sleep-uuid')).rejects.toThrow();
+    });
+  });
+
+  describe('getRecoveryForCycle', () => {
+    it("returns the cycle's scored recovery", async () => {
+      const recovery = { cycle_id: 77, score_state: 'SCORED', score: { recovery_score: 64 } };
+      mockFetch.mockResolvedValueOnce(createMockOkResponse(recovery));
+      expect(await client.getRecoveryForCycle(77)).toEqual(recovery);
+      expect(mockFetch.mock.calls[0][0]).toContain('/cycle/77/recovery');
+    });
+
+    it('returns null for an unscored recovery or a 404', async () => {
+      mockFetch.mockResolvedValueOnce(createMockOkResponse({ cycle_id: 77, score_state: 'UNSCORABLE' }));
+      expect(await client.getRecoveryForCycle(77)).toBeNull();
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: () => Promise.resolve('') });
+      expect(await client.getRecoveryForCycle(77)).toBeNull();
+    });
+  });
+
+  describe('getRawCycles', () => {
+    const page = (ids: number[], next_token?: string) =>
+      createMockOkResponse({ records: ids.map((id) => ({ id, score_state: 'SCORED' })), next_token });
+
+    it('reads every page over the UTC date range', async () => {
+      mockFetch.mockResolvedValueOnce(page([3, 2], 'tok-1')).mockResolvedValueOnce(page([1]));
+
+      const cycles = await client.getRawCycles('2024-12-14', '2024-12-16');
+
+      expect(cycles.map((c) => c.id)).toEqual([3, 2, 1]);
+      const first = new URL(mockFetch.mock.calls[0][0]);
+      expect(first.pathname).toContain('/cycle');
+      expect(first.searchParams.get('start')).toBe('2024-12-14T00:00:00.000Z');
+      expect(first.searchParams.get('end')).toBe('2024-12-16T23:59:59.999Z');
+      expect(first.searchParams.has('nextToken')).toBe(false);
+      expect(new URL(mockFetch.mock.calls[1][0]).searchParams.get('nextToken')).toBe('tok-1');
+    });
+
+    it('stops when Whoop repeats a page token', async () => {
+      mockFetch.mockResolvedValue(page([1], 'same'));
+      const cycles = await client.getRawCycles('2024-12-14', '2024-12-16');
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(cycles).toHaveLength(2);
+    });
+
+    it('stops after 40 pages', async () => {
+      let n = 0;
+      mockFetch.mockImplementation(async () => page([n], `tok-${n++}`));
+      await client.getRawCycles('2024-12-14', '2024-12-16');
+      expect(mockFetch).toHaveBeenCalledTimes(40);
     });
   });
 

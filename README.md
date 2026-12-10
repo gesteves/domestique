@@ -12,6 +12,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Heat strain and heat adaptation score from a [CORE Body Temperature](https://corebodytemp.com/) sensor
 - Weather, AQI, and pollen forecasts up to 9 days out for Intervals.icu weather locations or any geocoded place
 - Starts a Claude Code workout analysis routine once for each new swim, ride, or run, from Intervals.icu or Whoop webhooks
+- Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
 - Sign in with Intervals.icu, so a few invited athletes can connect their own accounts through OAuth
 
 **Note:** Workouts imported from Strava can't be analyzed due to API restrictions. Sync them from Zwift, Garmin Connect, Dropbox, etc. instead.
@@ -149,7 +150,20 @@ The server refreshes tokens automatically thereafter.
 
 ### Whoop Webhook
 
-In the same Whoop developer app, set the webhook URL to `https://{FLY_APP_NAME}.fly.dev/webhooks/whoop` with model version v2. Requests are verified with `WHOOP_CLIENT_SECRET`. A `workout.updated` event for a scored swim, ride, or run from the last two days is matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity. Other events are acknowledged and ignored.
+In the same Whoop developer app, set the webhook URL to `https://{FLY_APP_NAME}.fly.dev/webhooks/whoop` with model version v2. Requests are verified with `WHOOP_CLIENT_SECRET`. Events are handled for the owner and for each athlete who linked Whoop on `/settings`; events for anyone else are acknowledged and ignored.
+
+Each event copies Whoop's numbers into that athlete's Intervals.icu custom fields:
+
+| Field | Type | Written on |
+|---|---|---|
+| `WhoopStrain` | Wellness | Day strain, for the day of a workout, sleep, or recovery |
+| `WhoopSleepPerformance` | Wellness | Sleep performance, for the day the sleep ended (not naps) |
+| `WhoopRecovery` | Wellness | Recovery score, for the day its sleep ended |
+| `WhoopWorkoutStrain` | Activity | Workout strain, on the matching Intervals.icu activity |
+
+Create the fields you want under Settings → Custom Fields in Intervals.icu, with these exact codes; missing ones are skipped.
+
+Until the Intervals.icu webhook is set up, a `workout.updated` event for the owner's scored swim, ride, or run from the last two days is also matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity.
 
 ### Sign-in and invites
 

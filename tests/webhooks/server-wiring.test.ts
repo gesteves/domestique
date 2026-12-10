@@ -44,6 +44,7 @@ vi.mock('../../src/tools/index.js', () => ({
 import { createApp } from '../../src/http/app.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { PENDING_KEY } from '../../src/webhooks/workout-analysis-queue.js';
+import { WHOOP_SYNC_KEY_PREFIX } from '../../src/webhooks/whoop-sync-queue.js';
 
 describe('server wiring for the Whoop webhook', () => {
   let appFetch: ReturnType<typeof createAppFetch>;
@@ -55,7 +56,7 @@ describe('server wiring for the Whoop webhook', () => {
     appFetch = createAppFetch(createApp());
   });
 
-  it('verifies the HMAC over the raw body and queues the workout', async () => {
+  it('verifies the HMAC over the raw body and queues the workout for the sync and the analysis', async () => {
     // Odd spacing: a re-serialized JSON body would not match this signature.
     const body = `{ "user_id": ${USER_ID},  "id": "w-1", "type": "workout.updated", "trace_id": "t-1" }`;
     const ts = String(Date.now());
@@ -80,6 +81,11 @@ describe('server wiring for the Whoop webhook', () => {
     await vi.waitFor(async () => {
       expect(fakeWhoop.getWorkoutById).toHaveBeenCalledWith('w-1');
       expect(await redis.zScore(PENDING_KEY, 'w-1')).toBeNull();
+    });
+    // The sync queue has it too, for the owner. This fake Intervals.icu
+    // client can't serve the sync, so the entry waits for a retry.
+    await vi.waitFor(async () => {
+      expect(await redis.zScore(`${WHOOP_SYNC_KEY_PREFIX}:pending`, 'owner|workout.updated|w-1')).toBeGreaterThan(Date.now());
     });
   });
 

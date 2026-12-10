@@ -4,9 +4,9 @@ import { getApp } from './app.js';
 
 /**
  * Process startup: error reporting, environment validation, a summary of the
- * configured integrations, and the workout analysis queue sweep. Exits the
- * process when the environment is invalid, so a misconfigured deploy fails
- * its health check instead of serving errors.
+ * configured integrations, and the workout analysis and Whoop sync queue
+ * sweeps. Exits the process when the environment is invalid, so a
+ * misconfigured deploy fails its health check instead of serving errors.
  */
 export async function startServer(): Promise<void> {
   try {
@@ -36,6 +36,10 @@ export async function startServer(): Promise<void> {
     if (queue) {
       queue.start();
       logInfo('Server', 'Workout analysis queue started');
+    }
+    if (app.whoopSyncQueue) {
+      app.whoopSyncQueue.start();
+      logInfo('Server', 'Whoop sync queue started');
     }
     logInfo('Server', `MCP endpoint: http://localhost:${config.port}/mcp`);
   } catch (error) {

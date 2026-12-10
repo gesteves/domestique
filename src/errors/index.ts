@@ -264,6 +264,15 @@ export class IntervalsApiError extends ApiError {
 }
 
 /**
+ * True for an Intervals.icu 422 on a write. Intervals.icu answers 422 when a
+ * payload names a custom field the athlete hasn't created; other bad payloads
+ * get a 400.
+ */
+export function isMissingCustomFieldError(error: unknown): error is IntervalsApiError {
+  return error instanceof IntervalsApiError && error.statusCode === 422;
+}
+
+/**
  * Error thrown when TrainerRoad API/iCal calls fail.
  */
 export class TrainerRoadApiError extends ApiError {
