@@ -827,6 +827,30 @@ export interface FitnessMetrics {
   atl_load?: number; // Weighted contribution to ATL from this day's training
 }
 
+/** Training load rolled up into a Monday-to-Sunday week. */
+export interface WeeklyTrainingLoad {
+  week_start: string;
+  end_date: string;
+  ctl: number;
+  atl: number;
+  tsb: number;
+  ctl_change: number;
+  load: number;
+  projected?: boolean;
+}
+
+/** Domestique's projection of CTL/ATL/TSB from planned workouts. */
+export interface TrainingLoadProjection {
+  start_date: string;
+  end_date: string;
+  planned_workouts: number;
+  planned_load: number;
+  workouts_without_load: number;
+  end_ctl: number;
+  end_atl: number;
+  end_tsb: number;
+}
+
 // Activity matching result
 export interface MatchedActivity {
   intervals_workout?: NormalizedWorkout;
@@ -953,6 +977,43 @@ export interface SportSettings {
 
   // Pace zones
   pace_zones?: PaceZone[];
+
+  /** W' from the sport settings */
+  w_prime?: string;
+  /** Pmax from the sport settings */
+  pmax?: string;
+  /** Order in which Intervals.icu picks a data source to compute training load */
+  load_priority?: string[];
+  /** Default warmup length for planned workouts */
+  warmup?: string;
+  /** Default cooldown length for planned workouts */
+  cooldown?: string;
+}
+
+/** A weekly target from the Intervals.icu calendar. */
+export interface WeeklyTarget {
+  week_start: string;
+  name?: string;
+  sport?: ActivityType;
+  load?: number;
+  time?: string;
+  distance?: string;
+}
+
+/** Daily forecast for the locations the athlete has set up, for one day. */
+export interface PlanDayWeather {
+  date: string;
+  locations: Array<{ location: string } & Omit<DailyForecastSummary, 'moon_events'>>;
+}
+
+/** A piece of gear from Intervals.icu. */
+export interface GearItem {
+  name: string;
+  type?: string;
+  distance?: string;
+  time?: string;
+  activities?: number;
+  retired?: boolean;
 }
 
 // Complete athlete profile
@@ -976,6 +1037,12 @@ export interface AthleteProfile {
   unit_preferences: UnitPreferences;
   /** Height, weight, and max HR as recorded by Whoop. Only present when Whoop is connected */
   whoop_body_measurements?: WhoopBodyMeasurements;
+  /** Season start dates from the Intervals.icu calendar, oldest first */
+  seasons?: Array<{ name: string; start_date: string }>;
+  /** Gear in Intervals.icu */
+  gear?: GearItem[];
+  /** Custom wellness fields defined in Intervals.icu */
+  custom_wellness_fields?: Array<{ name: string; units?: string }>;
 }
 
 // Sport settings response for get_sports_settings tool
@@ -1000,6 +1067,10 @@ export interface DailyTrainingLoad {
   ramp_rate?: number; // Weekly CTL change rate
   ctl_load?: number; // Weighted contribution to CTL from this day's training
   atl_load?: number; // Weighted contribution to ATL from this day's training
+  /** Planned load for a projected day */
+  planned_load?: number;
+  /** True for days after today, projected by Domestique from planned workouts */
+  projected?: boolean;
 }
 
 export type CTLTrend = 'increasing' | 'stable' | 'decreasing';
@@ -1022,7 +1093,9 @@ export interface TrainingLoadTrends {
   period: Period;
   sport: string;
   summary: TrainingLoadSummary;
-  data: DailyTrainingLoad[];
+  data?: DailyTrainingLoad[];
+  weeks?: WeeklyTrainingLoad[];
+  projection?: TrainingLoadProjection;
 }
 
 // ============================================
@@ -1086,6 +1159,8 @@ interface WellnessFields {
 
   // Custom metrics
   heat_adaptation_score?: string;
+  /** Values of the athlete's custom wellness fields, by display name */
+  custom_fields?: Array<{ name: string; value: string | number | boolean }>;
 
   // Per-field source attribution: which configured provider feeds each
   // present wellness field (garmin/whoop/oura). Only populated when at least
@@ -1113,6 +1188,8 @@ export interface WellnessData extends WellnessFields {}
 export interface WellnessTrends {
   period: Period;
   data: DailyWellness[];
+  /** Average and spread of HRV, resting HR and sleep over the period */
+  summary?: WellnessStatsSummary;
 }
 
 // ============================================
@@ -1274,6 +1351,8 @@ export interface DailySummary {
     whoop: { recovery: WhoopRecoveryData | null; sleep: WhoopSleepData | null } | null;
     /** Intervals.icu wellness for today, with its per-field `sources` map */
     wellness: WellnessData | null;
+    /** 42-day average and spread of HRV, resting HR and sleep, to judge today's values against */
+    baseline?: WellnessStatsSummary | null;
   };
   load: {
     /** CTL/ATL/TSB from Intervals.icu */
@@ -1909,6 +1988,98 @@ export interface ActivityTotalsResponse {
   by_sport: {
     [sport: string]: SportTotals;
   };
+  /** Averages of the main wellness metrics over the range */
+  wellness?: WellnessAverages;
+  /** One row per week, month or year, when group_by is set */
+  rows?: ActivityTotalsRow[];
+}
+
+/** One day of a week review: planned workouts paired with completed ones. */
+export interface PeriodReviewDay {
+  date: string;
+  planned: Array<{
+    name: string;
+    sport?: ActivityType;
+    source: PlannedWorkout['source'];
+    expected_load?: number;
+    expected_duration?: string;
+    status: 'completed' | 'missed' | 'today' | 'upcoming';
+    activity_id?: string;
+  }>;
+  completed: Array<{
+    id: string;
+    name?: string;
+    sport?: ActivityType;
+    duration?: string;
+    load?: number;
+    planned: boolean;
+  }>;
+}
+
+/** Headline totals of a period used for comparisons. */
+export interface PeriodTotalsComparison {
+  start_date: string;
+  end_date: string;
+  activities: number;
+  duration: string;
+  distance: string;
+  load: number;
+  /** Change from this period to the reviewed one */
+  change: {
+    activities: number;
+    duration: string;
+    distance: string;
+    load: number;
+  };
+}
+
+/** get_period_review response. */
+export interface PeriodReview {
+  period: Period;
+  kind: 'week' | 'month' | 'year';
+  /** True when the period hasn't ended yet; totals cover it through today */
+  in_progress?: boolean;
+  totals?: ActivityTotalsResponse['totals'];
+  by_sport?: ActivityTotalsResponse['by_sport'];
+  wellness?: WellnessAverages;
+  weeks?: ActivityTotalsRow[];
+  compared_to?: {
+    previous_period?: PeriodTotalsComparison;
+    same_period_last_year?: PeriodTotalsComparison;
+  };
+  fitness?: {
+    start_ctl: number;
+    end_ctl: number;
+    ctl_change: number;
+    end_atl: number;
+    end_tsb: number;
+    peak_ctl: number;
+    peak_ctl_date: string;
+  };
+  races: Race[];
+  annotations: Annotation[];
+  training_phase?: TrainingPhase | null;
+  days?: PeriodReviewDay[];
+}
+
+/** Averages of the main wellness metrics over a period. */
+export interface WellnessAverages {
+  average_sleep?: string;
+  average_hrv?: string;
+  average_resting_hr?: string;
+  average_weight?: string;
+}
+
+/** Totals for one week, month or year of a range. */
+export interface ActivityTotalsRow {
+  /** First day of the week (Monday), month or year */
+  start_date: string;
+  activities: number;
+  duration: string;
+  distance: string;
+  climbing?: string;
+  load: number;
+  wellness?: WellnessAverages;
 }
 
 /** Response of get_activity_streams. */
@@ -1939,4 +2110,20 @@ export interface ActivityPowerHR {
   hr_lag?: string;
   warmup_excluded?: string;
   cooldown_excluded?: string;
+}
+
+/** Average, spread and day count of one wellness metric over a range. */
+export interface WellnessMetricStats {
+  average: string;
+  stddev?: string;
+  days: number;
+}
+
+/** Averages and spread of the main wellness metrics over a range. */
+export interface WellnessStatsSummary {
+  start_date: string;
+  end_date: string;
+  hrv?: WellnessMetricStats;
+  resting_hr?: WellnessMetricStats;
+  sleep?: WellnessMetricStats;
 }

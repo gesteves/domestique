@@ -355,7 +355,7 @@ export class ToolRegistry {
     register({
       name: 'get_todays_summary',
       title: "Today's Summary",
-      description: `One-shot snapshot of the user's status today, grouped by question: \`overview\` (training phase, races, calendar annotations, planned vs. completed workout counts and TSS), \`readiness\` (Whoop recovery and sleep alongside Intervals.icu wellness), \`load\` (CTL/ATL/TSB and Whoop day strain), \`workouts\` (planned and completed, with matched Whoop strain), and a compact \`weather\` forecast for the user's configured locations. \`data_status\` explains any missing section (not configured, fetch failed, or no data yet). Always prefer this for any "today's" data question — recovery, sleep, strain, workouts, or readiness — over assembling the same picture from individual tools. Completed workouts come in the list shape; call \`get_workout_details\` (or the today's-activities tool) for intervals, notes, and weather. State changes throughout the day, so re-call rather than relying on a previous response. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE}`,
+      description: `One-shot snapshot of the user's status today, grouped by question: \`overview\` (training phase, races, calendar annotations, planned vs. completed workout counts and TSS), \`readiness\` (Whoop recovery and sleep alongside Intervals.icu wellness, with a 42-day \`baseline\` of HRV, resting HR and sleep to judge today against), \`load\` (CTL/ATL/TSB and Whoop day strain), \`workouts\` (planned and completed, with matched Whoop strain), and a compact \`weather\` forecast for the user's configured locations. \`data_status\` explains any missing section (not configured, fetch failed, or no data yet). Always prefer this for any "today's" data question — recovery, sleep, strain, workouts, or readiness — over assembling the same picture from individual tools. Completed workouts come in the list shape; call \`get_workout_details\` (or the today's-activities tool) for intervals, notes, and weather. State changes throughout the day, so re-call rather than relying on a previous response. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE}`,
       inputSchema: {},
       outputSchema: schemas.todaysSummaryOutputSchema,
       annotations: READ_ONLY,
@@ -392,7 +392,7 @@ export class ToolRegistry {
     register({
       name: 'get_athlete_profile',
       title: 'Athlete Profile',
-      description: `Returns the athlete's static profile from Intervals.icu — name, location, timezone, gender, date of birth, age, and unit preferences — plus Whoop's height, weight, and max HR when Whoop is connected. Useful for personalizing references to the user (e.g., distinguishing their workout notes from a coach's), framing age-relative fitness or HR zones, and confirming the unit system in use. Domestique already formats every unit-bearing field server-side per the athlete's preferences, so do not re-convert returned values unless asked.`,
+      description: `Returns the athlete's static profile from Intervals.icu — name, location, timezone, gender, date of birth, age, unit preferences, season start dates, gear with lifetime totals, and custom wellness fields — plus Whoop's height, weight, and max HR when Whoop is connected. Useful for personalizing references to the user (e.g., distinguishing their workout notes from a coach's), framing age-relative fitness or HR zones, and confirming the unit system in use. Domestique already formats every unit-bearing field server-side per the athlete's preferences, so do not re-convert returned values unless asked.`,
       inputSchema: {},
       outputSchema: schemas.athleteProfileOutputSchema,
       annotations: READ_ONLY,
@@ -502,7 +502,7 @@ export class ToolRegistry {
     register({
       name: 'get_wellness_trends',
       title: 'Wellness Trends',
-      description: `Daily Intervals.icu wellness over a date range: HRV, resting HR, sleep (duration / score / quality), SpO2, blood pressure, body composition, subjective scores (mood, fatigue, soreness, stress), nutrition, steps, and any other metric the athlete has recorded. Each day carries a \`sources\` map naming the provider feeding each present field (typically garmin / oura / whoop), so when Whoop is also connected you can reconcile the same metric across platforms against the parallel \`whoop.*\` data exposed by Whoop-backed tools. Date parameters accept ISO YYYY-MM-DD or natural language; only days with recorded data are returned.`,
+      description: `Daily Intervals.icu wellness over a date range: HRV, resting HR, sleep (duration / score / quality), SpO2, blood pressure, body composition, subjective scores (mood, fatigue, soreness, stress), nutrition, steps, custom wellness fields (by name, in \`custom_fields\`), and any other metric the athlete has recorded. \`summary\` gives the average and standard deviation of HRV, resting HR and sleep over the range, from Intervals.icu. Each day carries a \`sources\` map naming the provider feeding each present field (typically garmin / oura / whoop), so when Whoop is also connected you can reconcile the same metric across platforms against the parallel \`whoop.*\` data exposed by Whoop-backed tools. Date parameters accept ISO YYYY-MM-DD or natural language; only days with recorded data are returned.`,
       inputSchema: {
         oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
         newest: z.string().optional().describe('End date (defaults to today)'),
@@ -516,15 +516,16 @@ export class ToolRegistry {
     register({
       name: 'get_activity_totals',
       title: 'Activity Totals',
-      description: `Aggregate training totals over a date range — duration, distance, climbing, training load, calories — broken down per sport, with HR/power/pace zone distributions for each. Use for volume summaries (last 90 days, last year), polarized-vs-threshold balance checks, or cross-sport comparisons. Optional \`sports\` array filters which disciplines are included. Zone names reflect the athlete's current sport settings (e.g., "Endurance", "Sweet Spot"); date parameters accept ISO YYYY-MM-DD or natural language. Totals include activities imported from Strava, but their zones can't be read: \`activities_without_zones\` says how many are left out of the zone distributions.`,
+      description: `Aggregate training totals over a date range — duration, distance, climbing, training load, calories — broken down per sport, with HR/power/pace zone distributions for each. Use for volume summaries (last 90 days, last year), polarized-vs-threshold balance checks, or cross-sport comparisons. Optional \`sports\` array filters which disciplines are included. Zone names reflect the athlete's current sport settings (e.g., "Endurance", "Sweet Spot"); date parameters accept ISO YYYY-MM-DD or natural language. Totals include activities imported from Strava, but their zones can't be read: \`activities_without_zones\` says how many are left out of the zone distributions. \`wellness\` gives average sleep, HRV, resting HR and weight over the range; pass \`group_by\` (week, month, year) for a row per period.`,
       inputSchema: {
         oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
         newest: z.string().optional().describe('End date (defaults to today)'),
         sports: z.array(z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength'])).optional().describe('Filter to specific sports. If blank, returns all sports.'),
+        group_by: z.enum(['week', 'month', 'year']).optional().describe('Also return one row per week (starting Monday), month or year, with wellness averages for each'),
       },
       outputSchema: schemas.activityTotalsOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest: string; newest?: string; sports?: ('cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength')[] }) =>
+      handler: async (args: { oldest: string; newest?: string; sports?: ('cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength')[]; group_by?: 'week' | 'month' | 'year' }) =>
         this.historicalTools.getActivityTotals(args),
     });
 
@@ -532,7 +533,7 @@ export class ToolRegistry {
     register({
       name: 'get_upcoming_activities',
       title: 'Upcoming Activities',
-      description: `Planned workouts and races in a future date range. Workouts are merged from TrainerRoad and Intervals.icu (TrainerRoad wins on duplicates because it carries more detail); races come from Intervals.icu (single-discipline races, with native A/B/C priority) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — race \`description\` often carries the race priority (A/B/C) and course notes, so read it before recommending training adjustments. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE}`,
+      description: `Planned workouts and races in a future date range. Workouts are merged from TrainerRoad and Intervals.icu (TrainerRoad wins on duplicates because it carries more detail); races come from Intervals.icu (single-discipline races, with native A/B/C priority) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — race \`description\` often carries the race priority (A/B/C) and course notes, so read it before recommending training adjustments. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE}`,
       inputSchema: {
         oldest: z.string().optional().describe('Start date (defaults to today; e.g., "2024-01-01", "tomorrow")'),
         newest: z.string().optional().describe('End date (defaults to 7 days from start)'),
@@ -541,8 +542,18 @@ export class ToolRegistry {
       },
       outputSchema: schemas.upcomingActivitiesOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest?: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength'; type?: 'workouts' | 'races' }) =>
-        this.planningTools.getUpcomingActivities(args),
+      handler: async (args: { oldest?: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength'; type?: 'workouts' | 'races' }) => {
+        const upcoming = await this.planningTools.getUpcomingActivities(args);
+        // Forecasts for days with something planned, within the forecast window.
+        const dates = [...upcoming.workouts, ...upcoming.races].map((e) => e.scheduled_for.slice(0, 10));
+        const weather = await Promise.resolve()
+          .then(() => this.currentTools.getPlanWeather(dates))
+          .catch((e) => {
+            logWarn('ToolRegistry', 'Error fetching weather for upcoming activities', e);
+            return [];
+          });
+        return weather?.length ? { ...upcoming, weather } : upcoming;
+      },
       hints: [trainerroadSyncHint],
     });
 
@@ -738,16 +749,31 @@ export class ToolRegistry {
     // ============================================
 
     register({
+      name: 'get_period_review',
+      title: 'Period Review',
+      description: `Review of a calendar week (Monday to Sunday), month or year in one call: totals by sport (time, distance, load, zones), wellness averages, CTL/ATL/TSB change, races, TrainerRoad training phase and calendar annotations, and headline totals compared with the previous period and the same period a year earlier. Months and years add weekly rows. A week adds each day's planned workouts (TrainerRoad and Intervals.icu) paired with the completed ones, marked completed, missed, today or upcoming. \`date\` is any day in the period (defaults to today, so \`period: 'week'\` reviews this week so far); use "last week", "last month" and the like for the previous one. A period in progress is compared with the same number of days of the others.`,
+      inputSchema: {
+        period: z.enum(['week', 'month', 'year']).describe('Kind of period to review'),
+        date: z.string().optional().describe('Any date in the period (e.g., "2024-11-15", "last week", "last month"). Defaults to today'),
+      },
+      outputSchema: schemas.periodReviewOutputSchema,
+      annotations: READ_ONLY,
+      handler: async (args: { period: 'week' | 'month' | 'year'; date?: string }) =>
+        this.historicalTools.getPeriodReview(args),
+    });
+
+    register({
       name: 'get_training_load_trends',
       title: 'Training Load Trends',
-      description: `Daily CTL (fitness), ATL (fatigue), and TSB (form) over a date range, plus ramp rate and ACWR (acute:chronic workload ratio) for injury-risk assessment. Use this to spot fitness/form/fatigue trends, gate training progression on safe ramp rates, or correlate load against recovery or completed work. Date parameters accept ISO YYYY-MM-DD or natural language ("42 days ago", "last quarter"); newest defaults to today.`,
+      description: `Daily CTL (fitness), ATL (fatigue), and TSB (form) over a date range, plus ramp rate and ACWR (acute:chronic workload ratio) for injury-risk assessment. Use this to spot fitness/form/fatigue trends, gate training progression on safe ramp rates, or correlate load against recovery or completed work. Pass \`granularity: 'week'\` for weekly rows (end-of-week values and CTL change) instead of daily ones. When \`newest\` is in the future, days after today are projected from the planned TrainerRoad and Intervals.icu workouts and flagged \`projected\`, and \`projection\` gives the end-of-range CTL/ATL/TSB. Projections are Domestique's estimate, assuming every planned workout is done as planned. Date parameters accept ISO YYYY-MM-DD or natural language ("42 days ago", "last quarter"); newest defaults to today.`,
       inputSchema: {
         oldest: z.string().describe('Start date (e.g., "2024-01-01", "42 days ago")'),
-        newest: z.string().optional().describe('End date (defaults to today)'),
+        newest: z.string().optional().describe('End date (defaults to today). A future date adds projected days'),
+        granularity: z.enum(['day', 'week']).optional().describe('Daily rows (default) or weekly rows'),
       },
       outputSchema: schemas.trainingLoadTrendsOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest: string; newest?: string }) =>
+      handler: async (args: { oldest: string; newest?: string; granularity?: 'day' | 'week' }) =>
         this.historicalTools.getTrainingLoadTrends(args),
     });
 

@@ -14,6 +14,8 @@ import type {
   AthleteProfile,
   SportSettings,
   SportSettingsResponse,
+  GearItem,
+  WeeklyTarget,
   UnitPreferences,
   UnitSystem,
   WeightUnit,
@@ -51,6 +53,7 @@ import { normalizeActivityType } from '../utils/activity-matcher.js';
 import {
   formatDuration,
   formatDistance,
+  formatLargeDuration,
   formatDurationLabel,
   formatSpeed,
   formatPace,
@@ -86,7 +89,7 @@ import {
   formatStress,
   formatHydration,
 } from '../utils/format-units.js';
-import { getTodayInTimezone, buildPeriod } from '../utils/tz.js';
+import { getTodayInTimezone, addDaysToYMD, buildPeriod } from '../utils/tz.js';
 import { localStringToISO8601WithTimezone } from '../utils/date-formatting.js';
 import {
   calculateHeatMetrics,
@@ -319,6 +322,23 @@ interface IntervalsSportSettings {
   pace_units?: string;
   pace_zones?: number[];
   pace_zone_names?: string[];
+  load_order?: string;
+  warmup_time?: number;
+  cooldown_time?: number;
+  w_prime?: number;
+  p_max?: number;
+}
+
+/** Gear item from GET /athlete/{id}/gear. */
+interface IntervalsGear {
+  id?: string;
+  type?: string;
+  name?: string;
+  distance?: number; // meters
+  time?: number; // seconds
+  activities?: number;
+  retired?: string | null;
+  component?: boolean;
 }
 
 // Zone time entry from Intervals.icu
@@ -626,9 +646,39 @@ const WELLNESS_API_TO_OUTPUT_KEY: Record<string, string> = {
   CoreHeatAdaptationScore: 'heat_adaptation_score',
 };
 
+/**
+ * Values of custom fields on a raw activity or wellness record, by display
+ * name. Numbers are rounded and carry the field's units when it has them.
+ */
+function customFieldValues(
+  raw: Record<string, unknown>,
+  codes: string[],
+  definitions: CustomFieldDefinition[]
+): Array<{ name: string; value: string | number | boolean }> | undefined {
+  const byCode = new Map(definitions.map((d) => [d.code, d]));
+  const fields: Array<{ name: string; value: string | number | boolean }> = [];
+  for (const code of codes) {
+    const definition = byCode.get(code);
+    const value = raw[code];
+    if (!definition) continue;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) continue;
+      const rounded = roundTo(value, 2) ?? value;
+      fields.push({ name: definition.name, value: definition.units ? `${rounded} ${definition.units}` : rounded });
+    } else if (typeof value === 'string' || typeof value === 'boolean') {
+      if (value === '') continue;
+      fields.push({ name: definition.name, value });
+    }
+  }
+  return fields.length > 0 ? fields : undefined;
+}
+
 interface IntervalsEvent {
   id: number;
   uid?: string;
+  load_target?: number | null;
+  time_target?: number | null;
+  distance_target?: number | null;
   start_date_local: string;
   end_date_local?: string;
   name: string;
@@ -1095,6 +1145,56 @@ export class IntervalsClient {
   }
 
   /**
+   * Get the athlete's gear (bikes, shoes, etc.), excluding components, with
+   * retired gear flagged. Distance and time are lifetime totals.
+   */
+  async getGear(): Promise<GearItem[]> {
+    const gear = await this.fetch<IntervalsGear[]>('/gear', undefined, { operation: 'fetch gear' });
+    return (gear ?? [])
+      .filter((g) => !g.component && g.name)
+      .map((g) => ({
+        name: g.name!,
+        ...(g.type ? { type: g.type } : {}),
+        ...(g.distance ? { distance: formatDistance(g.distance / 1000, false) } : {}),
+        ...(g.time ? { time: formatLargeDuration(g.time) } : {}),
+        ...(g.activities != null ? { activities: g.activities } : {}),
+        ...(g.retired ? { retired: true } : {}),
+      }));
+  }
+
+  /**
+   * Get the athlete's season start dates (SEASON_START calendar entries),
+   * oldest first, from ten years back to a year ahead.
+   */
+  async getSeasons(): Promise<Array<{ name: string; start_date: string }>> {
+    const timezone = await this.getAthleteTimezone();
+    const today = getTodayInTimezone(timezone);
+    const events = await this.fetch<IntervalsEvent[]>('/events', {
+      oldest: addDaysToYMD(today, -3653),
+      newest: addDaysToYMD(today, 366),
+      category: 'SEASON_START',
+    });
+    return (events ?? [])
+      .filter((e) => e.start_date_local)
+      .map((e) => ({ name: e.name || 'Season', start_date: e.start_date_local.slice(0, 10) }))
+      .sort((a, b) => a.start_date.localeCompare(b.start_date));
+  }
+
+  /**
+   * Get the athlete's custom wellness fields (custom items of type
+   * INPUT_FIELD) with the code they're stored under on wellness records.
+   */
+  async getWellnessCustomFields(): Promise<CustomFieldDefinition[]> {
+    const items = await this.fetchCustomItemsCached();
+    return items.flatMap((item) => {
+      const code = item.content?.code;
+      if (item.type !== 'INPUT_FIELD' || typeof code !== 'string' || !code || !item.name) return [];
+      const units = item.content?.units;
+      return [{ code, name: item.name, ...(typeof units === 'string' && units.trim() ? { units: units.trim() } : {}) }];
+    });
+  }
+
+  /**
    * Get the athlete's custom activity fields (type ACTIVITY_FIELD) with the
    * code they're stored under on activities. Memoized; returns [] on error so
    * activity normalization never fails because of it.
@@ -1253,6 +1353,16 @@ export class IntervalsClient {
         );
       }
     }
+
+    // Model values, load priority and default warmup/cooldown
+    if (settings.w_prime) result.w_prime = formatEnergyKJ(settings.w_prime / 1000);
+    if (settings.p_max) result.pmax = formatPower(settings.p_max);
+    if (settings.load_order) {
+      const names: Record<string, string> = { POWER: 'power', HR: 'heart rate', PACE: 'pace' };
+      result.load_priority = settings.load_order.split('_').map((part) => names[part] ?? part.toLowerCase());
+    }
+    if (settings.warmup_time) result.warmup = formatDuration(settings.warmup_time);
+    if (settings.cooldown_time) result.cooldown = formatDuration(settings.cooldown_time);
 
     // Pace zones
     if (settings.pace_zones && settings.pace_zone_names && settings.threshold_pace && settings.pace_units) {
@@ -2092,6 +2202,33 @@ export class IntervalsClient {
   }
 
   /**
+   * Get weekly targets (TARGET calendar entries) for weeks overlapping the
+   * range. A target's date is the first day of its week, so the query starts
+   * six days early.
+   */
+  async getWeeklyTargets(rangeStart: string, rangeEnd: string): Promise<WeeklyTarget[]> {
+    const events = await this.fetch<IntervalsEvent[]>('/events', {
+      oldest: addDaysToYMD(rangeStart, -6),
+      newest: rangeEnd,
+      category: 'TARGET',
+    });
+    return (events ?? [])
+      .filter((e) => e.start_date_local)
+      .map((e) => {
+        const sport = this.activityTypeToSport(e.type);
+        return {
+          week_start: e.start_date_local.slice(0, 10),
+          ...(e.name ? { name: e.name } : {}),
+          ...(sport ? { sport } : {}),
+          ...(e.load_target ? { load: e.load_target } : {}),
+          ...(e.time_target ? { time: formatDuration(e.time_target) } : {}),
+          ...(e.distance_target ? { distance: formatDistance(e.distance_target / 1000, sport === 'Swimming') } : {}),
+        };
+      })
+      .sort((a, b) => a.week_start.localeCompare(b.week_start));
+  }
+
+  /**
    * Get races (priority A, B, or C) scheduled within the given range. ICU's
    * `category` field carries first-class race priority as `RACE_A`/`RACE_B`/
    * `RACE_C`, so we filter at the API level and map directly.
@@ -2359,6 +2496,8 @@ export class IntervalsClient {
       // Use single-date endpoint - returns actual values, not null
       const data = await this.fetch<IntervalsWellness>(`/wellness/${today}`);
       const wellness = this.mapWellnessData(data);
+      const customFields = await this.resolveWellnessCustomFields(data);
+      if (customFields) wellness.custom_fields = customFields;
       if (!this.hasWellnessData(wellness)) return null;
       return await this.attachWellnessSources(wellness);
     } catch {
@@ -2396,12 +2535,17 @@ export class IntervalsClient {
     });
 
     // Map all entries and filter to only those with wellness data
-    const mapped: DailyWellness[] = wellness
-      .map((w) => ({
-        date: w.id,
-        ...this.mapWellnessData(w),
-      }))
-      .filter((w) => Object.keys(w).length > 1); // More than just 'date'
+    const withCustomFields = await Promise.all(
+      wellness.map(async (w) => {
+        const customFields = await this.resolveWellnessCustomFields(w);
+        return {
+          date: w.id,
+          ...this.mapWellnessData(w),
+          ...(customFields ? { custom_fields: customFields } : {}),
+        };
+      })
+    );
+    const mapped: DailyWellness[] = withCustomFields.filter((w) => Object.keys(w).length > 1); // More than just 'date'
 
     // Attach per-day source map. The provider-keys config is constant for the
     // range (one HTTP call, memoized), but the *present-fields* subset varies
@@ -2429,23 +2573,27 @@ export class IntervalsClient {
     );
     if (candidates.length === 0) return undefined;
 
-    const definitions = await this.getActivityCustomFields();
-    const byCode = new Map(definitions.map((d) => [d.code, d]));
-    const fields: Array<{ name: string; value: string | number | boolean }> = [];
-    for (const code of candidates) {
-      const definition = byCode.get(code);
-      const value = raw[code];
-      if (!definition) continue;
-      if (typeof value === 'number') {
-        if (!Number.isFinite(value)) continue;
-        const rounded = roundTo(value, 2) ?? value;
-        fields.push({ name: definition.name, value: definition.units ? `${rounded} ${definition.units}` : rounded });
-      } else if (typeof value === 'string' || typeof value === 'boolean') {
-        if (value === '') continue;
-        fields.push({ name: definition.name, value });
-      }
+    return customFieldValues(raw, candidates, await this.getActivityCustomFields());
+  }
+
+  /**
+   * Values of the athlete's custom wellness fields on a wellness record, by
+   * display name, leaving out the ones emitted under their own names.
+   */
+  private async resolveWellnessCustomFields(
+    wellness: IntervalsWellness
+  ): Promise<Array<{ name: string; value: string | number | boolean }> | undefined> {
+    const raw = wellness as unknown as Record<string, unknown>;
+    const candidates = Object.keys(raw).filter(
+      (key) => /^[A-Z][A-Za-z0-9]*$/.test(key) && !(key in WELLNESS_API_TO_OUTPUT_KEY) && raw[key] != null
+    );
+    if (candidates.length === 0) return undefined;
+    try {
+      return customFieldValues(raw, candidates, await this.getWellnessCustomFields());
+    } catch (error) {
+      logWarn('Intervals', 'Error fetching custom wellness fields; wellness will omit custom_fields', error);
+      return undefined;
     }
-    return fields.length > 0 ? fields : undefined;
   }
 
   private async normalizeActivity(

@@ -29,6 +29,8 @@ import type {
   UpdateActivityResponse,
   UpdateHeatAdaptationScoreInput,
   UpdateHeatAdaptationScoreResponse,
+  WeeklyTarget,
+  PlanDayWeather,
 } from '../types/index.js';
 import type { GetUpcomingActivitiesInput } from './types.js';
 
@@ -41,6 +43,8 @@ export interface UpcomingActivitiesResponse {
   races: Race[];
   annotations: Annotation[];
   training_phase: TrainingPhase | null;
+  weekly_targets?: WeeklyTarget[];
+  weather?: PlanDayWeather[];
 }
 
 const ANNOTATION_INPUT_TO_API = {
@@ -159,6 +163,7 @@ export class PlanningTools {
       trainingPhase,
       intervalsRaces,
       trainerroadRaces,
+      weeklyTargets,
     ] = await Promise.all([
       fetchAndMergePlannedWorkouts(
         this.intervals,
@@ -199,6 +204,12 @@ export class PlanningTools {
             return [] as Race[];
           })
         : Promise.resolve([] as Race[]),
+      Promise.resolve()
+        .then(() => this.intervals.getWeeklyTargets(startDateStr, endDateStr))
+        .catch((e) => {
+          logWarn('PlanningTools', 'Error fetching Intervals.icu weekly targets for upcoming activities', e);
+          return [] as WeeklyTarget[];
+        }),
     ]);
 
     const annotations = mergeAnnotations(intervalsAnnotations, [
@@ -231,6 +242,7 @@ export class PlanningTools {
       races: type === 'workouts' ? [] : racesInRange,
       annotations,
       training_phase: trainingPhase,
+      ...(weeklyTargets?.length ? { weekly_targets: weeklyTargets } : {}),
     };
   }
 

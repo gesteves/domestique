@@ -37,6 +37,26 @@ describe('PlanningTools', () => {
     vi.useRealTimers();
   });
 
+  describe('getUpcomingActivities weekly targets', () => {
+    it('adds Intervals.icu weekly targets and tolerates their failure', async () => {
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getAnnotations).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getRaces).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getWeeklyTargets).mockResolvedValue([
+        { week_start: '2024-12-16', sport: 'Cycling', load: 450 },
+      ]);
+
+      const tools = new PlanningTools(mockIntervalsClient, null);
+      const result = await tools.getUpcomingActivities({ oldest: '2024-12-16', newest: '2024-12-22' });
+      expect(result.weekly_targets).toEqual([{ week_start: '2024-12-16', sport: 'Cycling', load: 450 }]);
+      expect(mockIntervalsClient.getWeeklyTargets).toHaveBeenCalledWith('2024-12-16', '2024-12-22');
+
+      vi.mocked(mockIntervalsClient.getWeeklyTargets).mockRejectedValue(new Error('down'));
+      const withoutTargets = await tools.getUpcomingActivities({ oldest: '2024-12-16', newest: '2024-12-22' });
+      expect(withoutTargets.weekly_targets).toBeUndefined();
+    });
+  });
+
   describe('getUpcomingActivities', () => {
     const trainerroadWorkouts: PlannedWorkout[] = [
       {

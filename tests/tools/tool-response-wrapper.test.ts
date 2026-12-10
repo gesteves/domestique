@@ -199,7 +199,7 @@ describe('Tool Response Wrapper', () => {
 
   describe('tool registration', () => {
     it('should register all expected tools', () => {
-      expect(registeredHandlers.size).toBe(26);
+      expect(registeredHandlers.size).toBe(27);
 
       // Verify key tools are registered
       expect(registeredHandlers.has('get_todays_summary')).toBe(true);
@@ -217,6 +217,7 @@ describe('Tool Response Wrapper', () => {
       expect(registeredHandlers.has('get_training_load_trends')).toBe(true);
       expect(registeredHandlers.has('get_workout_details')).toBe(true);
       expect(registeredHandlers.has('get_activity_streams')).toBe(true);
+      expect(registeredHandlers.has('get_period_review')).toBe(true);
       expect(registeredHandlers.has('get_power_curve')).toBe(true);
       expect(registeredHandlers.has('get_pace_curve')).toBe(true);
       expect(registeredHandlers.has('get_hr_curve')).toBe(true);

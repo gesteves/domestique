@@ -505,6 +505,34 @@ describe('HistoricalTools', () => {
       ],
     };
 
+    it('adds a summary of HRV, resting HR and sleep over the period', async () => {
+      vi.mocked(mockIntervalsClient.getWellnessTrends).mockResolvedValue(mockWellnessTrendsFull);
+      vi.mocked(mockIntervalsClient.getTotals).mockResolvedValue({
+        totals: { wellness: { hrv: { count: 2, avg: 40.3, stddev: 1.8 }, restingHR: { count: 0 } } },
+      });
+
+      const result = await tools.getWellnessTrends({ oldest: '2024-12-08', newest: '2024-12-15' });
+
+      expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(
+        expect.objectContaining({ oldest: '2024-12-08', newest: '2024-12-15', groupBy: 'all' })
+      );
+      expect(result.summary).toEqual({
+        start_date: '2024-12-08',
+        end_date: '2024-12-15',
+        hrv: { average: '40 ms', stddev: '2 ms', days: 2 },
+      });
+      expect(result.data).toEqual(mockWellnessTrendsFull.data);
+    });
+
+    it('leaves the summary out when it cannot be fetched', async () => {
+      vi.mocked(mockIntervalsClient.getWellnessTrends).mockResolvedValue(mockWellnessTrendsFull);
+      vi.mocked(mockIntervalsClient.getTotals).mockRejectedValue(new Error('boom'));
+
+      const result = await tools.getWellnessTrends({ oldest: '2024-12-08', newest: '2024-12-15' });
+
+      expect(result).toEqual(mockWellnessTrendsFull);
+    });
+
     it('passes wellness trends through unchanged whether or not Whoop is connected', async () => {
       vi.mocked(mockIntervalsClient.getWellnessTrends).mockResolvedValue(mockWellnessTrendsFull);
 
@@ -613,6 +641,154 @@ describe('HistoricalTools', () => {
       vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockRejectedValue(new Error('API error'));
 
       await expect(tools.getTrainingLoadTrends({ oldest: '2024-12-01' })).rejects.toThrow('API error');
+    });
+
+    it('projects days after today from planned workouts', async () => {
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue(mockTrainingLoadTrends);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue([
+        { id: 'e1', scheduled_for: '2024-12-16T09:00:00Z', name: 'Threshold', expected_tss: 100, source: 'intervals.icu' },
+        { id: 'e2', scheduled_for: '2024-12-17T09:00:00Z', name: 'Easy', source: 'intervals.icu' },
+      ]);
+
+      const result = await tools.getTrainingLoadTrends({ oldest: '2024-12-01', newest: '2024-12-17' });
+
+      expect(mockIntervalsClient.getTrainingLoadTrends).toHaveBeenCalledWith('2024-12-01', '2024-12-15');
+      expect(mockIntervalsClient.getPlannedEvents).toHaveBeenCalledWith('2024-12-16', '2024-12-17');
+      expect(result.period.end_date).toBe('2024-12-17');
+      const projected = result.data!.filter((d) => d.projected);
+      expect(projected.map((d) => d.date)).toEqual(['2024-12-16', '2024-12-17']);
+      // CTL moves toward the day's load with τ = 42; ATL with τ = 7
+      const kCtl = 1 - Math.exp(-1 / 42);
+      const kAtl = 1 - Math.exp(-1 / 7);
+      const ctl1 = 55 + (100 - 55) * kCtl;
+      const atl1 = 50 + (100 - 50) * kAtl;
+      expect(projected[0]).toMatchObject({ planned_load: 100, ctl: Math.round(ctl1 * 10) / 10, atl: Math.round(atl1 * 10) / 10 });
+      const ctl2 = ctl1 * (1 - kCtl);
+      const atl2 = atl1 * (1 - kAtl);
+      expect(result.projection).toEqual({
+        start_date: '2024-12-16',
+        end_date: '2024-12-17',
+        planned_workouts: 2,
+        planned_load: 100,
+        workouts_without_load: 1,
+        end_ctl: Math.round(ctl2 * 10) / 10,
+        end_atl: Math.round(atl2 * 10) / 10,
+        end_tsb: Math.round((ctl2 - atl2) * 10) / 10,
+      });
+      expect(result.summary).toEqual(mockTrainingLoadTrends.summary);
+    });
+
+    it('seeds a future-only range from today and leaves today out of the rows', async () => {
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue({
+        ...mockTrainingLoadTrends,
+        data: [{ date: '2024-12-15', ctl: 55, atl: 50, tsb: 5 }],
+      });
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue([]);
+
+      const result = await tools.getTrainingLoadTrends({ oldest: '2024-12-17', newest: '2024-12-18' });
+
+      expect(mockIntervalsClient.getTrainingLoadTrends).toHaveBeenCalledWith('2024-12-15', '2024-12-15');
+      expect(result.data!.map((d) => d.date)).toEqual(['2024-12-17', '2024-12-18']);
+    });
+
+    it('rolls daily rows up into weeks', async () => {
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue({
+        ...mockTrainingLoadTrends,
+        data: [
+          { date: '2024-12-01', ctl: 50, atl: 45, tsb: 5, ctl_load: 40 }, // Sunday
+          { date: '2024-12-02', ctl: 51, atl: 47, tsb: 4, ctl_load: 60 }, // Monday
+          { date: '2024-12-08', ctl: 53, atl: 44, tsb: 9, ctl_load: 0 },  // Sunday
+        ],
+      });
+
+      const result = await tools.getTrainingLoadTrends({ oldest: '2024-12-01', newest: '2024-12-08', granularity: 'week' });
+
+      expect(result.data).toBeUndefined();
+      expect(result.weeks).toEqual([
+        { week_start: '2024-11-25', end_date: '2024-12-01', ctl: 50, atl: 45, tsb: 5, ctl_change: 0, load: 40 },
+        { week_start: '2024-12-02', end_date: '2024-12-08', ctl: 53, atl: 44, tsb: 9, ctl_change: 3, load: 60 },
+      ]);
+    });
+  });
+
+  describe('getPeriodReview', () => {
+    const totalsFor = (activities: number, seconds: number, km: number, load: number) => ({
+      totals: {
+        activities,
+        activity: {
+          moving_time: { count: activities, total: seconds },
+          distance: { count: activities, total: km * 1000 },
+          icu_training_load: { count: activities, total: load },
+        },
+      },
+    });
+
+    beforeEach(() => {
+      vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue([
+        { id: 'i1', start_time: '2024-12-09T06:30:00+00:00', activity_type: 'Cycling', name: 'Pettit', tss: 45, source: 'intervals.icu' },
+      ]);
+      vi.mocked(mockIntervalsClient.getTotals).mockImplementation(async ({ oldest }) => {
+        if (oldest === '2024-12-09') return totalsFor(5, 5 * 3600, 150, 300);
+        if (oldest === '2024-12-02') return totalsFor(4, 4 * 3600, 100, 250);
+        return totalsFor(3, 3 * 3600, 90, 200);
+      });
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue({
+        period: { start_date: '2024-12-09', end_date: '2024-12-15', days: 7 },
+        sport: 'all',
+        summary: {
+          current_ctl: 52, current_atl: 60, current_tsb: -8, ctl_trend: 'increasing',
+          avg_ramp_rate: 2, peak_ctl: 52, peak_ctl_date: '2024-12-15', acwr: 1.15, acwr_status: 'optimal',
+        },
+        data: [
+          { date: '2024-12-09', ctl: 50, atl: 50, tsb: 0 },
+          { date: '2024-12-15', ctl: 52, atl: 60, tsb: -8 },
+        ],
+      });
+      vi.mocked(mockIntervalsClient.getRaces).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue([
+        { id: 'e1', scheduled_for: '2024-12-09T06:00:00Z', name: 'Pettit', sport: 'Cycling', source: 'intervals.icu', expected_tss: 45 },
+        { id: 'e2', scheduled_for: '2024-12-10T06:00:00Z', name: 'Easy run', sport: 'Running', source: 'intervals.icu' },
+      ]);
+    });
+
+    it('reviews the current week with comparisons, fitness and daily pairing', async () => {
+      const result = await tools.getPeriodReview({ period: 'week' });
+
+      expect(result.period).toMatchObject({ start_date: '2024-12-09', end_date: '2024-12-15' });
+      expect(result.kind).toBe('week');
+      expect(result.in_progress).toBeUndefined(); // today (Sunday) is the last day
+      expect(result.compared_to?.previous_period).toMatchObject({
+        start_date: '2024-12-02',
+        end_date: '2024-12-08',
+        activities: 4,
+        load: 250,
+        change: { activities: 1, duration: '+1:00:00', load: 50 },
+      });
+      expect(result.compared_to?.same_period_last_year).toMatchObject({
+        start_date: '2023-12-11',
+        end_date: '2023-12-17',
+        change: { activities: 2, load: 100 },
+      });
+      expect(result.compared_to?.previous_period?.change.distance).toMatch(/^\+50(\.0)? km$/);
+      expect(result.fitness).toEqual({
+        start_ctl: 50, end_ctl: 52, ctl_change: 2, end_atl: 60, end_tsb: -8, peak_ctl: 52, peak_ctl_date: '2024-12-15',
+      });
+      expect(result.days).toHaveLength(7);
+      expect(result.days![0].planned[0]).toMatchObject({ name: 'Pettit', status: 'completed', activity_id: 'i1' });
+      expect(result.days![1].planned[0]).toMatchObject({ name: 'Easy run', status: 'missed' });
+      expect(result.weeks).toBeUndefined();
+    });
+
+    it('compares an in-progress month with the same number of days of the others', async () => {
+      const result = await tools.getPeriodReview({ period: 'month' });
+
+      expect(result.in_progress).toBe(true);
+      expect(result.period).toMatchObject({ start_date: '2024-12-01', end_date: '2024-12-31' });
+      expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(expect.objectContaining({ oldest: '2024-11-01', newest: '2024-11-15' }));
+      expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(expect.objectContaining({ oldest: '2023-12-01', newest: '2023-12-15' }));
+      expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(expect.objectContaining({ oldest: '2024-12-01', newest: '2024-12-15', groupBy: 'week' }));
+      expect(result.days).toBeUndefined();
+      expect(mockIntervalsClient.getPlannedEvents).not.toHaveBeenCalled();
     });
   });
 
@@ -1492,6 +1668,79 @@ describe('HistoricalTools', () => {
         expect(result.by_sport.cycling.duration).toBe('3:30:00');
       });
 
+      it('adds wellness averages for the range', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockActivities);
+        vi.mocked(mockIntervalsClient.getTotals).mockImplementation(async ({ wellnessFields }) =>
+          wellnessFields?.length
+            ? {
+                totals: {
+                  wellness: {
+                    sleepSecs: { count: 14, avg: 26220 },
+                    hrv: { count: 14, avg: 39.44 },
+                    restingHR: { count: 14, avg: 49.3 },
+                    weight: { count: 0 },
+                  },
+                },
+              }
+            : { totals: undefined }
+        );
+
+        const result = await tools.getActivityTotals({ oldest: '2024-12-01', newest: '2024-12-15' });
+
+        expect(result.wellness).toEqual({
+          average_sleep: '7:17:00',
+          average_hrv: '39 ms',
+          average_resting_hr: '49 bpm',
+        });
+        expect(result.rows).toBeUndefined();
+      });
+
+      it('returns a row per week with group_by', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockActivities);
+        vi.mocked(mockIntervalsClient.getTotals).mockImplementation(async ({ groupBy }) =>
+          groupBy === 'week'
+            ? {
+                rows: [
+                  { date: '2024-12-09', activities: 3, activity: { moving_time: { total: 15300 }, distance: { total: 114000 }, icu_training_load: { total: 270 } }, wellness: { hrv: { count: 7, avg: 41 } } },
+                  { date: '2024-12-02', activities: 0, activity: {}, wellness: {} },
+                ],
+                totals: { wellness: { hrv: { count: 14, avg: 40 } } },
+              }
+            : { totals: undefined }
+        );
+
+        const result = await tools.getActivityTotals({ oldest: '2024-12-01', newest: '2024-12-15', group_by: 'week' });
+
+        expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(
+          expect.objectContaining({ groupBy: 'week', wellnessFields: expect.arrayContaining(['hrv']) })
+        );
+        expect(result.rows).toEqual([
+          { start_date: '2024-12-02', activities: 0, duration: '0:00:00', distance: '0.0 km', load: 0 },
+          { start_date: '2024-12-09', activities: 3, duration: '4:15:00', distance: '114.0 km', load: 270, wellness: { average_hrv: '41 ms' } },
+        ]);
+        expect(result.wellness).toEqual({ average_hrv: '40 ms' });
+      });
+
+      it('sums rows over the selected sports', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockActivities);
+        vi.mocked(mockIntervalsClient.getTotals).mockImplementation(async ({ groupBy, type }) =>
+          groupBy === 'month' && type
+            ? { rows: [{ date: '2024-12-01', activities: type === 'Ride' ? 2 : 1, activity: { moving_time: { total: type === 'Ride' ? 12600 : 2700 } } }] }
+            : { totals: undefined, rows: [] }
+        );
+
+        const result = await tools.getActivityTotals({
+          oldest: '2024-12-01',
+          newest: '2024-12-15',
+          sports: ['cycling', 'running'],
+          group_by: 'month',
+        });
+
+        expect(result.rows).toEqual([
+          { start_date: '2024-12-01', activities: 3, duration: '4:15:00', distance: '0.0 km', load: 0 },
+        ]);
+      });
+
       it('sums per-sport totals when a sports filter is given', async () => {
         vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockActivities);
         vi.mocked(mockIntervalsClient.getTotals).mockResolvedValue(
@@ -1504,7 +1753,8 @@ describe('HistoricalTools', () => {
           sports: ['cycling'],
         });
 
-        expect(mockIntervalsClient.getTotals).toHaveBeenCalledTimes(1);
+        // The Ride totals, plus the wellness averages for the range
+        expect(mockIntervalsClient.getTotals).toHaveBeenCalledTimes(2);
         expect(mockIntervalsClient.getTotals).toHaveBeenCalledWith(expect.objectContaining({ type: 'Ride' }));
         expect(result.totals.duration).toBe('3:30:00');
         expect(result.totals.distance).toBe('105.5 km');

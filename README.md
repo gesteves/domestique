@@ -21,18 +21,19 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `get_todays_activities` - Today's completed and planned workouts with full per-workout detail, plus race and calendar annotations (sick/injured/holiday/notes).
 
 ### Profile & Settings
-- `get_athlete_profile` - Athlete profile, unit preferences, age, location, and Whoop body measurements.
+- `get_athlete_profile` - Athlete profile, unit preferences, age, location, seasons, gear, custom wellness fields, and Whoop body measurements.
 - `get_sports_settings` - FTP, zones, and thresholds per sport.
 
 ### Historical/Trends
 - `get_strain_history` - Whoop strain, steps, and activities over a date range.
 - `get_activity_history` - Past completed workouts with matched Whoop strain and calendar annotations.
 - `get_recovery_trends` - HRV, sleep, and recovery patterns over time.
-- `get_wellness_trends` - Daily Intervals.icu wellness metrics over a date range.
-- `get_activity_totals` - Aggregated totals over a date range: duration, distance, training load, and zone distributions by sport.
+- `get_wellness_trends` - Daily Intervals.icu wellness metrics, including custom fields, over a date range, with averages and spread.
+- `get_activity_totals` - Aggregated totals over a date range: duration, distance, training load, zone distributions by sport, and wellness averages, optionally by week, month or year.
+- `get_period_review` - Review of a week, month or year: totals, fitness change, races and phases, comparisons with the previous period and a year earlier, and (for a week) planned vs. completed workouts by day.
 
 ### Planning
-- `get_upcoming_activities` - Planned workouts (TrainerRoad + Intervals.icu) and races for a future date range, plus calendar annotations.
+- `get_upcoming_activities` - Planned workouts (TrainerRoad + Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
 
 ### Workout Management
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description.
@@ -49,7 +50,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `delete_annotation` - Delete a Domestique-created annotation.
 
 ### Analysis
-- `get_training_load_trends` - CTL, ATL, TSB, ramp rate, and ACWR over time.
+- `get_training_load_trends` - CTL, ATL, TSB, ramp rate, and ACWR over time, daily or weekly, projected forward from planned workouts.
 - `get_workout_details` - All details for one workout: intervals, notes, weather, zones, and matched Whoop strain, plus stats for any section of it and power vs. heart rate.
 - `get_activity_streams` - Recorded second-by-second data (power, heart rate, cadence, speed, altitude, GPS, and more) for all or part of a workout.
 
