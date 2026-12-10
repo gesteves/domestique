@@ -73,7 +73,7 @@ import { buildToolResponse, type ToolResponse } from '../utils/response-builder.
 import { formatResponseDates } from '../utils/date-formatting.js';
 import { type HintGenerator, generateHints } from '../utils/hints.js';
 import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.js';
-import type { CreateWorkoutInput, IntervalsConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput } from '../types/index.js';
+import type { CreateWorkoutInput, IntervalsConfig, TrainerRoadConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput, WhoopConfig } from '../types/index.js';
 import {
   trainerroadSyncHint,
   activityHistoryHints,
@@ -237,13 +237,8 @@ function withToolResponse<TArgs, TResult>(
 
 export interface ToolsConfig {
   intervals: IntervalsConfig;
-  whoop?: {
-    accessToken: string;
-    refreshToken: string;
-    clientId: string;
-    clientSecret: string;
-  } | null;
-  trainerroad?: { calendarUrl: string } | null;
+  whoop?: WhoopConfig | null;
+  trainerroad?: TrainerRoadConfig | null;
   googleWeather?: { apiKey: string } | null;
   googleAirQuality?: { apiKey: string } | null;
   googlePollen?: { apiKey: string } | null;

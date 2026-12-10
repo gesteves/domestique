@@ -20,6 +20,14 @@ export interface Principal {
   isOwner: boolean;
 }
 
+/**
+ * The namespace for an athlete's Whoop tokens and TrainerRoad cache in
+ * Redis: none for the owner, whose keys predate multiple athletes.
+ */
+export function redisScope(principal: Pick<Principal, 'key'>): string | undefined {
+  return principal.key === OWNER_PRINCIPAL_KEY ? undefined : principal.key;
+}
+
 /** A signed-in athlete, for the admin page. */
 export interface Member {
   userId: string;
@@ -85,6 +93,14 @@ export class UserDirectory {
     if (row) return this.toPrincipal(id, row.userId);
     if (id === this.ownerAthleteId) return this.ownerOnly();
     return null;
+  }
+
+  /**
+   * The principal for a principal key (`owner` or a user ID), or null when
+   * that athlete is gone or no longer invited.
+   */
+  async principalForKey(key: string): Promise<Principal | null> {
+    return key === OWNER_PRINCIPAL_KEY ? this.ownerPrincipal() : this.principalForUser(key);
   }
 
   /** The owner, with their user ID once they've signed in. */

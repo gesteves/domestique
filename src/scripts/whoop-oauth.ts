@@ -16,17 +16,8 @@
  */
 
 import * as readline from 'readline';
-import { randomBytes } from 'crypto';
 import { storeWhoopTokens, getRedisClient, closeRedis } from '../utils/redis.js';
-
-const WHOOP_AUTH_BASE = 'https://api.prod.whoop.com/oauth/oauth2';
-
-interface TokenResponse {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  token_type: string;
-}
+import { buildWhoopAuthorizationUrl, exchangeWhoopCode, generateOAuthState } from '../clients/whoop-oauth.js';
 
 export function getRedirectUri(): string {
   // Use Fly.io URL if deployed there
@@ -80,7 +71,8 @@ async function main() {
   }
 
   // Build authorization URL
-  const { url: authUrl, state } = buildAuthorizationUrl(clientId, redirectUri);
+  const state = generateOAuthState();
+  const authUrl = buildWhoopAuthorizationUrl(clientId, redirectUri, state);
 
   console.log('Step 1: Open this URL in your browser to authorize:\n');
   console.log(`   ${authUrl}\n`);
@@ -111,37 +103,17 @@ async function main() {
   console.log('\n⏳ Exchanging code for tokens...');
 
   try {
-    const tokens = await exchangeCodeForTokens(
-      code,
-      clientId,
-      clientSecret,
-      redirectUri
-    );
+    const tokens = await exchangeWhoopCode({ code, clientId, clientSecret, redirectUri });
+    const stored = await storeWhoopTokens(tokens);
 
-    // Validate token response
-    if (!tokens.access_token || !tokens.refresh_token) {
-      console.error('\n❌ Invalid token response from Whoop API');
-      console.error('   Response:', JSON.stringify(tokens, null, 2));
-      await closeRedis();
-      process.exit(1);
-    }
-
-    // Store tokens in Redis
-    const expiresAt = Date.now() + tokens.expires_in * 1000;
-    const stored = await storeWhoopTokens({
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
-      expiresAt,
-    });
-
-    if (!stored) {
+    if (!stored.success) {
       console.error('\n❌ Failed to store tokens in Redis');
       await closeRedis();
       process.exit(1);
     }
 
     console.log('\n✅ Success! Tokens have been stored in Redis.');
-    console.log('\n   Access token expires in:', Math.round(tokens.expires_in / 60), 'minutes');
+    console.log('\n   Access token expires in:', Math.round((tokens.expiresAt - Date.now()) / 60000), 'minutes');
     console.log('   Refresh token stored permanently.');
     console.log('\n   You can now start the server - it will use these tokens automatically.\n');
   } catch (error) {
@@ -151,53 +123,6 @@ async function main() {
   }
 
   await closeRedis();
-}
-
-function generateState(): string {
-  // OAuth state must be unguessable; Math.random() is not a CSPRNG.
-  return randomBytes(24).toString('base64url');
-}
-
-function buildAuthorizationUrl(clientId: string, redirectUri: string): { url: string; state: string } {
-  const state = generateState();
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    scope: 'offline read:recovery read:cycles read:sleep read:workout read:profile read:body_measurement',
-    state,
-  });
-
-  return { url: `${WHOOP_AUTH_BASE}/auth?${params.toString()}`, state };
-}
-
-async function exchangeCodeForTokens(
-  code: string,
-  clientId: string,
-  clientSecret: string,
-  redirectUri: string
-): Promise<TokenResponse> {
-  const response = await fetch(`${WHOOP_AUTH_BASE}/token`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      client_id: clientId,
-      client_secret: clientSecret,
-      redirect_uri: redirectUri,
-    }),
-    signal: AbortSignal.timeout(30_000),
-  });
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Token exchange failed: ${response.status} - ${error}`);
-  }
-
-  return response.json() as Promise<TokenResponse>;
 }
 
 // Only run main() when executed directly, not when imported

@@ -15,6 +15,8 @@ export function createAppFetch(app: DomestiqueApp) {
     '/mcp': { GET: (req) => app.mcp(req), POST: (req) => app.mcp(req), DELETE: (req) => app.mcp(req) },
     '/webhooks/whoop': { POST: (req) => app.whoopWebhook(req) },
     '/webhooks/intervals': { POST: (req) => app.intervalsWebhook(req) },
+    '/api/connect/whoop/start': { GET: (req) => app.whoopConnectStart(req) },
+    '/api/connect/whoop/callback': { GET: (req) => app.whoopConnectCallback(req) },
   };
   // Catch-all and optional catch-all segments, as their folder names say.
   const prefixes: Array<[string, Partial<Record<string, Handler>>]> = [

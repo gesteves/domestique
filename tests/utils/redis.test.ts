@@ -315,6 +315,48 @@ describe('Redis utilities', () => {
     });
   });
 
+  describe('Token scopes', () => {
+    it("keeps the owner's original keys and namespaces other athletes'", async () => {
+      const { whoopTokenKeys } = await import('../../src/utils/redis.js');
+      expect(whoopTokenKeys()).toEqual({
+        accessToken: 'whoop:access_token',
+        refreshToken: 'whoop:refresh_token',
+        refreshLock: 'whoop:refresh_lock',
+      });
+      expect(whoopTokenKeys('user-2')).toEqual({
+        accessToken: 'whoop:user-2:access_token',
+        refreshToken: 'whoop:user-2:refresh_token',
+        refreshLock: 'whoop:user-2:refresh_lock',
+      });
+    });
+
+    it("stores, reads and locks an athlete's tokens under their scope", async () => {
+      process.env.REDIS_URL = 'redis://localhost:6379';
+      mockRedisClient.setEx.mockResolvedValue('OK');
+      mockRedisClient.set.mockResolvedValue('OK');
+      mockRedisClient.get.mockResolvedValue(null);
+      mockRedisClient.del.mockResolvedValue(1);
+
+      const redis = await import('../../src/utils/redis.js');
+      await redis.storeWhoopTokens(
+        { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600000 },
+        'user-2'
+      );
+      await redis.getWhoopRefreshToken('user-2');
+      await redis.acquireRefreshLock('lock', 'user-2');
+      await redis.invalidateWhoopAccessToken('user-2');
+
+      expect(mockRedisClient.setEx).toHaveBeenCalledWith('whoop:user-2:access_token', expect.any(Number), expect.any(String));
+      expect(mockRedisClient.set).toHaveBeenCalledWith('whoop:user-2:refresh_token', expect.any(String));
+      expect(mockRedisClient.get).toHaveBeenCalledWith('whoop:user-2:refresh_token');
+      expect(mockRedisClient.set).toHaveBeenCalledWith('whoop:user-2:refresh_lock', 'lock', { NX: true, EX: 45 });
+      expect(mockRedisClient.del).toHaveBeenCalledWith('whoop:user-2:access_token');
+      // Nothing touched the owner's keys.
+      const touched = [...mockRedisClient.set.mock.calls, ...mockRedisClient.get.mock.calls].map((c) => c[0]);
+      expect(touched).not.toContain('whoop:refresh_token');
+    });
+  });
+
   describe('Distributed locking', () => {
     it('should acquire lock when not held', async () => {
       process.env.REDIS_URL = 'redis://localhost:6379';

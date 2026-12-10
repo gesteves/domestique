@@ -1,0 +1,327 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createApp, type DomestiqueApp } from '../../src/http/app.js';
+import { createDatabase } from '../../src/db/index.js';
+import type { AnalysisTarget, WorkoutAnalysisQueueDeps } from '../../src/webhooks/workout-analysis-queue.js';
+import { createAppFetch } from '../helpers/app-fetch.js';
+import { ATHLETES, TEST_BASE_URL as BASE, browser, signIn, stubFetch, type Browser } from '../helpers/browser.js';
+
+// Registries record the config they were built with.
+const registryConfigs = vi.hoisted(() => [] as Array<Record<string, any>>);
+vi.mock('../../src/tools/index.js', () => ({
+  ToolRegistry: vi.fn().mockImplementation(function (config: Record<string, any>) {
+    registryConfigs.push(config);
+    return {
+      getWhoopClient: vi.fn(() => null),
+      getIntervalsClient: vi.fn(() => ({ athleteId: config.intervals.athleteId })),
+      registerTools: vi.fn(),
+    };
+  }),
+}));
+
+// The queue is Redis-backed: capture its dependencies and what's enqueued.
+const queue = vi.hoisted(() => ({
+  deps: null as WorkoutAnalysisQueueDeps | null,
+  enqueue: vi.fn(),
+  enqueueActivity: vi.fn(),
+  kick: vi.fn(),
+}));
+vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/webhooks/workout-analysis-queue.js')>();
+  return {
+    ...actual,
+    WorkoutAnalysisQueue: vi.fn().mockImplementation(function (deps: WorkoutAnalysisQueueDeps) {
+      queue.deps = deps;
+      return { enqueue: queue.enqueue, enqueueActivity: queue.enqueueActivity, kick: queue.kick, start: vi.fn(), stop: vi.fn() };
+    }),
+  };
+});
+
+// Whoop tokens live in Redis.
+const redis = vi.hoisted(() => ({
+  storeWhoopTokens: vi.fn(async () => ({ success: true, version: 1 })),
+  getWhoopAccessToken: vi.fn(async () => ({ token: 'whoop-access', expiresAt: Date.now() + 3_600_000 })),
+  deleteWhoopTokens: vi.fn(async () => {}),
+}));
+vi.mock('../../src/utils/redis.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/utils/redis.js')>()),
+  ...redis,
+}));
+
+const ENV_ROUTINE = 'https://api.anthropic.com/v1/claude_code/routines/trig_owner/fire';
+const FRIEND_ROUTINE = 'https://api.anthropic.com/v1/claude_code/routines/trig_friend/fire';
+const ENV = {
+  MCP_AUTH_TOKEN: 'legacy-token',
+  INTERVALS_API_KEY: 'owner-api-key',
+  INTERVALS_ATHLETE_ID: 'i1',
+  INTERVALS_CLIENT_ID: 'client-id',
+  INTERVALS_CLIENT_SECRET: 'client-secret',
+  BETTER_AUTH_SECRET: 'a-long-random-test-secret-0123456789abcdef',
+  BETTER_AUTH_URL: BASE,
+  DATABASE_PATH: ':memory:',
+  INTERVALS_WEBHOOK_SECRET: 'hook-secret',
+  WHOOP_CLIENT_ID: 'whoop-client',
+  WHOOP_CLIENT_SECRET: 'whoop-secret',
+  TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/app/calendar/ical/owner-env',
+  WORKOUT_ANALYSIS_ROUTINE_URL: ENV_ROUTINE,
+  WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'owner-env-token',
+};
+
+/** Whoop's token and profile endpoints; the code names the Whoop user. */
+const whoopUsers: Record<string, number> = { 'friend-code': 200, 'owner-code': 100, 'taken-code': 100 };
+function whoopApi(url: string, init?: RequestInit): Response | undefined {
+  if (url === 'https://api.prod.whoop.com/oauth/oauth2/token') {
+    const code = new URLSearchParams(String(init?.body ?? '')).get('code') ?? '';
+    if (!(code in whoopUsers)) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    return Response.json({ access_token: `access-${code}`, refresh_token: `refresh-${code}`, expires_in: 3600 });
+  }
+  if (url === 'https://api.prod.whoop.com/developer/v2/user/profile/basic') {
+    const auth = new Headers(init?.headers).get('authorization') ?? '';
+    return Response.json({ user_id: whoopUsers[auth.replace('Bearer access-', '')] });
+  }
+  if (url === 'https://api.prod.whoop.com/developer/v2/user/access') return new Response(null, { status: 204 });
+  return undefined;
+}
+
+describe('per-athlete integrations', () => {
+  const savedEnv = { ...process.env };
+  let app: DomestiqueApp;
+  let appFetch: ReturnType<typeof createAppFetch>;
+  let fetchStub: ReturnType<typeof stubFetch>;
+
+  beforeEach(async () => {
+    Object.assign(process.env, ENV);
+    registryConfigs.length = 0;
+    vi.clearAllMocks();
+    fetchStub = stubFetch(whoopApi);
+    app = createApp({ database: createDatabase(':memory:') });
+    await app.ready();
+    appFetch = createAppFetch(app);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    process.env = { ...savedEnv };
+  });
+
+  /** Sign the friend in (inviting them first); returns their browser and user ID. */
+  async function signInFriend(): Promise<{ b: Browser; userId: string }> {
+    await app.web!.directory.addInvite(ATHLETES.friend.id);
+    const b = browser(appFetch);
+    await signIn(b, 'friend');
+    const principal = await app.web!.directory.principalForAthlete(ATHLETES.friend.id);
+    return { b, userId: principal!.userId! };
+  }
+
+  const resolveTarget = (key: string) => queue.deps!.resolveTarget(key) as Promise<AnalysisTarget | null>;
+
+  describe('tools', () => {
+    it("builds a friend's tools from their own settings, with their own Redis scopes", async () => {
+      const { userId } = await signInFriend();
+      const settings = app.web!.settings;
+      await settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/friend');
+
+      await resolveTarget(userId);
+      expect(registryConfigs.at(-1)).toMatchObject({
+        intervals: { athleteId: 'i2', accessToken: 'icu-i2' },
+        trainerroad: { calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/friend', cacheScope: userId },
+        whoop: null,
+      });
+
+      // Linking Whoop rebuilds their tools with Whoop, under their scope.
+      await settings.saveWhoopConnection(userId, 200);
+      app.web!.invalidate(userId);
+      await resolveTarget(userId);
+      expect(registryConfigs.at(-1)!.whoop).toMatchObject({ clientId: 'whoop-client', tokenScope: userId });
+    });
+
+    it("gives a friend none of the owner's TrainerRoad or Whoop", async () => {
+      const { userId } = await signInFriend();
+      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+
+      await resolveTarget(userId);
+
+      expect(registryConfigs.at(-1)).toMatchObject({ trainerroad: null, whoop: null });
+    });
+
+    it('falls back to the environment for the owner, under the original Redis keys', async () => {
+      await resolveTarget('owner');
+      expect(registryConfigs.at(-1)).toMatchObject({
+        intervals: { apiKey: 'owner-api-key', athleteId: 'i1' },
+        trainerroad: { calendarUrl: ENV.TRAINERROAD_CALENDAR_URL, cacheScope: undefined },
+        whoop: { clientId: 'whoop-client', tokenScope: undefined },
+      });
+    });
+
+    it("prefers the owner's saved settings over the environment", async () => {
+      await signIn(browser(appFetch), 'owner');
+      const owner = await app.web!.directory.ownerPrincipal();
+      await app.web!.settings.setTrainerRoadCalendarUrl(owner.userId!, 'https://www.trainerroad.com/app/calendar/ical/saved');
+      await app.web!.settings.setAnalysisRoutine(owner.userId!, { url: FRIEND_ROUTINE, token: 'saved-token' });
+      app.web!.invalidate('owner');
+
+      const target = await resolveTarget('owner');
+
+      expect(registryConfigs.at(-1)!.trainerroad).toEqual({
+        calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/saved',
+        cacheScope: undefined,
+      });
+      expect(target?.routine).toBeDefined();
+    });
+  });
+
+  describe('workout analysis', () => {
+    it("targets each athlete's own routine, and nobody without one", async () => {
+      const { userId } = await signInFriend();
+      expect(await resolveTarget(userId)).toBeNull();
+
+      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      const target = await resolveTarget(userId);
+      expect(target?.intervals).toEqual({ athleteId: 'i2' });
+
+      // The routine fires at the friend's URL with the friend's token.
+      fetchStub.mockImplementationOnce(async () => new Response(null, { status: 200 }));
+      await target!.routine.fire('i100');
+      const [url, init] = fetchStub.mock.calls.at(-1)!;
+      expect(String(url)).toBe(FRIEND_ROUTINE);
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer friend-token');
+    });
+
+    it('drops an athlete whose invite was withdrawn', async () => {
+      const { userId } = await signInFriend();
+      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web!.directory.removeInvite(ATHLETES.friend.id);
+
+      expect(await resolveTarget(userId)).toBeNull();
+      expect(await resolveTarget('no-such-user')).toBeNull();
+    });
+
+    it('queues uploads from athletes who have a routine', async () => {
+      const { userId } = await signInFriend();
+      const deliver = (athleteId: string, activityId: string) =>
+        appFetch(`${BASE}/webhooks/intervals`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: athleteId, type: 'ACTIVITY_UPLOADED', activity: { id: activityId } }] }),
+        });
+
+      await deliver('i2', 'i200');
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
+
+      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await deliver('i2', 'i201');
+      await deliver('i1', 'i100');
+      expect(queue.enqueueActivity.mock.calls).toEqual([
+        [userId, 'i201'],
+        ['owner', 'i100'],
+      ]);
+    });
+  });
+
+  describe('connecting Whoop', () => {
+    /** Start the flow; returns the state Whoop would send back. */
+    async function start(b: Browser): Promise<string> {
+      const res = await b('/api/connect/whoop/start');
+      expect(res.status).toBe(303);
+      const location = new URL(res.headers.get('location')!);
+      expect(location.origin + location.pathname).toBe('https://api.prod.whoop.com/oauth/oauth2/auth');
+      expect(location.searchParams.get('redirect_uri')).toBe(`${BASE}/api/connect/whoop/callback`);
+      expect(location.searchParams.get('scope')).toContain('offline');
+      return location.searchParams.get('state')!;
+    }
+
+    const settingsStatus = (res: Response) => new URL(res.headers.get('location')!, BASE).searchParams.get('whoop');
+
+    it('sends someone signed out to sign in', async () => {
+      const res = await browser(appFetch)('/api/connect/whoop/start');
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/login');
+    });
+
+    it("links a friend's Whoop and stores the tokens under their scope", async () => {
+      const { b, userId } = await signInFriend();
+      const state = await start(b);
+
+      const res = await b(`/api/connect/whoop/callback?code=friend-code&state=${state}`);
+
+      expect(settingsStatus(res)).toBe('connected');
+      expect(redis.storeWhoopTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ accessToken: 'access-friend-code', refreshToken: 'refresh-friend-code' }),
+        userId
+      );
+      expect(await app.web!.settings.whoopUserId(userId)).toBe(200);
+      // The state is single-use.
+      expect(b.cookies.has('domestique_whoop_state')).toBe(false);
+    });
+
+    it("stores the owner's tokens under the original keys", async () => {
+      const b = browser(appFetch);
+      await signIn(b, 'owner');
+      const state = await start(b);
+
+      await b(`/api/connect/whoop/callback?code=owner-code&state=${state}`);
+
+      expect(redis.storeWhoopTokens).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'access-owner-code' }), undefined);
+    });
+
+    it('refuses a Whoop account another athlete already linked, and revokes the new grant', async () => {
+      const b = browser(appFetch);
+      await signIn(b, 'owner');
+      await b(`/api/connect/whoop/callback?code=owner-code&state=${await start(b)}`);
+
+      const { b: friend, userId } = await signInFriend();
+      const res = await friend(`/api/connect/whoop/callback?code=taken-code&state=${await start(friend)}`);
+
+      expect(settingsStatus(res)).toBe('in_use');
+      expect(await app.web!.settings.whoopUserId(userId)).toBeNull();
+      expect(fetchStub).toHaveBeenCalledWith('https://api.prod.whoop.com/developer/v2/user/access', expect.objectContaining({ method: 'DELETE' }));
+    });
+
+    it.each([
+      ['a state that does not match', (state: string) => `code=friend-code&state=${state}x`, 'error'],
+      ['no state', () => 'code=friend-code', 'error'],
+      ['a refused grant', (state: string) => `error=access_denied&state=${state}`, 'denied'],
+      ['a code Whoop rejects', (state: string) => `code=bad-code&state=${state}`, 'error'],
+    ])('reports %s without linking', async (_label, query, status) => {
+      const { b, userId } = await signInFriend();
+      const state = await start(b);
+
+      const res = await b(`/api/connect/whoop/callback?${query(state)}`);
+
+      expect(settingsStatus(res)).toBe(status);
+      expect(redis.storeWhoopTokens).not.toHaveBeenCalled();
+      expect(await app.web!.settings.whoopUserId(userId)).toBeNull();
+    });
+
+    it('disconnects: revokes, forgets the tokens and the link', async () => {
+      const { b, userId } = await signInFriend();
+      await b(`/api/connect/whoop/callback?code=friend-code&state=${await start(b)}`);
+      const principal = await app.web!.directory.principalForUser(userId);
+
+      await app.web!.whoopConnect!.disconnect(principal!);
+
+      expect(redis.getWhoopAccessToken).toHaveBeenCalledWith(userId);
+      expect(fetchStub).toHaveBeenCalledWith(
+        'https://api.prod.whoop.com/developer/v2/user/access',
+        expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer whoop-access' } })
+      );
+      expect(redis.deleteWhoopTokens).toHaveBeenCalledWith(userId);
+      expect(await app.web!.settings.whoopUserId(userId)).toBeNull();
+    });
+  });
+});
+
+describe('connecting Whoop without Whoop configured', () => {
+  const savedEnv = { ...process.env };
+  afterEach(() => {
+    process.env = { ...savedEnv };
+  });
+
+  it('answers 404', async () => {
+    Object.assign(process.env, ENV);
+    delete process.env.WHOOP_CLIENT_ID;
+    const appFetch = createAppFetch(createApp({ database: createDatabase(':memory:') }));
+    expect((await appFetch(`${BASE}/api/connect/whoop/start`)).status).toBe(404);
+    expect((await appFetch(`${BASE}/api/connect/whoop/callback`)).status).toBe(404);
+  });
+});

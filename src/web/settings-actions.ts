@@ -1,0 +1,90 @@
+'use server';
+
+import { revalidatePath } from 'next/cache.js';
+import { parseRoutineUrl, parseTrainerRoadCalendarUrl } from '../users/settings.js';
+import { logWarn } from '../utils/logger.js';
+import { currentViewer, webServices } from './session.js';
+
+export interface SettingsFormState {
+  error: string | null;
+  saved: boolean;
+}
+
+const FEED_CHECK_TIMEOUT_MS = 10_000;
+
+/** The web services and the signed-in athlete; throws when signed out. */
+async function requireViewer() {
+  const web = webServices();
+  const viewer = await currentViewer();
+  if (!web || !viewer) throw new Error('Not signed in');
+  return { web, viewer };
+}
+
+/** After a change: rebuild the athlete's tools and re-render the page. */
+function changed(web: NonNullable<ReturnType<typeof webServices>>, principalKey: string) {
+  web.invalidate(principalKey);
+  revalidatePath('/settings');
+}
+
+/** Whether a URL serves an iCalendar feed. */
+async function isCalendarFeed(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(FEED_CHECK_TIMEOUT_MS) });
+    if (!response.ok) return false;
+    return (await response.text()).trimStart().startsWith('BEGIN:VCALENDAR');
+  } catch (error) {
+    logWarn('Settings', `TrainerRoad feed check failed: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
+/** Save the TrainerRoad calendar feed URL, after checking it's a calendar. */
+export async function saveTrainerRoadCalendar(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
+  const { web, viewer } = await requireViewer();
+  const url = parseTrainerRoadCalendarUrl(String(form.get('calendarUrl') ?? ''));
+  if (!url) {
+    return { saved: false, error: 'Paste the private calendar feed URL from TrainerRoad (it starts with https://www.trainerroad.com/).' };
+  }
+  if (!(await isCalendarFeed(url))) {
+    return { saved: false, error: "That URL didn't return a TrainerRoad calendar. Check it and try again." };
+  }
+  await web.settings.setTrainerRoadCalendarUrl(viewer.userId, url);
+  changed(web, viewer.principal.key);
+  return { saved: true, error: null };
+}
+
+/** Remove the TrainerRoad calendar. */
+export async function removeTrainerRoadCalendar(): Promise<void> {
+  const { web, viewer } = await requireViewer();
+  await web.settings.setTrainerRoadCalendarUrl(viewer.userId, null);
+  changed(web, viewer.principal.key);
+}
+
+/** Save the workout analysis routine. A blank token keeps the saved one. */
+export async function saveAnalysisRoutine(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
+  const { web, viewer } = await requireViewer();
+  const url = parseRoutineUrl(String(form.get('routineUrl') ?? ''));
+  if (!url) {
+    return { saved: false, error: "Paste the routine's fire URL (https://api.anthropic.com/…/fire)." };
+  }
+  const token = String(form.get('routineToken') ?? '').trim();
+  const saved = await web.settings.setAnalysisRoutine(viewer.userId, { url, token: token || undefined });
+  if (!saved) return { saved: false, error: "Paste the routine's token." };
+  changed(web, viewer.principal.key);
+  return { saved: true, error: null };
+}
+
+/** Remove the workout analysis routine. */
+export async function removeAnalysisRoutine(): Promise<void> {
+  const { web, viewer } = await requireViewer();
+  await web.settings.setAnalysisRoutine(viewer.userId, null);
+  changed(web, viewer.principal.key);
+}
+
+/** Revoke and forget the athlete's Whoop link. */
+export async function disconnectWhoop(): Promise<void> {
+  const { web, viewer } = await requireViewer();
+  if (!web.whoopConnect) return;
+  await web.whoopConnect.disconnect(viewer.principal);
+  revalidatePath('/settings');
+}
