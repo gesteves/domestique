@@ -12,7 +12,7 @@ import { ConnectedApps } from '../users/connected-apps.js';
 import { UserSettingsStore } from '../users/settings.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
-import { logInfo, logError } from '../utils/logger.js';
+import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { createWhoopWebhookHandler, type WhoopEventHandlers, type WhoopWebhookPayload } from '../webhooks/whoop.js';
 import { createIntervalsWebhookHandler } from '../webhooks/intervals.js';
 import {
@@ -185,10 +185,11 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         const registry = await registryFor(athlete);
         return {
           intervals: registry.getIntervalsClient(),
-          whoop: analysisFromWhoop ? registry.getWhoopClient() : null,
+          whoop: registry.getWhoopClient(),
           routine: new WorkoutAnalysisRoutineClient(routine),
         };
       },
+      whoopWorkouts: analysisFromWhoop,
     });
   }
 
@@ -222,13 +223,23 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       'recovery.updated': [sync],
       'recovery.deleted': [sync],
     };
-    // Single-user mode: the owner's analysis starts from workout.updated.
     const analysisQueue = workoutAnalysisQueue;
     if (analysisQueue && analysisFromWhoop) {
+      // Single-user mode: the owner's analysis starts from workout.updated.
       handlers['workout.updated']!.push(async (payload, principalKey) => {
         if (principalKey !== OWNER_PRINCIPAL_KEY) return;
         await analysisQueue.enqueue(payload.id);
         analysisQueue.kick();
+      });
+    } else if (analysisQueue) {
+      // Sign-in mode: an uploaded activity may be waiting for Whoop to score
+      // it. Best-effort: the queue checks again on its own anyway.
+      handlers['workout.updated']!.push(async (_payload, principalKey) => {
+        try {
+          await analysisQueue.nudgeAthlete(principalKey);
+        } catch (error) {
+          logWarn('WhoopWebhook', `Couldn't nudge ${principalKey}'s pending analyses`, error);
+        }
       });
     }
 
@@ -248,6 +259,15 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     intervalsWebhookHandler = createIntervalsWebhookHandler({
       secret: config.intervalsWebhookSecret,
       onEvent: async (event) => {
+        if (event.type === 'APP_SCOPE_CHANGED') {
+          // The athlete changed or removed Domestique's access in
+          // Intervals.icu. Drop their cached tools so the next request reads
+          // their token afresh; /settings checks the access itself.
+          logInfo('IntervalsWebhook', `App scope changed for athlete ${event.athlete_id}: ${describeEventFields(event)}`);
+          const principal = await directory.principalForAthlete(event.athlete_id);
+          if (principal) web.invalidate(principal.key);
+          return;
+        }
         if (event.type !== 'ACTIVITY_UPLOADED') return;
         const activityId = event.activity?.id;
         if (activityId === undefined || activityId === null) return;
@@ -565,6 +585,21 @@ function challengeResponse(error: unknown): Response {
   }
   logError('Auth', 'Access token verification failed', error);
   return Response.json({ error: 'Internal server error' }, { status: 500 });
+}
+
+/**
+ * An Intervals.icu event's other top-level fields, for logs: scalars as
+ * `key=value` (cut short), anything else by name only.
+ */
+function describeEventFields(event: Record<string, unknown>): string {
+  const fields = Object.entries(event)
+    .filter(([key]) => key !== 'athlete_id' && key !== 'type')
+    .map(([key, value]) =>
+      value === null || ['string', 'number', 'boolean'].includes(typeof value)
+        ? `${key}=${String(value).slice(0, 200)}`
+        : `${key}=(${Array.isArray(value) ? 'array' : typeof value})`
+    );
+  return fields.length > 0 ? fields.join(', ') : '(no other fields)';
 }
 
 const APP_KEY = Symbol.for('domestique.app');

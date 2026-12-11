@@ -1,6 +1,7 @@
 /**
  * In-memory stand-in for the node-redis calls the webhook and the analysis
- * queue make. `eval` only understands the queue's claim script.
+ * queue make. `eval` only understands the retry queue's claim and enqueue
+ * scripts, told apart by their first line.
  */
 export class FakeRedis {
   strings = new Map<string, string>();
@@ -59,10 +60,12 @@ export class FakeRedis {
 
   async zRangeByScore(
     key: string,
-    min: number,
-    max: number,
+    minArg: number | string,
+    maxArg: number | string,
     options?: { LIMIT?: { offset: number; count: number } }
   ): Promise<string[]> {
+    const bound = (v: number | string) => (v === '-inf' ? -Infinity : v === '+inf' ? Infinity : Number(v));
+    const [min, max] = [bound(minArg), bound(maxArg)];
     const members = [...this.zset(key).entries()]
       .filter(([, score]) => score >= min && score <= max)
       .sort((a, b) => a[1] - b[1])
@@ -72,14 +75,33 @@ export class FakeRedis {
     return members.slice(offset, offset + count);
   }
 
-  /** Emulates the claim script: move a due member to the lease deadline. */
-  async eval(_script: string, opts: { keys: string[]; arguments: string[] }): Promise<number> {
-    const [key] = opts.keys;
+  /** Emulates the retry queue's scripts (see CLAIM_SCRIPT and ENQUEUE_SCRIPT). */
+  async eval(script: string, opts: { keys: string[]; arguments: string[] }): Promise<number> {
+    if (script.startsWith('-- enqueue')) {
+      const [pendingKey, leaseKey, rerunKey] = opts.keys;
+      const [member, now, , nudge] = opts.arguments;
+      const z = this.zset(pendingKey);
+      const score = z.get(member);
+      if (score === undefined) {
+        if (nudge === '1') return 0;
+        z.set(member, Number(now));
+        return 1;
+      }
+      if (this.strings.has(leaseKey)) {
+        this.strings.set(rerunKey, '1');
+        return 2;
+      }
+      if (score > Number(now)) z.set(member, Number(now));
+      return 0;
+    }
+    if (!script.startsWith('-- claim')) throw new Error('FakeRedis: unknown script');
+    const [key, leaseKey] = opts.keys;
     const [member, now, lease] = opts.arguments;
     const z = this.zset(key);
     const score = z.get(member);
     if (score !== undefined && score <= Number(now)) {
       z.set(member, Number(lease));
+      if (leaseKey) this.strings.set(leaseKey, '1');
       return 1;
     }
     return 0;

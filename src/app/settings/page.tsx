@@ -5,6 +5,7 @@ import { getConfig } from '../../auth/middleware.js';
 import { ConfirmButton } from '../../components/confirm-button.js';
 import { CopyButton } from '../../components/copy-button.js';
 import { LocalDate } from '../../components/local-date.js';
+import { SignInButton } from '../../components/sign-in-button.js';
 import { AnalysisRoutineForm, TrainerRoadForm } from '../../components/settings-forms.js';
 import {
   Actions,
@@ -17,7 +18,7 @@ import {
   ServiceRow,
   buttonClass,
 } from '../../components/ui.js';
-import { redisScope } from '../../users/directory.js';
+import { redisScope, type UserDirectory } from '../../users/directory.js';
 import type { ConnectedApp } from '../../users/connected-apps.js';
 import { lastAnalysisRun, type AnalysisRun } from '../../webhooks/analysis-last-run.js';
 import { currentViewer, webServices, type Viewer } from '../../web/session.js';
@@ -27,6 +28,7 @@ import {
   removeAnalysisRoutine,
   removeTrainerRoadCalendar,
 } from '../../web/settings-actions.js';
+import { checkIntervals } from '../../web/intervals-check.js';
 import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
 import { mcpConnectorUrl } from '../../web/urls.js';
 
@@ -97,13 +99,50 @@ function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
   );
 }
 
-function IntervalsRow({ viewer }: { viewer: Viewer }) {
+function SignedInAs({ viewer }: { viewer: Viewer }) {
+  return (
+    <p>
+      Signed in as <strong>{viewer.name}</strong>, athlete <span className="tabular-nums">{viewer.principal.athleteId}</span>.
+    </p>
+  );
+}
+
+/** Intervals.icu, once Domestique's access has been checked. */
+async function IntervalsRow({ viewer, directory }: { viewer: Viewer; directory: UserDirectory }) {
+  const check = await checkIntervals(directory, viewer.principal.athleteId);
+  if (check === 'revoked') {
+    return (
+      <ServiceRow id="svc-intervals" name="Intervals.icu" status="attention">
+        <SignedInAs viewer={viewer} />
+        <p>
+          Domestique can't read your Intervals.icu data anymore. If you removed its access in Intervals.icu, reconnect
+          to allow it again.
+        </p>
+        <Actions>
+          <SignInButton label="Reconnect Intervals.icu" large={false} />
+        </Actions>
+      </ServiceRow>
+    );
+  }
   return (
     <ServiceRow id="svc-intervals" name="Intervals.icu" status="connected">
-      <p>
-        Signed in as <strong>{viewer.name}</strong>, athlete <span className="tabular-nums">{viewer.principal.athleteId}</span>.
-      </p>
+      <SignedInAs viewer={viewer} />
+      {check === 'unreachable' && <p className="text-muted">Couldn't reach Intervals.icu just now to check access.</p>}
     </ServiceRow>
+  );
+}
+
+function Intervals({ viewer, directory }: { viewer: Viewer; directory: UserDirectory }) {
+  return (
+    <Suspense
+      fallback={
+        <ServiceRow id="svc-intervals" name="Intervals.icu" status="checking">
+          <SignedInAs viewer={viewer} />
+        </ServiceRow>
+      }
+    >
+      <IntervalsRow viewer={viewer} directory={directory} />
+    </Suspense>
   );
 }
 
@@ -234,6 +273,46 @@ function rejectionReason(status: number | undefined): string {
   return `the routine refused it${status ? ` (HTTP ${status})` : ''}. Check the routine below.`;
 }
 
+function ActivityLink({ id }: { id: string }) {
+  return (
+    <a href={activityUrl(id)} className="underline tabular-nums">
+      {id}
+    </a>
+  );
+}
+
+/** The latest run's outcome, in words. */
+function LastRun({ run, now }: { run: AnalysisRun | null; now: number }) {
+  if (!run) return <p>Waiting for your next swim, ride or run.</p>;
+  const httpStatus = run.status ? ` (HTTP ${run.status})` : '';
+  switch (run.outcome) {
+    case 'rejected':
+      return (
+        <p>
+          Your last workout (activity <ActivityLink id={run.activityId} />) wasn't analyzed: {rejectionReason(run.status)}
+        </p>
+      );
+    case 'failed':
+      return run.retryUntil && Date.parse(run.retryUntil) > now ? (
+        <p>
+          Your routine didn't start for activity <ActivityLink id={run.activityId} />
+          {httpStatus}. Domestique keeps trying until <LocalDate iso={run.retryUntil} time />.
+        </p>
+      ) : (
+        <p>
+          Your last workout (activity <ActivityLink id={run.activityId} />) wasn't analyzed: the routine kept failing
+          {httpStatus}, so Domestique stopped trying.
+        </p>
+      );
+    default:
+      return (
+        <p>
+          Last analysis started <LocalDate iso={run.at} time />, for activity <ActivityLink id={run.activityId} />.
+        </p>
+      );
+  }
+}
+
 function AnalysisRow({
   available,
   isOwner,
@@ -278,29 +357,11 @@ function AnalysisRow({
   }
 
   const rejected = lastRun?.outcome === 'rejected';
+  const failing = rejected || lastRun?.outcome === 'failed';
   return (
-    <ServiceRow id="svc-analysis" name="Workout analysis" status={rejected ? 'attention' : 'connected'}>
+    <ServiceRow id="svc-analysis" name="Workout analysis" status={failing ? 'attention' : 'connected'}>
       {description}
-      {!lastRun ? (
-        <p>Waiting for your next swim, ride or run.</p>
-      ) : rejected ? (
-        <p>
-          Your last workout (activity{' '}
-          <a href={activityUrl(lastRun.activityId)} className="underline tabular-nums">
-            {lastRun.activityId}
-          </a>
-          ) wasn't analyzed:{' '}
-          {rejectionReason(lastRun.status)}
-        </p>
-      ) : (
-        <p>
-          Last analysis started <LocalDate iso={lastRun.at} time />, for activity{' '}
-          <a href={activityUrl(lastRun.activityId)} className="underline tabular-nums">
-            {lastRun.activityId}
-          </a>
-          .
-        </p>
-      )}
+      <LastRun run={lastRun} now={Date.now()} />
       <Actions>
         <Reveal label="Edit routine" open={rejected}>
           <AnalysisRoutineForm configured url={routineUrl} />
@@ -355,7 +416,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
         <Section id="services" title="Services">
           <ServiceList>
-            <IntervalsRow viewer={viewer} />
+            <Intervals viewer={viewer} directory={web.directory} />
             <WhoopRow available={web.whoopConnect !== null} connectedAt={whoopConnectedAt} message={whoopMessage} />
             <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
             <AnalysisRow

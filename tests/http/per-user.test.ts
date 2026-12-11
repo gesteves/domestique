@@ -26,6 +26,7 @@ const queue = vi.hoisted(() => ({
   deps: null as WorkoutAnalysisQueueDeps | null,
   enqueue: vi.fn(),
   enqueueActivity: vi.fn(),
+  nudgeAthlete: vi.fn(),
   kick: vi.fn(),
 }));
 vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) => {
@@ -34,7 +35,14 @@ vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) =
     ...actual,
     WorkoutAnalysisQueue: vi.fn().mockImplementation(function (deps: WorkoutAnalysisQueueDeps) {
       queue.deps = deps;
-      return { enqueue: queue.enqueue, enqueueActivity: queue.enqueueActivity, kick: queue.kick, start: vi.fn(), stop: vi.fn() };
+      return {
+        enqueue: queue.enqueue,
+        enqueueActivity: queue.enqueueActivity,
+        nudgeAthlete: queue.nudgeAthlete,
+        kick: queue.kick,
+        start: vi.fn(),
+        stop: vi.fn(),
+      };
     }),
   };
 });
@@ -213,6 +221,10 @@ describe('per-athlete integrations', () => {
       await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
       const target = await resolveTarget(userId);
       expect(target?.intervals).toEqual({ athleteId: 'i2' });
+      // No Whoop linked: nothing to wait for.
+      expect(target?.whoop).toBeNull();
+      // Bare Whoop workout IDs are single-user mode's.
+      expect(queue.deps!.whoopWorkouts).toBe(false);
 
       // The routine fires at the friend's URL with the friend's token.
       fetchStub.mockImplementationOnce(async () => new Response(null, { status: 200 }));
@@ -229,6 +241,32 @@ describe('per-athlete integrations', () => {
 
       expect(await resolveTarget(userId)).toBeNull();
       expect(await resolveTarget('no-such-user')).toBeNull();
+    });
+
+    it("gives the analysis the athlete's Whoop, so it can wait for the score", async () => {
+      const { userId } = await signInFriend();
+      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.settings.saveWhoopConnection(userId, 200);
+      app.web.invalidate(userId);
+
+      expect((await resolveTarget(userId))?.whoop).toMatchObject({ tokenScope: userId });
+    });
+
+    it("drops an athlete's cached tools when their app scope changes", async () => {
+      const { userId } = await signInFriend();
+      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await resolveTarget(userId);
+      const before = registryConfigs.length;
+      const res = await appFetch(`${BASE}/webhooks/intervals`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type: 'APP_SCOPE_CHANGED', scope: 'ACTIVITY:READ' }] }),
+      });
+      expect(res.status).toBe(200);
+
+      // Built afresh on the next use.
+      await resolveTarget(userId);
+      expect(registryConfigs.length).toBe(before + 1);
     });
 
     it('queues uploads from athletes who have a routine', async () => {
@@ -284,9 +322,20 @@ describe('per-athlete integrations', () => {
         [userId, 'sleep.updated', 'sleep-uuid'],
         [userId, 'workout.updated', 'workout-uuid'],
       ]);
-      // The Intervals.icu webhook starts the analysis, never Whoop.
+      // The Intervals.icu webhook starts the analysis, never Whoop; a
+      // workout update only nudges analyses waiting for Whoop's score.
       expect(queue.enqueue).not.toHaveBeenCalled();
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
+      expect(queue.nudgeAthlete).toHaveBeenCalledExactlyOnceWith(userId);
+    });
+
+    it('still answers 200 when nudging the analysis fails', async () => {
+      const { userId } = await signInFriend();
+      await app.web.settings.saveWhoopConnection(userId, 200);
+      queue.nudgeAthlete.mockRejectedValueOnce(new Error('Redis down'));
+
+      expect((await deliver(200, 'workout.updated', 'workout-uuid')).status).toBe(200);
+      expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith(userId, 'workout.updated', 'workout-uuid');
     });
 
     it('ignores a Whoop user nobody linked, and one whose athlete lost their invite', async () => {
