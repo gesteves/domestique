@@ -9,6 +9,7 @@ describe('getRedirectUri', () => {
     process.env = { ...originalEnv };
     delete process.env.FLY_APP_NAME;
     delete process.env.WHOOP_REDIRECT_URI;
+    delete process.env.BETTER_AUTH_URL;
   });
 
   afterEach(() => {
@@ -24,13 +25,31 @@ describe('getRedirectUri', () => {
     expect(result).toBe('https://my-app.fly.dev/callback');
   });
 
-  it('should prioritize FLY_APP_NAME over WHOOP_REDIRECT_URI', () => {
+  it('should prioritize WHOOP_REDIRECT_URI over everything else', () => {
     process.env.FLY_APP_NAME = 'my-app';
+    process.env.BETTER_AUTH_URL = 'https://domestique.example';
     process.env.WHOOP_REDIRECT_URI = 'https://custom.example.com/callback';
 
     const result = getRedirectUri();
 
-    expect(result).toBe('https://my-app.fly.dev/callback');
+    expect(result).toBe('https://custom.example.com/callback');
+  });
+
+  it('should use BETTER_AUTH_URL over FLY_APP_NAME', () => {
+    process.env.FLY_APP_NAME = 'my-app';
+    process.env.BETTER_AUTH_URL = 'https://domestique.example';
+
+    const result = getRedirectUri();
+
+    expect(result).toBe('https://domestique.example/callback');
+  });
+
+  it('should strip a trailing slash from BETTER_AUTH_URL', () => {
+    process.env.BETTER_AUTH_URL = 'https://domestique.example/';
+
+    const result = getRedirectUri();
+
+    expect(result).toBe('https://domestique.example/callback');
   });
 
   it('should use WHOOP_REDIRECT_URI when FLY_APP_NAME is not set', () => {

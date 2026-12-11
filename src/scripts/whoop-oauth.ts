@@ -9,9 +9,10 @@
  * - WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET in environment
  * - REDIS_URL for storing tokens
  *
- * Redirect URI is determined automatically:
- * - If FLY_APP_NAME is set: https://{FLY_APP_NAME}.fly.dev/callback
- * - If WHOOP_REDIRECT_URI is set: uses that value
+ * Redirect URI is determined automatically, first match wins:
+ * - WHOOP_REDIRECT_URI, if set
+ * - {BETTER_AUTH_URL}/callback, if BETTER_AUTH_URL is set (e.g. a custom domain)
+ * - https://{FLY_APP_NAME}.fly.dev/callback, if FLY_APP_NAME is set
  * - Otherwise: http://localhost:3000/callback
  */
 
@@ -20,15 +21,21 @@ import { storeWhoopTokens, getRedisClient, closeRedis } from '../utils/redis.js'
 import { buildWhoopAuthorizationUrl, exchangeWhoopCode, generateOAuthState } from '../clients/whoop-oauth.js';
 
 export function getRedirectUri(): string {
-  // Use Fly.io URL if deployed there
+  // An explicit redirect URI always wins
+  if (process.env.WHOOP_REDIRECT_URI) {
+    return process.env.WHOOP_REDIRECT_URI;
+  }
+
+  // The app's public origin (custom domain), when configured
+  const baseUrl = process.env.BETTER_AUTH_URL;
+  if (baseUrl) {
+    return `${baseUrl.replace(/\/$/, '')}/callback`;
+  }
+
+  // Fall back to the Fly.io hostname if deployed there
   const flyAppName = process.env.FLY_APP_NAME;
   if (flyAppName) {
     return `https://${flyAppName}.fly.dev/callback`;
-  }
-
-  // Use explicit redirect URI if set
-  if (process.env.WHOOP_REDIRECT_URI) {
-    return process.env.WHOOP_REDIRECT_URI;
   }
 
   // Default to localhost

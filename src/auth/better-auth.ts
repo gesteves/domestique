@@ -25,7 +25,7 @@ export const AUTH_BASE_PATH = '/api/auth';
 export const INTERVALS_SCOPES = 'ACTIVITY:WRITE,WELLNESS:WRITE,CALENDAR:WRITE,SETTINGS:READ,CHATS:WRITE';
 
 export interface AuthOptions {
-  /** Public origin of the app, e.g. `https://domestique.fly.dev`. */
+  /** Public origin of the app, e.g. `https://domestiquemcp.com`. */
   baseUrl: string;
   /** Signs sessions and encrypts stored tokens and signing keys. */
   secret: string;
