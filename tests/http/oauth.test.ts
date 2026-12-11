@@ -190,7 +190,7 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
 
       await signIn(browser(appFetch), 'owner');
       const [owner] = await app.web.directory.listMembers();
-      await app.web.routines.create(owner.userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: 'https://api.anthropic.com/v1/claude_code/routines/r1/fire', token: 'routine-token' });
+      await app.web.routines.create(owner.userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: 'https://api.anthropic.com/v1/claude_code/routines/r1/fire', token: 'routine-token' });
 
       const res = await deliver(upload);
       expect(res.status).toBe(200);

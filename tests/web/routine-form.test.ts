@@ -19,9 +19,15 @@ describe('readRoutineForm', () => {
       name: 'Workout analysis',
       trigger: 'activity_uploaded',
       sports: ['Ride', 'VirtualRide', 'Run'],
+      waitForWhoop: false,
       url: URL_,
       token: 'tok',
     });
+  });
+
+  it('reads the Wait for Whoop Strain box, for upload tasks only', () => {
+    expect(readRoutineForm(form({ ...valid, waitForWhoop: 'on' }))).toMatchObject({ waitForWhoop: true });
+    expect(readRoutineForm(form({ ...valid, trigger: 'whoop_sleep', waitForWhoop: 'on' }))).toMatchObject({ waitForWhoop: false });
   });
 
   it('leaves a blank token out, so an edit keeps the saved one', () => {

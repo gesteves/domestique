@@ -1,0 +1,1 @@
+ALTER TABLE `routine` ADD `wait_for_whoop` integer DEFAULT true NOT NULL;

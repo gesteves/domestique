@@ -35,11 +35,15 @@ export function sportsPhrase(sports: readonly string[]): string {
   return either([...words.slice(0, MAX_NAMED - 1), `${rest} other kinds of activity`]);
 }
 
-/** When the task runs, in one sentence. */
-function triggerSentence(routine: SavedRoutine): string {
+/** When the task runs, in one sentence. Without Whoop, there's nothing to wait for. */
+export function triggerSentence(routine: SavedRoutine, whoopLinked: boolean): string {
   switch (routine.trigger) {
-    case 'activity_uploaded':
-      return `Runs once for each ${sportsPhrase(routine.sports)} you upload to Intervals.icu.`;
+    case 'activity_uploaded': {
+      const sports = sportsPhrase(routine.sports);
+      return routine.waitForWhoop && whoopLinked
+        ? `Runs once for each ${sports} you upload to Intervals.icu, after Whoop scores it.`
+        : `Runs once for each ${sports}, as soon as you upload it to Intervals.icu.`;
+    }
     case 'whoop_recovery':
       return 'Runs once a day, when Whoop scores your recovery.';
     case 'whoop_sleep':
@@ -133,7 +137,7 @@ function RoutineRow({
 
   return (
     <ServiceRow id={headingId} name={routine.name} status={status}>
-      <p className="text-muted">{triggerSentence(routine)}</p>
+      <p className="text-muted">{triggerSentence(routine, whoopLinked)}</p>
       {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
       <Actions>
         <FormDialog trigger={{ label: 'Run now', icon: 'play' }} label={`Run ${routine.name}`}>
@@ -145,8 +149,16 @@ function RoutineRow({
           label={`Edit ${routine.name}`}
         >
           <RoutineForm
-            routine={{ id: routine.id, name: routine.name, trigger: routine.trigger, sports: routine.sports, url: routine.url }}
+            routine={{
+              id: routine.id,
+              name: routine.name,
+              trigger: routine.trigger,
+              sports: routine.sports,
+              waitForWhoop: routine.waitForWhoop,
+              url: routine.url,
+            }}
             unavailable={unavailable}
+            whoopLinked={whoopLinked}
           />
         </FormDialog>
         <ConfirmButton
@@ -202,7 +214,7 @@ export function RoutineList({
   const canAdd = routines.length < MAX_ROUTINES && anyAvailable;
   const add = canAdd && (
     <FormDialog trigger={{ label: 'Add task', icon: 'plus', variant: routines.length === 0 ? 'brand' : 'neutral' }} label="Add a task">
-      <RoutineForm unavailable={unavailable} />
+      <RoutineForm unavailable={unavailable} whoopLinked={whoopLinked} />
     </FormDialog>
   );
 

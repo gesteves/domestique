@@ -27,5 +27,7 @@ export function readRoutineForm(form: FormData): RoutineInput | string {
   if (!url) return "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code; it ends in /fire.";
   const raw = String(form.get('token') ?? '').trim();
   const token = raw === SAVED_TOKEN_MASK ? '' : raw;
-  return { name, trigger: trigger as RoutineTrigger, sports, url, token: token || undefined };
+  // A checked box sends its value; an unchecked one sends nothing.
+  const waitForWhoop = trigger === 'activity_uploaded' && form.has('waitForWhoop');
+  return { name, trigger: trigger as RoutineTrigger, sports, waitForWhoop, url, token: token || undefined };
 }
