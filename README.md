@@ -76,6 +76,8 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - An approved Intervals.icu OAuth app (`/settings/apps`)
 - Optional: a Whoop developer app, a TrainerRoad calendar feed URL, Redis
 
+In the URLs below, `{HOST}` is the server's public hostname: your custom domain (see "Custom domain" under Deployment), or `{FLY_APP_NAME}.fly.dev`.
+
 ### Environment Variables
 
 Copy `.env.example` to `.env` and fill in your credentials:
@@ -93,7 +95,7 @@ Required variables (the server refuses to start without them):
 openssl rand -hex 32
 ```
 
-- `BETTER_AUTH_URL` - The server's public URL, e.g. `https://{FLY_APP_NAME}.fly.dev`.
+- `BETTER_AUTH_URL` - The server's public URL, e.g. `https://{HOST}`.
 - `DATABASE_PATH` - SQLite database file, e.g. `/data/domestique.db` (set in `fly.toml`).
 
 Optional:
@@ -122,8 +124,8 @@ For error reporting (optional):
 
 Everyone signs in with Intervals.icu, the owner included, and MCP connectors authorize through OAuth.
 
-1. In the Intervals.icu app settings, register the redirect URL `https://{FLY_APP_NAME}.fly.dev/api/auth/callback/intervals` and, for the workout analysis, the webhook URL `https://{FLY_APP_NAME}.fly.dev/webhooks/intervals` (event types `ACTIVITY_UPLOADED` and `APP_SCOPE_CHANGED`).
-2. Sign in at `https://{FLY_APP_NAME}.fly.dev` with the Intervals.icu account in `INTERVALS_ATHLETE_ID`.
+1. In the Intervals.icu app settings, register the redirect URL `https://{HOST}/api/auth/callback/intervals` and, for the workout analysis, the webhook URL `https://{HOST}/webhooks/intervals` (event types `ACTIVITY_UPLOADED` and `APP_SCOPE_CHANGED`).
+2. Sign in at `https://{HOST}` with the Intervals.icu account in `INTERVALS_ATHLETE_ID`.
 
 The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
 
@@ -131,11 +133,11 @@ On `/settings`, each athlete connects their own Whoop, pastes their TrainerRoad 
 
 ### Whoop
 
-Create a Whoop developer app at https://developer.whoop.com for `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET`, and add `https://{FLY_APP_NAME}.fly.dev/api/connect/whoop/callback` as a redirect URI. Each athlete then connects Whoop on `/settings`. Tokens are stored in Redis and refreshed automatically.
+Create a Whoop developer app at https://developer.whoop.com for `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET`, and add `https://{HOST}/api/connect/whoop/callback` as a redirect URI. Each athlete then connects Whoop on `/settings`. Tokens are stored in Redis and refreshed automatically.
 
 ### Whoop Webhook
 
-In the same Whoop developer app, set the webhook URL to `https://{FLY_APP_NAME}.fly.dev/webhooks/whoop` with model version v2. Requests are verified with `WHOOP_CLIENT_SECRET`. Events are handled for each athlete who connected Whoop on `/settings`; events for anyone else are acknowledged and ignored.
+In the same Whoop developer app, set the webhook URL to `https://{HOST}/webhooks/whoop` with model version v2. Requests are verified with `WHOOP_CLIENT_SECRET`. Events are handled for each athlete who connected Whoop on `/settings`; events for anyone else are acknowledged and ignored.
 
 Each event copies Whoop's numbers into that athlete's Intervals.icu custom fields:
 
@@ -194,15 +196,22 @@ Set `LOG_MCP_REQUESTS=true` to log incoming JSON-RPC requests on `/mcp`.
    fly apps create domestique
    fly volumes create domestique_data --region iad --size 1
    fly secrets set INTERVALS_ATHLETE_ID=... INTERVALS_CLIENT_ID=... INTERVALS_CLIENT_SECRET=... \
-     BETTER_AUTH_SECRET=... BETTER_AUTH_URL=https://domestique.fly.dev \
+     BETTER_AUTH_SECRET=... BETTER_AUTH_URL=https://{HOST} \
      WHOOP_CLIENT_ID=... WHOOP_CLIENT_SECRET=... REDIS_URL=redis://domestique-redis.internal:6379
    fly deploy
    ```
-4. **Sign in** at `https://{FLY_APP_NAME}.fly.dev`, then connect Whoop and the rest on `/settings`.
+4. **Sign in** at `https://{HOST}`, then connect Whoop and the rest on `/settings`.
+
+### Custom domain
+
+1. `fly certs add {HOST}` and `fly ips list` for the app's addresses.
+2. Point the domain at Fly with `A` and `AAAA` records to those addresses. On Cloudflare, make them DNS-only (grey cloud) so Fly issues the certificate and long MCP responses aren't cut off by Cloudflare's proxy timeout.
+3. `fly certs check {HOST}` until the certificate is issued.
+4. Set `BETTER_AUTH_URL=https://{HOST}` and move the Whoop and Intervals.icu app URLs and your connectors to the new host. `{FLY_APP_NAME}.fly.dev` keeps working.
 
 ## Connecting to Claude
 
-Add `https://{FLY_APP_NAME}.fly.dev/mcp` as a custom connector. The connector signs in with Intervals.icu through OAuth. Each athlete sees this URL on their settings page.
+Add `https://{HOST}/mcp` as a custom connector. The connector signs in with Intervals.icu through OAuth. Each athlete sees this URL on their settings page.
 
 ## Example Queries
 
