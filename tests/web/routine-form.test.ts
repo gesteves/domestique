@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readRoutineForm } from '../../src/web/routine-form.js';
+import { readRoutineForm, SAVED_TOKEN_MASK } from '../../src/web/routine-form.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -26,6 +26,11 @@ describe('readRoutineForm', () => {
 
   it('leaves a blank token out, so an edit keeps the saved one', () => {
     expect(readRoutineForm(form({ ...valid, token: '  ' }))).toMatchObject({ token: undefined });
+  });
+
+  it('treats the masked token like a blank one, so an edit keeps the saved token', () => {
+    expect(SAVED_TOKEN_MASK).toBe('••••••••••••');
+    expect(readRoutineForm(form({ ...valid, token: SAVED_TOKEN_MASK }))).toMatchObject({ token: undefined });
   });
 
   it("doesn't need sports for a Whoop trigger, and drops unknown ones", () => {

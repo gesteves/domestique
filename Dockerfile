@@ -1,16 +1,25 @@
+# syntax=docker/dockerfile:1
 # Build stage
 FROM node:26-alpine AS builder
 
 WORKDIR /app
 
-# Copy package files
-COPY package.json package-lock.json ./
+# Copy package files. .npmrc points the Web Awesome Pro and Font Awesome Pro
+# packages at their private registries; the tokens come in as build secrets
+# (--secret / fly deploy --build-secret), never as args or layers.
+COPY package.json package-lock.json .npmrc ./
+COPY scripts/check-registry-tokens.sh scripts/
 
 # Install all dependencies (including dev) exactly as pinned in package-lock.json
-RUN npm ci
+RUN --mount=type=secret,id=WEBAWESOME_NPM_TOKEN \
+    --mount=type=secret,id=FONTAWESOME_NPM_AUTH_TOKEN \
+    WEBAWESOME_NPM_TOKEN="$(cat /run/secrets/WEBAWESOME_NPM_TOKEN 2>/dev/null)" \
+    FONTAWESOME_NPM_AUTH_TOKEN="$(cat /run/secrets/FONTAWESOME_NPM_AUTH_TOKEN 2>/dev/null)" \
+    sh -c 'scripts/check-registry-tokens.sh && npm ci'
 
 # Copy source files
 COPY tsconfig.json tsconfig.scripts.json next.config.ts postcss.config.mjs ./
+COPY scripts/build-web-awesome-css.mjs scripts/
 COPY src/ ./src/
 
 # Build the Next.js server (.next/standalone) and the operator scripts (dist/)
@@ -37,7 +46,8 @@ RUN apk add --no-cache su-exec && \
 
 WORKDIR /app
 
-# Copy package files
+# Copy package files (no .npmrc: the Pro packages are devDependencies, bundled
+# at build time, so this stage needs no registry tokens)
 COPY package.json package-lock.json ./
 
 # Install production dependencies only, exactly as pinned in package-lock.json

@@ -1,24 +1,127 @@
-@import 'tailwindcss';
+/* Tailwind in parts: its stock preflight resets the padding and borders of
+   Web Awesome components. generated/base.css has a preflight that skips
+   their tags (scripts/build-web-awesome-css.mjs). Never `@import 'tailwindcss'`
+   whole. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import '../../generated/base.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+/* The Web Awesome default theme, with its imports inlined. */
+@import '../../generated/wa-theme.css';
 
 @source '../components';
 
-@theme {
-  --color-paper: #f1f3f0;
-  --color-surface: #ffffff;
-  --color-ink: #17212a;
-  --color-ink-soft: #2e3b46;
-  --color-muted: #56616b;
-  --color-line: #d8ddd8;
-  --color-go: #1e7a4c;
-  --color-warn: #8f5b00;
-  --color-stop: #b42318;
+/*
+ * Domestique's look on Web Awesome's tokens: pale paper, blue-black ink for
+ * text and primary actions, and green, amber and red for what's working,
+ * what needs a look and what's broken. Light only.
+ *
+ * Set each brand, neutral and status token the pages use: a token left out
+ * keeps the default theme's blue.
+ */
+@layer wa-theme-overrides {
+  :where(:root),
+  .wa-light {
+    --wa-font-family-body: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+    --wa-font-family-heading: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+    --wa-font-family-longform: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 
-  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+    /* Cards, dialogs and fields are white on the paper-colored page
+       (--color-paper below), as Domestique's panels always were. */
+    --wa-color-surface-default: #ffffff;
+    --wa-color-surface-raised: #ffffff;
+    --wa-color-surface-lowered: #f1f3f0;
+    --wa-color-surface-border: #d8ddd8;
+    --wa-color-text-normal: #17212a;
+    --wa-color-text-quiet: #56616b;
+    --wa-color-text-link: #17212a;
+    --wa-color-focus: #17212a;
+
+    --wa-color-brand-fill-loud: #17212a;
+    --wa-color-brand-on-loud: #ffffff;
+    --wa-color-brand-fill-normal: #dde2e6;
+    --wa-color-brand-on-normal: #17212a;
+    --wa-color-brand-fill-quiet: #eceff1;
+    --wa-color-brand-on-quiet: #17212a;
+    --wa-color-brand-border-quiet: #d8ddd8;
+    --wa-color-brand-border-normal: #a9b2b9;
+    --wa-color-brand-border-loud: #17212a;
+
+    --wa-color-neutral-fill-loud: #2e3b46;
+    --wa-color-neutral-on-loud: #ffffff;
+    --wa-color-neutral-fill-normal: #e2e6e2;
+    --wa-color-neutral-on-normal: #17212a;
+    --wa-color-neutral-fill-quiet: #ebeeeb;
+    --wa-color-neutral-on-quiet: #2e3b46;
+    --wa-color-neutral-border-quiet: #d8ddd8;
+    --wa-color-neutral-border-normal: #b4bcb6;
+    --wa-color-neutral-border-loud: #56616b;
+
+    --wa-color-success-fill-loud: #1e7a4c;
+    --wa-color-success-on-loud: #ffffff;
+    --wa-color-success-fill-normal: #cfe7da;
+    --wa-color-success-on-normal: #14532f;
+    --wa-color-success-fill-quiet: #e8f3ec;
+    --wa-color-success-on-quiet: #1e7a4c;
+    --wa-color-success-border-quiet: #b9dcc8;
+    --wa-color-success-border-normal: #8cc3a4;
+    --wa-color-success-border-loud: #1e7a4c;
+
+    --wa-color-warning-fill-loud: #8f5b00;
+    --wa-color-warning-on-loud: #ffffff;
+    --wa-color-warning-fill-normal: #f3e2c2;
+    --wa-color-warning-on-normal: #5e3c00;
+    --wa-color-warning-fill-quiet: #fbf3e4;
+    --wa-color-warning-on-quiet: #8f5b00;
+    --wa-color-warning-border-quiet: #ecd6ad;
+    --wa-color-warning-border-normal: #d9b56f;
+    --wa-color-warning-border-loud: #8f5b00;
+
+    --wa-color-danger-fill-loud: #b42318;
+    --wa-color-danger-on-loud: #ffffff;
+    --wa-color-danger-fill-normal: #f6d3d0;
+    --wa-color-danger-on-normal: #7a1810;
+    --wa-color-danger-fill-quiet: #fcecea;
+    --wa-color-danger-on-quiet: #b42318;
+    --wa-color-danger-border-quiet: #f2c4c0;
+    --wa-color-danger-border-normal: #e29891;
+    --wa-color-danger-border-loud: #b42318;
+
+    /* Fields are white, like the panels; the default is the page color. */
+    --wa-form-control-background-color: var(--wa-color-surface-raised);
+    --wa-form-control-border-color: #a9b2b9;
+    --wa-form-control-placeholder-color: #6b757e;
+  }
+}
+
+/* Tailwind's colors point at the Web Awesome tokens, so utilities like
+   text-muted and border-line match the components. */
+@theme inline {
+  --color-paper: var(--wa-color-surface-lowered);
+  --color-surface: var(--wa-color-surface-raised);
+  --color-ink: var(--wa-color-text-normal);
+  --color-ink-soft: var(--wa-color-neutral-fill-loud);
+  --color-muted: var(--wa-color-text-quiet);
+  --color-line: var(--wa-color-surface-border);
+  --color-go: var(--wa-color-success-fill-loud);
+  --color-warn: var(--wa-color-warning-fill-loud);
+  --color-stop: var(--wa-color-danger-fill-loud);
+
+  --font-sans: var(--wa-font-family-body);
+  /* Inline: wa-dialog sets its own --spacing, and its content would get it. */
+  --spacing: 0.25rem;
 }
 
 @layer base {
-  :focus-visible {
-    outline: 2px solid var(--color-ink);
+  html {
+    background-color: var(--wa-color-surface-lowered);
+    color: var(--wa-color-text-normal);
+  }
+
+  /* Native elements only: Web Awesome components draw their own focus ring,
+     and a page rule on a host would win over it. */
+  :where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--wa-color-focus);
     outline-offset: 3px;
     border-radius: 2px;
   }

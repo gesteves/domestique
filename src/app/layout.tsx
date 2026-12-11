@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { Archivo } from 'next/font/google';
 import type { ReactNode } from 'react';
+import { WebAwesome } from '../components/web-awesome.js';
+import { Toaster } from '../components/wa.js';
 import './globals.css';
 
 const archivo = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-archivo', display: 'swap' });
@@ -15,8 +17,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={archivo.variable}>
+    <html lang="en" className={`wa-theme-default wa-light ${archivo.variable}`}>
       <body className="min-h-screen bg-paper font-sans text-ink antialiased">
+        <WebAwesome />
         <div className="mx-auto flex min-h-screen max-w-2xl flex-col px-5 sm:px-8">
           <div className="flex-1">{children}</div>
           <footer className="mt-16 flex gap-6 border-t border-line py-8 text-sm text-muted">
@@ -28,6 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </a>
           </footer>
         </div>
+        <Toaster />
       </body>
     </html>
   );

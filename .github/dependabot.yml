@@ -1,8 +1,23 @@
 version: 2
+
+# The Web Awesome Pro and Font Awesome Pro packages come from private
+# registries (.npmrc). The tokens are Dependabot secrets, set apart from the
+# Actions secrets.
+registries:
+  webawesome-pro:
+    type: npm-registry
+    url: https://npm.cloudsmith.io/fortawesome/webawesome-pro/
+    token: ${{secrets.WEBAWESOME_NPM_TOKEN}}
+  fontawesome-pro:
+    type: npm-registry
+    url: https://npm.fontawesome.com
+    token: ${{secrets.FONTAWESOME_NPM_AUTH_TOKEN}}
+
 updates:
   # npm dependencies
   - package-ecosystem: "npm"
     directory: "/"
+    registries: [webawesome-pro, fontawesome-pro]
     schedule:
       interval: "weekly"
       day: "saturday"

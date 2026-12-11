@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation.js';
 import { ConfirmButton } from '../../components/confirm-button.js';
 import { InviteForm } from '../../components/invite-form.js';
 import { LocalDate } from '../../components/local-date.js';
-import { Nav, PageHeading, Section, buttonClass } from '../../components/ui.js';
+import { Button, Nav, PageHeading, Section, ServiceList } from '../../components/ui.js';
 import { reinviteAthlete, withdrawInvite } from '../../web/admin-actions.js';
 import { buildRoster, type RosterEntry } from '../../web/roster.js';
 import { currentViewer, webServices } from '../../web/session.js';
@@ -28,7 +28,7 @@ function RosterStatusText({ entry }: { entry: RosterEntry }) {
 function RosterRow({ entry }: { entry: RosterEntry }) {
   const name = entry.name ?? entry.athleteId;
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6">
       <div className="min-w-0">
         <p className="font-bold">
           {name}
@@ -44,7 +44,9 @@ function RosterRow({ entry }: { entry: RosterEntry }) {
           action={withdrawInvite}
           fields={{ athleteId: entry.athleteId }}
           label="Remove"
-          variant="quiet"
+          appearance="plain"
+          confirmLabel="Remove athlete"
+          done={`${name} removed.`}
           question={`Remove ${name}?`}
           detail={
             entry.status === 'joined'
@@ -56,12 +58,12 @@ function RosterRow({ entry }: { entry: RosterEntry }) {
       {entry.status === 'no_access' && (
         <form action={reinviteAthlete}>
           <input type="hidden" name="athleteId" value={entry.athleteId} />
-          <button type="submit" className={buttonClass('secondary')}>
+          <Button type="submit" icon="user-plus">
             Invite again
-          </button>
+          </Button>
         </form>
       )}
-    </li>
+    </div>
   );
 }
 
@@ -89,11 +91,11 @@ export default async function AdminPage() {
         </Section>
 
         <Section id="roster" title="Roster">
-          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+          <ServiceList>
             {roster.map((entry) => (
               <RosterRow key={entry.athleteId} entry={entry} />
             ))}
-          </ul>
+          </ServiceList>
         </Section>
       </main>
     </>

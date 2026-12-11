@@ -2,24 +2,14 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
 import { getConfig } from '../../auth/middleware.js';
-import { ConfirmButton } from '../../components/confirm-button.js';
-import { CopyButton } from '../../components/copy-button.js';
+import { ConfirmButton, FormDialog } from '../../components/confirm-button.js';
+import { CopyField } from '../../components/copy-field.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
 import { AddWhoopFieldsForm, TrainerRoadForm } from '../../components/settings-forms.js';
 import { RoutineList, type TriggerAvailability } from '../../components/routine-list.js';
-import {
-  Actions,
-  EmptyState,
-  Nav,
-  Notice,
-  PageHeading,
-  Reveal,
-  Section,
-  ServiceList,
-  ServiceRow,
-  buttonClass,
-} from '../../components/ui.js';
+import { Actions, Button, EmptyState, Nav, Notice, PageHeading, Section, ServiceList, ServiceRow } from '../../components/ui.js';
+import { FlashToast } from '../../components/wa.js';
 import { redisScope, type UserDirectory } from '../../users/directory.js';
 import type { ConnectedApp } from '../../users/connected-apps.js';
 import { lastRoutineRuns } from '../../webhooks/routine-last-run.js';
@@ -47,28 +37,17 @@ const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   fields_added: { text: 'Added the missing fields to Intervals.icu.', ok: true },
 };
 
-/** The connector URL and a button to copy it. */
-function ConnectorUrl({ url }: { url: string }) {
-  return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
-      <p id="connector-url" className="text-lg font-semibold break-all select-all">
-        {url}
-      </p>
-      <div className="shrink-0">
-        <CopyButton value={url} selectId="connector-url" label="Copy URL" />
-      </div>
-    </div>
-  );
-}
 
 function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
   if (apps.length === 0) {
-    return <EmptyState>No apps connected yet. Once you add the URL above in Claude or ChatGPT, it shows up here.</EmptyState>;
+    return (
+      <EmptyState icon="plug">No apps connected yet. Once you add the URL above in Claude or ChatGPT, it shows up here.</EmptyState>
+    );
   }
   return (
-    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+    <ServiceList>
       {apps.map((app) => (
-        <li key={app.clientId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6">
+        <div key={app.clientId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6">
           <div>
             <p className="font-bold">{app.name}</p>
             <p className="text-sm text-muted">
@@ -79,13 +58,14 @@ function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
             action={disconnectApp}
             fields={{ clientId: app.clientId }}
             label="Disconnect"
-            variant="quiet"
+            appearance="plain"
             question={`Disconnect ${app.name}?`}
+            done={`${app.name} disconnected.`}
             detail={`${app.name} can't use Domestique after this, though access it already has lasts up to an hour. To use it again, add the connector again.`}
           />
-        </li>
+        </div>
       ))}
-    </ul>
+    </ServiceList>
   );
 }
 
@@ -139,9 +119,8 @@ function Intervals({ viewer, directory }: { viewer: Viewer; directory: UserDirec
 /** The Intervals.icu custom fields Whoop data goes into. */
 function WhoopFieldList() {
   return (
-    <details className="text-[0.9375rem]">
-      <summary className="cursor-pointer text-muted hover:text-ink">Which Intervals.icu fields are filled in</summary>
-      <div className="mt-3 space-y-3">
+    <wa-details suppressHydrationWarning summary="Which Intervals.icu fields are filled in" appearance="plain" className="text-[0.9375rem]">
+      <div className="space-y-3">
         <p className="text-muted">
           Whoop data goes into these Intervals.icu custom fields, under Settings, Custom Fields. Missing ones are
           skipped.
@@ -157,7 +136,7 @@ function WhoopFieldList() {
           ))}
         </ul>
       </div>
-    </details>
+    </wa-details>
   );
 }
 
@@ -216,7 +195,8 @@ function WhoopRow({
   }
   return (
     <ServiceRow id="svc-whoop" name="Whoop" status={connectedAt ? 'connected' : 'off'}>
-      {message && <Notice tone={message.ok ? 'ok' : 'error'}>{message.text}</Notice>}
+      {message &&
+        (message.ok ? <FlashToast message={message.text} param="whoop" /> : <Notice tone="error">{message.text}</Notice>)}
       {connectedAt ? (
         <p>
           Since <LocalDate iso={connectedAt.toISOString()} />, your strain, sleep and recovery are copied into
@@ -235,20 +215,21 @@ function WhoopRow({
       <Actions>
         {connectedAt ? (
           <>
-            <a href="/api/connect/whoop/start" className={buttonClass('secondary')}>
+            <Button href="/api/connect/whoop/start" icon="rotate">
               Reconnect
-            </a>
+            </Button>
             <ConfirmButton
               action={disconnectWhoop}
               label="Disconnect"
               question="Disconnect Whoop?"
+              done="Whoop disconnected."
               detail="Domestique stops reading your Whoop data and copying it into Intervals.icu. What's already copied stays."
             />
           </>
         ) : (
-          <a href="/api/connect/whoop/start" className={buttonClass('primary')}>
+          <Button href="/api/connect/whoop/start" variant="brand" icon="plug">
             Connect Whoop
-          </a>
+          </Button>
         )}
       </Actions>
     </ServiceRow>
@@ -270,21 +251,23 @@ async function TrainerRoadRow({ calendarUrl, scope }: { calendarUrl: string; sco
       ) : (
         <p>Your calendar is connected. It has no workouts in the next {LOOKAHEAD_DAYS} days.</p>
       )}
-      <TrainerRoadActions configured open={!check.ok} />
+      <TrainerRoadActions configured broken={!check.ok} />
     </ServiceRow>
   );
 }
 
-function TrainerRoadActions({ configured, open }: { configured: boolean; open?: boolean }) {
+function TrainerRoadActions({ configured, broken }: { configured: boolean; broken?: boolean }) {
   return (
     <Actions>
-      <Reveal label="Replace link" open={open}>
+      {/* A link that stopped working is fixed by replacing it, so it's the button to press. */}
+      <FormDialog trigger={{ label: 'Replace link', icon: 'link', variant: broken ? 'brand' : 'neutral' }} label="Replace your TrainerRoad link">
         <TrainerRoadForm configured={configured} />
-      </Reveal>
+      </FormDialog>
       <ConfirmButton
         action={removeTrainerRoadCalendar}
         label="Disconnect"
         question="Disconnect TrainerRoad?"
+        done="TrainerRoad disconnected."
         detail="Domestique stops reading your planned workouts, training phases and races from TrainerRoad."
       />
     </Actions>
@@ -353,7 +336,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           title="Add Domestique to Claude or ChatGPT"
           description="Add this URL as a custom connector. You'll sign in with Intervals.icu and allow access."
         >
-          <ConnectorUrl url={mcpConnectorUrl()} />
+          <CopyField label="Connector URL" value={mcpConnectorUrl()} copyLabel="Copy URL" />
         </Section>
 
         <Section id="apps" title="Connected apps">

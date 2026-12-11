@@ -40,3 +40,6 @@ coverage/
 
 # Local SQLite database (DATABASE_PATH)
 data/
+
+# Web Awesome CSS made from the Pro package (scripts/build-web-awesome-css.mjs)
+generated/

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { authClient } from '../web/auth-client.js';
-import { buttonClass } from './ui.js';
+import { Button } from './ui.js';
 
 /**
  * Starts sign-in with Intervals.icu. When the page was opened by an MCP
@@ -35,8 +35,8 @@ export function SignInButton({
   };
 
   return (
-    <button type="button" onClick={signIn} disabled={pending} className={`${buttonClass('primary')}${large ? ' px-6 text-base' : ''}`}>
-      {pending ? 'Opening Intervals.icu…' : label}
-    </button>
+    <Button variant="brand" size={large ? 'l' : undefined} icon={large ? undefined : 'rotate'} loading={pending} onClick={signIn}>
+      {label}
+    </Button>
   );
 }
