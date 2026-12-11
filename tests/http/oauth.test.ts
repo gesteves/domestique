@@ -130,7 +130,7 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
   });
 
   describe('/mcp authentication', () => {
-    it('challenges the retired ?token= and MCP_AUTH_TOKEN, even when the variable is still set', async () => {
+    it('challenges ?token= and MCP_AUTH_TOKEN in sign-in mode, even when the variable is still set', async () => {
       process.env.MCP_AUTH_TOKEN = 'legacy-token';
       const query = await appFetch(`${MCP_URL}?token=legacy-token`, mcpRequest('tools/list'));
       expect(query.status).toBe(401);

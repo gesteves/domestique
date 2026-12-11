@@ -19,6 +19,7 @@ vi.mock('../../src/auth/middleware.js', async (importOriginal) => {
         databasePath: ':memory:',
         intervals: { clientId: 'cid', clientSecret: 'csecret' },
       },
+      single: null,
       intervalsWebhookSecret: null,
       googleWeather: null,
       googleAirQuality: null,

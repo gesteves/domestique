@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 /** Owner only: invite athletes and see who has signed in. */
 export default async function AdminPage() {
   const web = webServices();
+  if (!web) notFound();
   const viewer = await currentViewer();
   if (!viewer) redirect('/login');
   if (!viewer.principal.isOwner) notFound();

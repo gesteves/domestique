@@ -241,7 +241,7 @@ describe('per-athlete integrations', () => {
         });
 
       await deliver('i2', 'i200');
-      // The owner has no routine in settings; the retired env routine doesn't count.
+      // The owner has no routine in settings; the single-user env routine doesn't count in sign-in mode.
       await deliver('i1', 'i099');
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
 

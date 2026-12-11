@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   rejectDisallowedOrigin,
+  rejectInvalidToken,
   validateEnvironment,
   getConfig,
+  isSignInMode,
 } from '../../src/auth/middleware.js';
 
 describe('auth/middleware', () => {
@@ -32,6 +34,36 @@ describe('auth/middleware', () => {
     });
   });
 
+  describe('rejectInvalidToken', () => {
+    const request = (init: { bearer?: string; query?: string } = {}) =>
+      new Request(`http://localhost/mcp${init.query ? `?token=${init.query}` : ''}`, {
+        headers: init.bearer ? { Authorization: `Bearer ${init.bearer}` } : {},
+      });
+
+    it('accepts the token as a bearer or in the query', () => {
+      expect(rejectInvalidToken(request({ bearer: 'secret' }), 'secret')).toBeUndefined();
+      expect(rejectInvalidToken(request({ query: 'secret' }), 'secret')).toBeUndefined();
+    });
+
+    it('prefers the bearer over the query', () => {
+      expect(rejectInvalidToken(request({ bearer: 'wrong', query: 'secret' }), 'secret')?.status).toBe(403);
+    });
+
+    it('answers 401 without a token and 403 with a wrong one', () => {
+      expect(rejectInvalidToken(request(), 'secret')?.status).toBe(401);
+      expect(rejectInvalidToken(request({ bearer: 'wrong' }), 'secret')?.status).toBe(403);
+    });
+
+    it('answers 500 when no token is configured', () => {
+      expect(rejectInvalidToken(request({ bearer: 'anything' }), undefined)?.status).toBe(500);
+    });
+  });
+
+  const SINGLE_USER_ENV = {
+    INTERVALS_ATHLETE_ID: 'i12345',
+    MCP_AUTH_TOKEN: 'mcp-token',
+    INTERVALS_API_KEY: 'api-key',
+  };
   const SIGN_IN_ENV = {
     INTERVALS_ATHLETE_ID: 'i12345',
     INTERVALS_CLIENT_ID: 'cid',
@@ -40,7 +72,7 @@ describe('auth/middleware', () => {
     BETTER_AUTH_URL: 'https://domestique.example',
     DATABASE_PATH: '/data/domestique.db',
   };
-  const RETIRED_AND_OPTIONAL = [
+  const OPTIONAL = [
     'MCP_AUTH_TOKEN',
     'INTERVALS_API_KEY',
     'WHOOP_CLIENT_ID',
@@ -53,35 +85,65 @@ describe('auth/middleware', () => {
     'PORT',
   ];
 
-  function useEnv(overrides: Record<string, string | undefined> = {}) {
-    for (const key of [...Object.keys(SIGN_IN_ENV), ...RETIRED_AND_OPTIONAL]) delete process.env[key];
-    Object.assign(process.env, SIGN_IN_ENV);
+  /** Sign-in mode's environment, with overrides (undefined deletes). */
+  function useEnv(overrides: Record<string, string | undefined> = {}, base: Record<string, string> = SIGN_IN_ENV) {
+    for (const key of [...Object.keys(SIGN_IN_ENV), ...OPTIONAL]) delete process.env[key];
+    Object.assign(process.env, base);
     for (const [key, value] of Object.entries(overrides)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
   }
 
+  describe('isSignInMode', () => {
+    it('is set by INTERVALS_CLIENT_ID', () => {
+      useEnv();
+      expect(isSignInMode()).toBe(true);
+      useEnv({}, SINGLE_USER_ENV);
+      expect(isSignInMode()).toBe(false);
+    });
+  });
+
   describe('validateEnvironment', () => {
-    it('passes with the owner and the sign-in settings', () => {
+    it('passes in sign-in mode with the owner and the sign-in settings', () => {
       useEnv();
       expect(() => validateEnvironment()).not.toThrow();
     });
 
-    it('needs neither MCP_AUTH_TOKEN nor INTERVALS_API_KEY', () => {
+    it('needs neither MCP_AUTH_TOKEN nor INTERVALS_API_KEY in sign-in mode', () => {
       useEnv({ MCP_AUTH_TOKEN: undefined, INTERVALS_API_KEY: undefined });
       expect(() => validateEnvironment()).not.toThrow();
     });
 
-    it('lists every missing sign-in variable', () => {
-      useEnv(Object.fromEntries(Object.keys(SIGN_IN_ENV).map((key) => [key, undefined])));
+    it('lists every missing sign-in variable once INTERVALS_CLIENT_ID is set', () => {
+      useEnv({ INTERVALS_ATHLETE_ID: undefined, INTERVALS_CLIENT_SECRET: undefined, BETTER_AUTH_SECRET: undefined, BETTER_AUTH_URL: undefined, DATABASE_PATH: undefined });
       expect(() => validateEnvironment()).toThrow(
-        'Missing required environment variables: INTERVALS_ATHLETE_ID, INTERVALS_CLIENT_ID, INTERVALS_CLIENT_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_URL, DATABASE_PATH'
+        'Missing required environment variables: INTERVALS_ATHLETE_ID, INTERVALS_CLIENT_SECRET, BETTER_AUTH_SECRET, BETTER_AUTH_URL, DATABASE_PATH'
       );
     });
 
-    it('fails without the Intervals.icu OAuth app, even with the retired API key', () => {
-      useEnv({ INTERVALS_CLIENT_ID: undefined, INTERVALS_API_KEY: 'key', MCP_AUTH_TOKEN: 'token' });
+    it('passes in single-user mode with the token, API key and owner', () => {
+      useEnv({}, SINGLE_USER_ENV);
+      expect(() => validateEnvironment()).not.toThrow();
+    });
+
+    it('lists every missing single-user variable without INTERVALS_CLIENT_ID', () => {
+      useEnv({ INTERVALS_ATHLETE_ID: undefined, MCP_AUTH_TOKEN: undefined, INTERVALS_API_KEY: undefined }, SINGLE_USER_ENV);
+      expect(() => validateEnvironment()).toThrow(
+        'Missing required environment variables: INTERVALS_ATHLETE_ID, MCP_AUTH_TOKEN, INTERVALS_API_KEY'
+      );
+    });
+
+    it('needs none of the sign-in settings in single-user mode', () => {
+      useEnv({}, SINGLE_USER_ENV);
+      for (const key of ['INTERVALS_CLIENT_SECRET', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'DATABASE_PATH']) {
+        expect(process.env[key]).toBeUndefined();
+      }
+      expect(() => validateEnvironment()).not.toThrow();
+    });
+
+    it('fails with the Intervals.icu webhook secret but no OAuth app', () => {
+      useEnv({ INTERVALS_WEBHOOK_SECRET: 'secret', REDIS_URL: 'redis://localhost:6379' }, SINGLE_USER_ENV);
       expect(() => validateEnvironment()).toThrow('Missing required environment variables: INTERVALS_CLIENT_ID');
     });
 
@@ -99,7 +161,7 @@ describe('auth/middleware', () => {
   });
 
   describe('getConfig', () => {
-    it('returns the owner, sign-in settings and defaults', () => {
+    it('returns the owner, sign-in settings and defaults in sign-in mode', () => {
       useEnv();
       const config = getConfig();
 
@@ -113,9 +175,48 @@ describe('auth/middleware', () => {
       });
       expect(config.whoop).toBeNull();
       expect(config.intervalsWebhookSecret).toBeNull();
-      expect(config).not.toHaveProperty('mcpAuthToken');
-      expect(config).not.toHaveProperty('trainerRoad');
-      expect(config).not.toHaveProperty('workoutAnalysis');
+      expect(config.single).toBeNull();
+    });
+
+    it('ignores the single-user variables in sign-in mode, even when set', () => {
+      useEnv({
+        MCP_AUTH_TOKEN: 'mcp-token',
+        INTERVALS_API_KEY: 'api-key',
+        TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/calendar/ical/x',
+        WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire',
+        WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
+      });
+      expect(getConfig().single).toBeNull();
+    });
+
+    it('returns the single-user settings without INTERVALS_CLIENT_ID', () => {
+      useEnv(
+        {
+          TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/calendar/ical/x',
+          WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire',
+          WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
+        },
+        SINGLE_USER_ENV
+      );
+      const config = getConfig();
+
+      expect(config.auth).toBeNull();
+      expect(config.single).toEqual({
+        mcpAuthToken: 'mcp-token',
+        intervalsApiKey: 'api-key',
+        trainerRoad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
+        workoutAnalysis: { url: 'https://api.anthropic.com/v1/claude_code/routines/x/fire', token: 'routine-token' },
+      });
+    });
+
+    it('needs both routine variables for the single-user routine', () => {
+      useEnv({ WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire' }, SINGLE_USER_ENV);
+      expect(getConfig().single?.workoutAnalysis).toBeNull();
+    });
+
+    it('ignores the Intervals.icu webhook secret in single-user mode', () => {
+      useEnv({ INTERVALS_WEBHOOK_SECRET: 'hook-secret' }, SINGLE_USER_ENV);
+      expect(getConfig().intervalsWebhookSecret).toBeNull();
     });
 
     it('returns a custom port when set', () => {

@@ -1,5 +1,5 @@
 import { headers } from 'next/headers.js';
-import { redirect } from 'next/navigation.js';
+import { notFound, redirect } from 'next/navigation.js';
 import { Card, Nav } from '../../components/card.js';
 import { ConsentButtons } from '../../components/consent-buttons.js';
 import { currentViewer, webServices } from '../../web/session.js';
@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function ConsentPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const web = webServices();
+  if (!web) notFound();
   const params = await searchParams;
   const viewer = await currentViewer();
   if (!viewer) redirect('/login');

@@ -44,7 +44,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # Copy the standalone Next.js server, its static assets, and the operator
-# script (npm run test:clients) from the builder
+# scripts (npm run whoop:auth, npm run test:clients) from the builder
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/dist ./dist

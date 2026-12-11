@@ -280,12 +280,12 @@ describe('Server', () => {
     });
   });
 
-  describe('Removed endpoints', () => {
+  describe('Endpoints not served in sign-in mode', () => {
     it.each([
       ['PUT', '/api/location'],
       ['POST', '/api/activities/descriptions'],
       ['POST', '/admin/notify-tools-changed'],
-      // The Whoop OAuth page for the retired whoop:auth script.
+      // The Whoop OAuth page for whoop:auth, served only in single-user mode.
       ['GET', '/callback'],
     ])('%s %s returns 404', async (method, path) => {
       const response = await appFetch(`${baseUrl}${path}`, {

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { redirect } from 'next/navigation.js';
+import { notFound, redirect } from 'next/navigation.js';
 import { getConfig } from '../../auth/middleware.js';
 import { Card, Nav } from '../../components/card.js';
 import { AnalysisRoutineForm, TrainerRoadForm } from '../../components/settings-forms.js';
@@ -39,6 +39,7 @@ function RemoveButton({ action, label }: { action: () => Promise<void>; label: s
 /** The signed-in athlete's connections and how to add Domestique to an AI assistant. */
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const web = webServices();
+  if (!web) notFound();
   const viewer = await currentViewer();
   if (!viewer) redirect('/login');
 
