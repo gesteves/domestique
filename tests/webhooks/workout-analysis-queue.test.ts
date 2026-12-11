@@ -56,7 +56,7 @@ function setup() {
     updateWellness: vi.fn(),
   };
   const routine = { fire: vi.fn().mockResolvedValue(undefined) };
-  // Only the owner has a routine, as in the app until per-user settings.
+  // Only the owner has a routine here.
   const resolveTarget = vi.fn(async (principalKey: string) =>
     principalKey === 'owner' ? { whoop: whoop as any, intervals: intervals as any, routine: routine as any } : null
   );
@@ -101,6 +101,17 @@ describe('WorkoutAnalysisQueue', () => {
     expect(redis.ttls.get(firedKey('i100'))).toBe(30 * 24 * 60 * 60);
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
     expect(await redis.get(metaKey('w1'))).toBeNull();
+  });
+
+  it('drops a Whoop workout when the target has no Whoop client, as in sign-in mode', async () => {
+    const t = setup();
+    t.resolveTarget.mockResolvedValue({ whoop: null, intervals: t.intervals as any, routine: t.routine as any });
+    await t.queue.enqueue('w1');
+    await t.queue.sweep();
+
+    expect(t.whoop.getWorkoutById).not.toHaveBeenCalled();
+    expect(t.routine.fire).not.toHaveBeenCalled();
+    expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
   });
 
   // Kona owns activity descriptions; Domestique must not write them.

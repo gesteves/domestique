@@ -31,7 +31,7 @@ describe('PlanningTools sync operations', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2024-12-15T12:00:00Z'));
 
-    mockIntervalsClient = new IntervalsClient({ apiKey: 'test', athleteId: 'test' });
+    mockIntervalsClient = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
     mockTrainerRoadClient = new TrainerRoadClient({ calendarUrl: 'https://test.com' });
 
     // Mock getAthleteTimezone to return UTC

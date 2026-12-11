@@ -334,7 +334,7 @@ describe('workout-utils', () => {
 
     beforeEach(() => {
       vi.clearAllMocks();
-      mockIntervals = new IntervalsClient({ apiKey: 'test', athleteId: 'test' });
+      mockIntervals = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
       mockTrainerRoad = new TrainerRoadClient({ calendarUrl: 'https://test.com' });
     });
 

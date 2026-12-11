@@ -9,7 +9,7 @@ export interface Viewer {
   principal: Principal;
 }
 
-/** The web services, or null while sign-in is disabled. */
+/** Sign-in, users, invites and settings; null in single-user mode. */
 export function webServices(): WebServices | null {
   return getApp().web;
 }

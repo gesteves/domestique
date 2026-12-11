@@ -15,8 +15,9 @@ const SCOPE = 'WorkoutAnalysis';
 
 /**
  * Sorted set of entries waiting for an attempt; score = next attempt (ms).
- * A member is a Whoop workout ID (the owner's, from the Whoop webhook) or
- * `icu:<principal>:<activity ID>` (from the Intervals.icu webhook).
+ * A member is a Whoop workout ID (the owner's, from the Whoop webhook in
+ * single-user mode) or `icu:<principal>:<activity ID>` (from the Intervals.icu
+ * webhook in sign-in mode).
  */
 export const PENDING_KEY = 'workout_analysis:pending';
 /** Per-entry `{ firstSeenAt, attempts }`. */
@@ -43,7 +44,10 @@ const RETRY_WINDOW_MS = 6 * 60 * 60 * 1000;
 export interface AnalysisTarget {
   intervals: IntervalsClient;
   routine: Pick<WorkoutAnalysisRoutineClient, 'fire'>;
-  /** Needed only for Whoop-triggered entries. */
+  /**
+   * Needed only for Whoop-triggered entries (single-user mode). Without it,
+   * such an entry is dropped, e.g. one left over in sign-in mode.
+   */
   whoop?: WhoopClient | null;
 }
 
@@ -77,8 +81,8 @@ function describe(entry: Entry): string {
 
 /**
  * Fires the workout analysis routine once per new swim, ride, or run, from
- * Intervals.icu `ACTIVITY_UPLOADED` webhooks or (the owner's legacy setup)
- * Whoop `workout.updated` webhooks.
+ * Intervals.icu `ACTIVITY_UPLOADED` webhooks (sign-in mode) or the owner's
+ * Whoop `workout.updated` webhooks (single-user mode).
  *
  * Webhooks only enqueue. A sweep, every minute and on boot, looks the
  * activity up (for a Whoop workout, matches it to an Intervals.icu activity

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { z } from 'zod';
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -6,30 +6,24 @@ import {
   PROTOCOL_VERSION_META_KEY,
 } from '@modelcontextprotocol/server';
 import { createApp } from '../src/http/app.js';
+import { createDatabase } from '../src/db/index.js';
 import { createAppFetch } from './helpers/app-fetch.js';
+import { stubFetch } from './helpers/browser.js';
+import { connectorToken } from './helpers/connector.js';
 
-// Mock the auth middleware (keep the real Origin validator)
-vi.mock('../src/auth/middleware.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/auth/middleware.js')>();
-  return {
-    ...actual,
-    rejectInvalidToken: vi.fn(() => undefined),
-    getConfig: vi.fn(() => ({
-      port: 3000,
-      mcpAuthToken: 'test-token',
-      mcpAllowedOrigins: ['claude.example'],
-      intervals: {
-        apiKey: 'test-key',
-        athleteId: 'test-athlete',
-      },
-      whoop: null,
-      trainerRoad: null,
-      // No longer read by the server; set so the removed-endpoints test would
-      // catch a regression that re-registers the /api routes.
-      apiSecret: 'test-secret',
-    })),
-  };
-});
+const ENV = {
+  INTERVALS_ATHLETE_ID: 'i1',
+  INTERVALS_CLIENT_ID: 'client-id',
+  INTERVALS_CLIENT_SECRET: 'client-secret',
+  BETTER_AUTH_SECRET: 'a-long-random-test-secret-0123456789abcdef',
+  BETTER_AUTH_URL: 'http://localhost:3000',
+  DATABASE_PATH: ':memory:',
+  MCP_ALLOWED_ORIGINS: 'claude.example',
+};
+const UNSET = ['WHOOP_CLIENT_ID', 'INTERVALS_WEBHOOK_SECRET', 'MCP_AUTH_TOKEN', 'INTERVALS_API_KEY'];
+
+/** The owner's MCP access token, from the connector flow in beforeAll. */
+let accessToken = '';
 
 // Mock the tool registry: register one trivial tool on the real McpServer so
 // the real SDK handler can be exercised end to end.
@@ -72,7 +66,7 @@ function modernRequest(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
-    Authorization: 'Bearer test-token',
+    Authorization: `Bearer ${accessToken}`,
     'MCP-Protocol-Version': MODERN_VERSION,
     'Mcp-Method': method,
     ...extraHeaders,
@@ -114,12 +108,23 @@ async function readJsonRpc(response: Response): Promise<any> {
 }
 
 describe('Server', () => {
+  const savedEnv = { ...process.env };
   let appFetch: ReturnType<typeof createAppFetch>;
-  const baseUrl = 'http://localhost';
+  const baseUrl = 'http://localhost:3000';
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    appFetch = createAppFetch(createApp());
+  beforeAll(async () => {
+    Object.assign(process.env, ENV);
+    for (const key of UNSET) delete process.env[key];
+    stubFetch();
+    const app = createApp({ database: createDatabase(':memory:') });
+    await app.ready();
+    appFetch = createAppFetch(app);
+    accessToken = await connectorToken(appFetch, 'owner');
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    process.env = { ...savedEnv };
   });
 
   describe('Health endpoint', () => {
@@ -186,16 +191,16 @@ describe('Server', () => {
   });
 
   describe('MCP endpoint (legacy 2025-11-25 clients)', () => {
-    const legacyHeaders = {
+    const legacyHeaders = () => ({
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
-      Authorization: 'Bearer test-token',
-    };
+      Authorization: `Bearer ${accessToken}`,
+    });
 
     it('serves initialize statelessly, without minting a session', async () => {
       const response = await appFetch(`${baseUrl}/mcp`, {
         method: 'POST',
-        headers: legacyHeaders,
+        headers: legacyHeaders(),
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 1,
@@ -219,7 +224,7 @@ describe('Server', () => {
       const response = await appFetch(`${baseUrl}/mcp`, {
         method: 'POST',
         headers: {
-          ...legacyHeaders,
+          ...legacyHeaders(),
           'mcp-protocol-version': LEGACY_VERSION,
           'mcp-session-id': 'stale-session-id-from-before-deployment',
         },
@@ -234,7 +239,7 @@ describe('Server', () => {
     it('returns 405 for GET (no standalone SSE stream)', async () => {
       const response = await appFetch(`${baseUrl}/mcp`, {
         method: 'GET',
-        headers: { Accept: 'text/event-stream', Authorization: 'Bearer test-token' },
+        headers: { Accept: 'text/event-stream', Authorization: `Bearer ${accessToken}` },
       });
 
       expect(response.status).toBe(405);
@@ -275,19 +280,18 @@ describe('Server', () => {
     });
   });
 
-  describe('Removed endpoints', () => {
+  describe('Endpoints not served in sign-in mode', () => {
     it.each([
       ['PUT', '/api/location'],
       ['POST', '/api/activities/descriptions'],
       ['POST', '/admin/notify-tools-changed'],
+      // The Whoop OAuth page for whoop:auth, served only in single-user mode.
+      ['GET', '/callback'],
     ])('%s %s returns 404', async (method, path) => {
       const response = await appFetch(`${baseUrl}${path}`, {
         method,
-        headers: {
-          Authorization: 'Bearer test-secret',
-          'Content-Type': 'application/json',
-        },
-        body: '{}',
+        headers: { 'Content-Type': 'application/json' },
+        body: method === 'GET' ? undefined : '{}',
       });
 
       expect(response.status).toBe(404);
@@ -296,74 +300,6 @@ describe('Server', () => {
     it('does not mount POST /webhooks/whoop when Whoop is not configured', async () => {
       const response = await appFetch(`${baseUrl}/webhooks/whoop`, { method: 'POST', body: '{}' });
       expect(response.status).toBe(404);
-    });
-  });
-
-  describe('OAuth callback endpoint', () => {
-    it('should display authorization code when provided', async () => {
-      const response = await appFetch(`${baseUrl}/callback?code=test-auth-code`);
-      const body = await response.text();
-
-      expect(response.status).toBe(200);
-      expect(response.headers.get('content-type')).toContain('text/html');
-      expect(body).toContain('Authorization Successful');
-      expect(body).toContain('test-auth-code');
-      expect(body).toContain('Copy');
-      expect(body).toContain('Next steps');
-    });
-
-    it('should display error when OAuth error is returned', async () => {
-      const response = await appFetch(
-        `${baseUrl}/callback?error=access_denied&error_description=User+denied+access`
-      );
-      const body = await response.text();
-
-      expect(response.status).toBe(200);
-      expect(response.headers.get('content-type')).toContain('text/html');
-      expect(body).toContain('Authorization Failed');
-      expect(body).toContain('User denied access');
-      expect(body).toContain('try authorizing again');
-    });
-
-    it('should display info message when no code or error present', async () => {
-      const response = await appFetch(`${baseUrl}/callback`);
-      const body = await response.text();
-
-      expect(response.status).toBe(200);
-      expect(response.headers.get('content-type')).toContain('text/html');
-      expect(body).toContain('No Authorization Code');
-      expect(body).toContain('OAuth authorization codes');
-      expect(body).toContain('npm run whoop:auth');
-    });
-
-    it('should not require authentication', async () => {
-      const response = await appFetch(`${baseUrl}/callback`);
-      expect(response.status).toBe(200);
-    });
-
-    it('HTML-escapes the error description (no reflected XSS)', async () => {
-      const payload = encodeURIComponent('<script>alert(1)</script>');
-      const response = await appFetch(`${baseUrl}/callback?error=x&error_description=${payload}`);
-      const body = await response.text();
-
-      expect(body).not.toContain('<script>alert(1)</script>');
-      expect(body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-    });
-
-    it('HTML-escapes the code so it cannot break out of the input attribute', async () => {
-      const payload = encodeURIComponent('"><img src=x onerror=alert(1)>');
-      const response = await appFetch(`${baseUrl}/callback?code=${payload}`);
-      const body = await response.text();
-
-      expect(body).not.toContain('"><img');
-      expect(body).toContain('value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"');
-    });
-
-    it('handles a repeated query parameter without crashing', async () => {
-      const response = await appFetch(`${baseUrl}/callback?code=a&code=b`);
-      const body = await response.text();
-      expect(response.status).toBe(200);
-      expect(body).toContain('value="a"');
     });
   });
 });

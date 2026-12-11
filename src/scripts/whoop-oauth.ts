@@ -2,21 +2,23 @@
 /**
  * Whoop OAuth Setup Script
  *
- * This script helps you obtain initial Whoop OAuth tokens.
- * Run with: npm run whoop:auth
+ * This script helps you obtain initial Whoop OAuth tokens for the owner in
+ * single-user mode. Run with: npm run whoop:auth
+ * In sign-in mode (INTERVALS_CLIENT_ID set), athletes connect Whoop on
+ * /settings instead, and this script refuses to run.
  *
  * Requirements:
  * - WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET in environment
  * - REDIS_URL for storing tokens
  *
  * Redirect URI is determined automatically, first match wins:
- * - WHOOP_REDIRECT_URI, if set
- * - {BETTER_AUTH_URL}/callback, if BETTER_AUTH_URL is set (e.g. a custom domain)
+ * - WHOOP_REDIRECT_URI, if set (e.g. https://{your domain}/callback)
  * - https://{FLY_APP_NAME}.fly.dev/callback, if FLY_APP_NAME is set
  * - Otherwise: http://localhost:3000/callback
  */
 
 import * as readline from 'readline';
+import { isSignInMode } from '../auth/middleware.js';
 import { storeWhoopTokens, getRedisClient, closeRedis } from '../utils/redis.js';
 import { buildWhoopAuthorizationUrl, exchangeWhoopCode, generateOAuthState } from '../clients/whoop-oauth.js';
 
@@ -24,12 +26,6 @@ export function getRedirectUri(): string {
   // An explicit redirect URI always wins
   if (process.env.WHOOP_REDIRECT_URI) {
     return process.env.WHOOP_REDIRECT_URI;
-  }
-
-  // The app's public origin (custom domain), when configured
-  const baseUrl = process.env.BETTER_AUTH_URL;
-  if (baseUrl) {
-    return `${baseUrl.replace(/\/$/, '')}/callback`;
   }
 
   // Fall back to the Fly.io hostname if deployed there
@@ -44,6 +40,12 @@ export function getRedirectUri(): string {
 
 async function main() {
   console.log('\n🏋️  Whoop OAuth Setup\n');
+
+  if (isSignInMode()) {
+    console.error('❌ This server runs in sign-in mode (INTERVALS_CLIENT_ID is set).');
+    console.error('   Connect Whoop on the /settings page instead.');
+    process.exit(1);
+  }
 
   // Check required environment variables
   const clientId = process.env.WHOOP_CLIENT_ID;

@@ -31,7 +31,7 @@ describe('CurrentTools', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    mockIntervalsClient = new IntervalsClient({ apiKey: 'test', athleteId: 'test' });
+    mockIntervalsClient = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
     mockWhoopClient = new WhoopClient({
       accessToken: 'test',
       refreshToken: 'test',

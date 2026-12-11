@@ -15,19 +15,22 @@ export async function startServer(): Promise<void> {
 
     const config = getConfig();
     logInfo('Startup', 'Starting Domestique MCP Server...');
-    logInfo('Startup', `Intervals.icu: configured for athlete ${config.intervals.athleteId}`);
+    logInfo('Startup', `Mode: ${config.auth ? 'sign-in with Intervals.icu' : 'single-user'}`);
+    logInfo('Startup', `Owner: Intervals.icu athlete ${config.ownerAthleteId}`);
     logInfo('Startup', `Whoop: ${config.whoop ? 'configured' : 'not configured'}`);
-    logInfo('Startup', `Workout analysis routine: ${config.workoutAnalysis ? 'configured' : 'not configured'}`);
-    logInfo('Startup', `TrainerRoad: ${config.trainerRoad ? 'configured' : 'not configured'}`);
+    if (config.single) {
+      logInfo('Startup', `TrainerRoad: ${config.single.trainerRoad ? 'configured' : 'not configured'}`);
+      logInfo('Startup', `Workout analysis routine: ${config.single.workoutAnalysis ? 'configured' : 'not configured'}`);
+    }
     logInfo('Startup', `Google Weather: ${config.googleWeather ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Air Quality: ${config.googleAirQuality ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Pollen: ${config.googlePollen ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Elevation: ${config.googleElevation ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Geocoding: ${config.googleGeocoding ? 'configured' : 'not configured'}`);
     logInfo('Startup', `Google Time Zone: ${config.googleTimezone ? 'configured' : 'not configured'}`);
-
-    logInfo('Startup', `Sign-in with Intervals.icu: ${config.auth ? 'enabled' : 'not configured'}`);
-    logInfo('Startup', `Intervals.icu webhook: ${config.intervalsWebhookSecret ? 'configured' : 'not configured'}`);
+    if (config.auth) {
+      logInfo('Startup', `Intervals.icu webhook: ${config.intervalsWebhookSecret ? 'configured' : 'not configured'}`);
+    }
 
     const app = getApp();
     await app.ready();

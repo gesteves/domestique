@@ -67,11 +67,9 @@ vi.mock('../../src/utils/redis.js', async (importOriginal) => ({
   ...redis,
 }));
 
-const ENV_ROUTINE = 'https://api.anthropic.com/v1/claude_code/routines/trig_owner/fire';
+const OWNER_ROUTINE = 'https://api.anthropic.com/v1/claude_code/routines/trig_owner/fire';
 const FRIEND_ROUTINE = 'https://api.anthropic.com/v1/claude_code/routines/trig_friend/fire';
 const ENV = {
-  MCP_AUTH_TOKEN: 'legacy-token',
-  INTERVALS_API_KEY: 'owner-api-key',
   INTERVALS_ATHLETE_ID: 'i1',
   INTERVALS_CLIENT_ID: 'client-id',
   INTERVALS_CLIENT_SECRET: 'client-secret',
@@ -81,8 +79,13 @@ const ENV = {
   INTERVALS_WEBHOOK_SECRET: 'hook-secret',
   WHOOP_CLIENT_ID: 'whoop-client',
   WHOOP_CLIENT_SECRET: 'whoop-secret',
+};
+/** Retired variables: set, to show nothing reads them any more. */
+const RETIRED_ENV = {
+  MCP_AUTH_TOKEN: 'legacy-token',
+  INTERVALS_API_KEY: 'owner-api-key',
   TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/app/calendar/ical/owner-env',
-  WORKOUT_ANALYSIS_ROUTINE_URL: ENV_ROUTINE,
+  WORKOUT_ANALYSIS_ROUTINE_URL: OWNER_ROUTINE,
   WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'owner-env-token',
 };
 
@@ -109,7 +112,7 @@ describe('per-athlete integrations', () => {
   let fetchStub: ReturnType<typeof stubFetch>;
 
   beforeEach(async () => {
-    Object.assign(process.env, ENV);
+    Object.assign(process.env, ENV, RETIRED_ENV);
     registryConfigs.length = 0;
     vi.clearAllMocks();
     fetchStub = stubFetch(whoopApi);
@@ -125,11 +128,19 @@ describe('per-athlete integrations', () => {
 
   /** Sign the friend in (inviting them first); returns their browser and user ID. */
   async function signInFriend(): Promise<{ b: Browser; userId: string }> {
-    await app.web!.directory.addInvite(ATHLETES.friend.id);
+    await app.web.directory.addInvite(ATHLETES.friend.id);
     const b = browser(appFetch);
     await signIn(b, 'friend');
-    const principal = await app.web!.directory.principalForAthlete(ATHLETES.friend.id);
-    return { b, userId: principal!.userId! };
+    const principal = await app.web.directory.principalForAthlete(ATHLETES.friend.id);
+    return { b, userId: principal!.userId };
+  }
+
+  /** Sign the owner in; returns their browser and user ID. */
+  async function signInOwner(): Promise<{ b: Browser; userId: string }> {
+    const b = browser(appFetch);
+    await signIn(b, 'owner');
+    const principal = await app.web.directory.principalForAthlete(ATHLETES.owner.id);
+    return { b, userId: principal!.userId };
   }
 
   const resolveTarget = (key: string) => queue.deps!.resolveTarget(key) as Promise<AnalysisTarget | null>;
@@ -137,7 +148,7 @@ describe('per-athlete integrations', () => {
   describe('tools', () => {
     it("builds a friend's tools from their own settings, with their own Redis scopes", async () => {
       const { userId } = await signInFriend();
-      const settings = app.web!.settings;
+      const settings = app.web.settings;
       await settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
       await settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/friend');
 
@@ -150,41 +161,45 @@ describe('per-athlete integrations', () => {
 
       // Linking Whoop rebuilds their tools with Whoop, under their scope.
       await settings.saveWhoopConnection(userId, 200);
-      app.web!.invalidate(userId);
+      app.web.invalidate(userId);
       await resolveTarget(userId);
       expect(registryConfigs.at(-1)!.whoop).toMatchObject({ clientId: 'whoop-client', tokenScope: userId });
     });
 
     it("gives a friend none of the owner's TrainerRoad or Whoop", async () => {
       const { userId } = await signInFriend();
-      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
 
       await resolveTarget(userId);
 
       expect(registryConfigs.at(-1)).toMatchObject({ trainerroad: null, whoop: null });
     });
 
-    it('falls back to the environment for the owner, under the original Redis keys', async () => {
-      await resolveTarget('owner');
-      expect(registryConfigs.at(-1)).toMatchObject({
-        intervals: { apiKey: 'owner-api-key', athleteId: 'i1' },
-        trainerroad: { calendarUrl: ENV.TRAINERROAD_CALENDAR_URL, cacheScope: undefined },
-        whoop: { clientId: 'whoop-client', tokenScope: undefined },
-      });
+    it('has no tools for the owner before they sign in, whatever the environment says', async () => {
+      expect(await resolveTarget('owner')).toBeNull();
+      expect(registryConfigs).toHaveLength(0);
     });
 
-    it("prefers the owner's saved settings over the environment", async () => {
-      await signIn(browser(appFetch), 'owner');
-      const owner = await app.web!.directory.ownerPrincipal();
-      await app.web!.settings.setTrainerRoadCalendarUrl(owner.userId!, 'https://www.trainerroad.com/app/calendar/ical/saved');
-      await app.web!.settings.setAnalysisRoutine(owner.userId!, { url: FRIEND_ROUTINE, token: 'saved-token' });
-      app.web!.invalidate('owner');
+    it("builds the owner's tools from their saved settings, under the original Redis keys", async () => {
+      const { userId } = await signInOwner();
+      await app.web.settings.setAnalysisRoutine(userId, { url: OWNER_ROUTINE, token: 'owner-token' });
 
+      await resolveTarget('owner');
+      // Signed in but nothing saved: no TrainerRoad, and no Whoop until it's linked.
+      expect(registryConfigs.at(-1)).toMatchObject({
+        intervals: { athleteId: 'i1', accessToken: 'icu-i1' },
+        trainerroad: null,
+        whoop: null,
+      });
+
+      await app.web.settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/saved');
+      await app.web.settings.saveWhoopConnection(userId, 100);
+      app.web.invalidate('owner');
       const target = await resolveTarget('owner');
 
-      expect(registryConfigs.at(-1)!.trainerroad).toEqual({
-        calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/saved',
-        cacheScope: undefined,
+      expect(registryConfigs.at(-1)).toMatchObject({
+        trainerroad: { calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/saved', cacheScope: undefined },
+        whoop: { clientId: 'whoop-client', tokenScope: undefined },
       });
       expect(target?.routine).toBeDefined();
     });
@@ -195,7 +210,7 @@ describe('per-athlete integrations', () => {
       const { userId } = await signInFriend();
       expect(await resolveTarget(userId)).toBeNull();
 
-      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
       const target = await resolveTarget(userId);
       expect(target?.intervals).toEqual({ athleteId: 'i2' });
 
@@ -209,8 +224,8 @@ describe('per-athlete integrations', () => {
 
     it('drops an athlete whose invite was withdrawn', async () => {
       const { userId } = await signInFriend();
-      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
-      await app.web!.directory.removeInvite(ATHLETES.friend.id);
+      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.directory.removeInvite(ATHLETES.friend.id);
 
       expect(await resolveTarget(userId)).toBeNull();
       expect(await resolveTarget('no-such-user')).toBeNull();
@@ -226,9 +241,13 @@ describe('per-athlete integrations', () => {
         });
 
       await deliver('i2', 'i200');
+      // The owner has no routine in settings; the single-user env routine doesn't count in sign-in mode.
+      await deliver('i1', 'i099');
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
 
-      await app.web!.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      const owner = await signInOwner();
+      await app.web.settings.setAnalysisRoutine(owner.userId, { url: OWNER_ROUTINE, token: 'owner-token' });
       await deliver('i2', 'i201');
       await deliver('i1', 'i100');
       expect(queue.enqueueActivity.mock.calls).toEqual([
@@ -256,7 +275,7 @@ describe('per-athlete integrations', () => {
 
     it('queues the sync for the athlete who linked the Whoop user', async () => {
       const { userId } = await signInFriend();
-      await app.web!.settings.saveWhoopConnection(userId, 200);
+      await app.web.settings.saveWhoopConnection(userId, 200);
 
       expect((await deliver(200)).status).toBe(200);
       expect((await deliver(200, 'workout.updated', 'workout-uuid')).status).toBe(200);
@@ -265,14 +284,15 @@ describe('per-athlete integrations', () => {
         [userId, 'sleep.updated', 'sleep-uuid'],
         [userId, 'workout.updated', 'workout-uuid'],
       ]);
-      // The Intervals.icu webhook starts the analysis, never a friend's Whoop.
+      // The Intervals.icu webhook starts the analysis, never Whoop.
       expect(queue.enqueue).not.toHaveBeenCalled();
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
     });
 
     it('ignores a Whoop user nobody linked, and one whose athlete lost their invite', async () => {
       const { userId } = await signInFriend();
-      await app.web!.settings.saveWhoopConnection(userId, 200);
-      await app.web!.directory.removeInvite(ATHLETES.friend.id);
+      await app.web.settings.saveWhoopConnection(userId, 200);
+      await app.web.directory.removeInvite(ATHLETES.friend.id);
 
       for (const whoopUserId of [200, 999]) {
         const res = await deliver(whoopUserId);
@@ -282,21 +302,34 @@ describe('per-athlete integrations', () => {
       expect(syncQueue.enqueue).not.toHaveBeenCalled();
     });
 
-    it("queues the owner's events by their Whoop user, linked from the environment", async () => {
-      expect((await deliver(100)).status).toBe(200);
-      expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith('owner', 'sleep.updated', 'sleep-uuid');
+    it("ignores the owner's Whoop until they link it on the settings page, then routes it to them", async () => {
+      const ignored = await deliver(100);
+      expect(await ignored.json()).toEqual({ ok: true, ignored: true });
+      expect(syncQueue.enqueue).not.toHaveBeenCalled();
+
+      const { userId } = await signInOwner();
+      await app.web.settings.saveWhoopConnection(userId, 100);
+
+      expect((await deliver(100, 'workout.updated', 'workout-uuid')).status).toBe(200);
+      expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith('owner', 'workout.updated', 'workout-uuid');
+      expect(queue.enqueue).not.toHaveBeenCalled();
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
     });
 
     it("targets the athlete's own Intervals.icu and Whoop, and nobody without Whoop", async () => {
       const { userId } = await signInFriend();
       expect(await syncQueue.deps!.resolveTarget(userId)).toBeNull();
 
-      await app.web!.settings.saveWhoopConnection(userId, 200);
-      app.web!.invalidate(userId);
+      await app.web.settings.saveWhoopConnection(userId, 200);
+      app.web.invalidate(userId);
       expect(await syncQueue.deps!.resolveTarget(userId)).toMatchObject({
         intervals: { athleteId: 'i2' },
         whoop: { tokenScope: userId },
       });
+      // The owner hasn't signed in.
+      expect(await syncQueue.deps!.resolveTarget('owner')).toBeNull();
+      const owner = await signInOwner();
+      await app.web.settings.saveWhoopConnection(owner.userId, 100);
       expect(await syncQueue.deps!.resolveTarget('owner')).toMatchObject({
         intervals: { athleteId: 'i1' },
         whoop: { tokenScope: undefined },
@@ -336,7 +369,7 @@ describe('per-athlete integrations', () => {
         expect.objectContaining({ accessToken: 'access-friend-code', refreshToken: 'refresh-friend-code' }),
         userId
       );
-      expect(await app.web!.settings.whoopUserId(userId)).toBe(200);
+      expect(await app.web.settings.whoopUserId(userId)).toBe(200);
       // The state is single-use.
       expect(b.cookies.has('domestique_whoop_state')).toBe(false);
     });
@@ -360,7 +393,7 @@ describe('per-athlete integrations', () => {
       const res = await friend(`/api/connect/whoop/callback?code=taken-code&state=${await start(friend)}`);
 
       expect(settingsStatus(res)).toBe('in_use');
-      expect(await app.web!.settings.whoopUserId(userId)).toBeNull();
+      expect(await app.web.settings.whoopUserId(userId)).toBeNull();
       expect(fetchStub).toHaveBeenCalledWith('https://api.prod.whoop.com/developer/v2/user/access', expect.objectContaining({ method: 'DELETE' }));
     });
 
@@ -377,15 +410,15 @@ describe('per-athlete integrations', () => {
 
       expect(settingsStatus(res)).toBe(status);
       expect(redis.storeWhoopTokens).not.toHaveBeenCalled();
-      expect(await app.web!.settings.whoopUserId(userId)).toBeNull();
+      expect(await app.web.settings.whoopUserId(userId)).toBeNull();
     });
 
     it('disconnects: revokes, forgets the tokens and the link', async () => {
       const { b, userId } = await signInFriend();
       await b(`/api/connect/whoop/callback?code=friend-code&state=${await start(b)}`);
-      const principal = await app.web!.directory.principalForUser(userId);
+      const principal = await app.web.directory.principalForUser(userId);
 
-      await app.web!.whoopConnect!.disconnect(principal!);
+      await app.web.whoopConnect!.disconnect(principal!);
 
       expect(redis.getWhoopAccessToken).toHaveBeenCalledWith(userId);
       expect(fetchStub).toHaveBeenCalledWith(
@@ -393,7 +426,19 @@ describe('per-athlete integrations', () => {
         expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer whoop-access' } })
       );
       expect(redis.deleteWhoopTokens).toHaveBeenCalledWith(userId);
-      expect(await app.web!.settings.whoopUserId(userId)).toBeNull();
+      expect(await app.web.settings.whoopUserId(userId)).toBeNull();
+    });
+
+    it("disconnects the owner too, from the original keys", async () => {
+      const { b, userId } = await signInOwner();
+      await b(`/api/connect/whoop/callback?code=owner-code&state=${await start(b)}`);
+      const principal = await app.web.directory.principalForUser(userId);
+
+      await app.web.whoopConnect!.disconnect(principal!);
+
+      expect(redis.getWhoopAccessToken).toHaveBeenCalledWith(undefined);
+      expect(redis.deleteWhoopTokens).toHaveBeenCalledWith(undefined);
+      expect(await app.web.settings.whoopUserId(userId)).toBeNull();
     });
   });
 });

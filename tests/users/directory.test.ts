@@ -62,9 +62,14 @@ describe('UserDirectory', () => {
     expect(await directory.listInvites()).toEqual([expect.objectContaining({ athleteId: 'i2', note: 'second', joined: false })]);
   });
 
-  it('gives the owner a principal before they sign in', async () => {
-    expect(await directory.ownerPrincipal()).toEqual({ key: 'owner', userId: null, athleteId: 'i1', isOwner: true });
-    expect(await directory.principalForAthlete('1')).toEqual(await directory.ownerPrincipal());
+  it('has no principal for the owner until they sign in', async () => {
+    expect(await directory.principalForAthlete('1')).toBeNull();
+    expect(await directory.principalForKey('owner')).toBeNull();
+
+    await addMember('owner-user', 'i1');
+    const owner = { key: 'owner', userId: 'owner-user', athleteId: 'i1', isOwner: true };
+    expect(await directory.principalForAthlete('1')).toEqual(owner);
+    expect(await directory.principalForKey('owner')).toEqual(owner);
   });
 
   it('keys the owner as owner once signed in, and friends by user ID', async () => {

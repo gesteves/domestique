@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createHmac } from 'crypto';
 import { FakeRedis } from './fake-redis.js';
 
@@ -9,27 +9,22 @@ const fakeWhoop = {
   getUserId: vi.fn(async () => USER_ID),
   getWorkoutById: vi.fn(async () => ({ status: 'not_found' })),
 };
+const ENV = {
+  INTERVALS_ATHLETE_ID: 'i1',
+  INTERVALS_CLIENT_ID: 'client-id',
+  INTERVALS_CLIENT_SECRET: 'client-secret',
+  BETTER_AUTH_SECRET: 'a-long-random-test-secret-0123456789abcdef',
+  BETTER_AUTH_URL: 'http://localhost:3000',
+  DATABASE_PATH: ':memory:',
+  WHOOP_CLIENT_ID: 'id',
+  WHOOP_CLIENT_SECRET: SECRET,
+  INTERVALS_WEBHOOK_SECRET: 'hook-secret',
+  REDIS_URL: 'redis://fake',
+};
 
 vi.mock('../../src/utils/redis.js', () => ({
   getRedisClient: vi.fn(async () => redis),
 }));
-
-vi.mock('../../src/auth/middleware.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/auth/middleware.js')>();
-  return {
-    ...actual,
-    rejectInvalidToken: vi.fn(() => undefined),
-    getConfig: vi.fn(() => ({
-      port: 3000,
-      mcpAuthToken: 'test-token',
-      mcpAllowedOrigins: [],
-      intervals: { apiKey: 'k', athleteId: 'a' },
-      whoop: { accessToken: '', refreshToken: '', clientId: 'id', clientSecret: SECRET },
-      workoutAnalysis: { url: 'https://routine.invalid/fire', token: 'routine-token' },
-      trainerRoad: null,
-    })),
-  };
-});
 
 vi.mock('../../src/tools/index.js', () => ({
   ToolRegistry: vi.fn().mockImplementation(function () {
@@ -41,62 +36,86 @@ vi.mock('../../src/tools/index.js', () => ({
   }),
 }));
 
-import { createApp } from '../../src/http/app.js';
+import { createApp, type DomestiqueApp } from '../../src/http/app.js';
+import { createDatabase } from '../../src/db/index.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
+import { ATHLETES, browser, signIn, stubFetch } from '../helpers/browser.js';
+import { connectorToken, mcpRequest } from '../helpers/connector.js';
 import { PENDING_KEY } from '../../src/webhooks/workout-analysis-queue.js';
 import { WHOOP_SYNC_KEY_PREFIX } from '../../src/webhooks/whoop-sync-queue.js';
 
 describe('server wiring for the Whoop webhook', () => {
+  const savedEnv = { ...process.env };
+  let app: DomestiqueApp;
   let appFetch: ReturnType<typeof createAppFetch>;
-  const base = 'http://localhost';
+  const base = 'http://localhost:3000';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     redis.strings.clear();
     redis.zsets.clear();
-    appFetch = createAppFetch(createApp());
+    vi.clearAllMocks();
+    Object.assign(process.env, ENV);
+    stubFetch();
+    app = createApp({ database: createDatabase(':memory:') });
+    await app.ready();
+    appFetch = createAppFetch(app);
   });
 
-  it('verifies the HMAC over the raw body and queues the workout for the sync and the analysis', async () => {
-    // Odd spacing: a re-serialized JSON body would not match this signature.
+  afterEach(() => {
+    app.workoutAnalysisQueue?.stop();
+    app.whoopSyncQueue?.stop();
+    vi.unstubAllGlobals();
+    process.env = { ...savedEnv };
+  });
+
+  /** Deliver a signed `workout.updated`; the odd spacing would break a re-serialized body's signature. */
+  function deliverWorkout() {
     const body = `{ "user_id": ${USER_ID},  "id": "w-1", "type": "workout.updated", "trace_id": "t-1" }`;
     const ts = String(Date.now());
-    const signature = createHmac('sha256', SECRET).update(ts).update(body).digest('base64');
-
-    const response = await appFetch(`${base}/webhooks/whoop`, {
+    return appFetch(`${base}/webhooks/whoop`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-WHOOP-Signature': signature,
+        'X-WHOOP-Signature': createHmac('sha256', SECRET).update(ts).update(body).digest('base64'),
         'X-WHOOP-Signature-Timestamp': ts,
       },
       body,
     });
+  }
+
+  it('verifies the HMAC over the raw body and queues the sync for the linked athlete, never the analysis', async () => {
+    await signIn(browser(appFetch), 'owner');
+    const owner = await app.web.directory.principalForAthlete(ATHLETES.owner.id);
+    await app.web.settings.saveWhoopConnection(owner!.userId, USER_ID);
+
+    const response = await deliverWorkout();
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(fakeWhoop.getUserId).toHaveBeenCalled();
-    // The webhook reached the queue: the kicked sweep looks the workout up,
-    // finds it gone, and drops the entry. Wait for the drop itself; the lookup
-    // happens before it, while the entry is still leased.
-    await vi.waitFor(async () => {
-      expect(fakeWhoop.getWorkoutById).toHaveBeenCalledWith('w-1');
-      expect(await redis.zScore(PENDING_KEY, 'w-1')).toBeNull();
-    });
-    // The sync queue has it too, for the owner. This fake Intervals.icu
-    // client can't serve the sync, so the entry waits for a retry.
+    // The sync queue has it, for the owner. This fake Intervals.icu client
+    // can't serve the sync, so the entry waits for a retry.
     await vi.waitFor(async () => {
       expect(await redis.zScore(`${WHOOP_SYNC_KEY_PREFIX}:pending`, 'owner|workout.updated|w-1')).toBeGreaterThan(Date.now());
     });
+    // The Intervals.icu webhook starts analyses; a Whoop workout never does.
+    expect(redis.zsets.get(PENDING_KEY)?.size ?? 0).toBe(0);
+    expect(fakeWhoop.getWorkoutById).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges a Whoop user nobody linked, without asking Whoop who it is", async () => {
+    const response = await deliverWorkout();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, ignored: true });
+    expect(fakeWhoop.getUserId).not.toHaveBeenCalled();
+    expect(redis.zsets.get(`${WHOOP_SYNC_KEY_PREFIX}:pending`)?.size ?? 0).toBe(0);
   });
 
   it('serves /mcp alongside the webhook', async () => {
-    const response = await appFetch(`${base}/mcp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: {} }),
-    });
+    const token = await connectorToken(appFetch, 'owner');
+    const response = await appFetch(`${base}/mcp`, mcpRequest('server/discover', `Bearer ${token}`));
     // Each route reads its own body; the webhook's raw read must not affect /mcp.
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain('"result":{},"jsonrpc":"2.0","id":1');
+    expect(await response.text()).toContain('"supportedVersions"');
   });
 });

@@ -13,7 +13,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Weather, AQI, and pollen forecasts up to 9 days out for Intervals.icu weather locations or any geocoded place
 - Starts a Claude Code workout analysis routine once for each new swim, ride, or run, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
-- Sign in with Intervals.icu, so a few invited athletes can connect their own accounts through OAuth
+- Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 
 **Note:** Workouts imported from Strava can't be analyzed due to API restrictions. Sync them from Zwift, Garmin Connect, Dropbox, etc. instead.
 
@@ -70,14 +70,20 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ## Setup
 
+Domestique runs in one of two modes:
+
+- **Single-user mode** (the default): for you alone. `/mcp` takes a secret token, Intervals.icu uses your API key, and everything else comes from environment variables. No OAuth app needed: this is the quickest way to run your own fork.
+- **Sign-in mode** (once `INTERVALS_CLIENT_ID` is set): the owner and invited athletes sign in with Intervals.icu, connectors authorize through OAuth, and each athlete sets up Whoop, TrainerRoad and their analysis routine on `/settings`. Needs an approved Intervals.icu OAuth app.
+
+The modes don't mix: in sign-in mode, the single-user variables are ignored.
+
+In the URLs below, `{HOST}` is the server's public hostname: your custom domain (see "Custom domain" under Deployment), or `{FLY_APP_NAME}.fly.dev`.
+
 ### Prerequisites
 
 - Node.js 22+
-- Intervals.icu account with API key
-- Whoop account with OAuth credentials
-- TrainerRoad account with calendar feed URL
-
-In the URLs below, `{HOST}` is the server's public hostname: your custom domain (see "Custom domain" under Deployment), or `{FLY_APP_NAME}.fly.dev`.
+- An Intervals.icu account (and, for sign-in mode, an approved OAuth app from `/settings/apps`)
+- Optional: a Whoop developer app, a TrainerRoad calendar feed URL, Redis
 
 ### Environment Variables
 
@@ -87,46 +93,38 @@ Copy `.env.example` to `.env` and fill in your credentials:
 cp .env.example .env
 ```
 
-Required variables (the server refuses to start without them):
-- `MCP_AUTH_TOKEN` - Secret token for MCP authentication. You can quickly generate one with:
+Required in both modes:
+- `INTERVALS_ATHLETE_ID` - The owner's Intervals.icu athlete ID.
 
-```bash
-openssl rand -hex 32
-```
+Required in single-user mode:
+- `MCP_AUTH_TOKEN` - Secret token for `/mcp`. Generate one with `openssl rand -hex 32`.
+- `INTERVALS_API_KEY` - Your Intervals.icu API key.
 
-- `INTERVALS_API_KEY` and `INTERVALS_ATHLETE_ID` - see "For Intervals.icu integration" below.
+Required in sign-in mode (see "Sign-in mode" below):
+- `INTERVALS_CLIENT_ID` and `INTERVALS_CLIENT_SECRET` - From your approved Intervals.icu OAuth app. Setting `INTERVALS_CLIENT_ID` turns sign-in mode on.
+- `BETTER_AUTH_SECRET` - Secret for sessions, tokens and encrypting stored tokens and settings. Generate it with `openssl rand -hex 32`.
+- `BETTER_AUTH_URL` - The server's public URL, e.g. `https://{HOST}`.
+- `DATABASE_PATH` - SQLite database file, e.g. `/data/domestique.db` (set in `fly.toml`).
 
 Optional:
 - `LOG_LEVEL` - `debug`, `info` (default), `warn`, or `error`. `debug` adds verbose internals such as Whoop token rotation.
 - `MCP_ALLOWED_ORIGINS` - Comma-separated hostnames allowed in the `Origin` header on `/mcp`, beyond localhost. Requests without an `Origin` (e.g. Claude and ChatGPT connectors) are always allowed; requests from any other origin get a 403.
 
-For Intervals.icu integration (required):
-- `INTERVALS_API_KEY` - Your Intervals.icu API key
-- `INTERVALS_ATHLETE_ID` - Your Intervals.icu athlete ID
-
 For Whoop integration:
 - `WHOOP_CLIENT_ID`
 - `WHOOP_CLIENT_SECRET`
 - `REDIS_URL` - Required for token storage (e.g., `redis://localhost:6379`). Also caches classifier results and TrainerRoad training-phase markers.
-- `WHOOP_REDIRECT_URI` - Optional, used by `whoop:auth`. The redirect URI is the first of:
-  - `WHOOP_REDIRECT_URI`, if set
-  - `{BETTER_AUTH_URL}/callback`, if `BETTER_AUTH_URL` is set
-  - `https://{FLY_APP_NAME}.fly.dev/callback` on Fly.io
-  - `http://localhost:3000/callback`
+- `WHOOP_REDIRECT_URI` - Optional, single-user mode only, used by `whoop:auth`. The redirect URI is `WHOOP_REDIRECT_URI` if set (e.g. `https://{HOST}/callback` on a custom domain), else `https://{FLY_APP_NAME}.fly.dev/callback` on Fly.io, else `http://localhost:3000/callback`.
 
-For TrainerRoad integration:
-- `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL
+For TrainerRoad (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
+- `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL.
 
-For signing in with Intervals.icu (optional; off until `INTERVALS_CLIENT_ID` is set — see "Sign-in and invites" below):
-- `INTERVALS_CLIENT_ID` and `INTERVALS_CLIENT_SECRET` - From your approved Intervals.icu OAuth app (`/settings/apps`).
-- `BETTER_AUTH_SECRET` - Secret for sessions, tokens and encrypting stored Intervals.icu tokens. Generate it with `openssl rand -hex 32`.
-- `BETTER_AUTH_URL` - The server's public URL, e.g. `https://{HOST}`.
-- `DATABASE_PATH` - SQLite database file, e.g. `/data/domestique.db` (set in `fly.toml`).
-- `INTERVALS_WEBHOOK_SECRET` - Optional. The webhook secret from the Intervals.icu app settings. Once set, an `ACTIVITY_UPLOADED` webhook starts the workout analysis instead of Whoop. Needs Redis.
-
-For the workout analysis routine (optional; needs Redis and either the Whoop webhook or the Intervals.icu webhook below):
+For the workout analysis routine (single-user mode; needs Whoop and Redis; in sign-in mode, each athlete saves theirs on `/settings`):
 - `WORKOUT_ANALYSIS_ROUTINE_URL` - The fire URL of the Claude Code routine that analyzes a completed workout.
 - `WORKOUT_ANALYSIS_ROUTINE_TOKEN` - The routine's bearer token.
+
+For the Intervals.icu webhook (sign-in mode only; needs Redis):
+- `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's workout analysis routine.
 
 For weather forecasts (optional):
 - `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.
@@ -140,21 +138,28 @@ For Anthropic API integration:
 For error reporting (optional):
 - `BUGSNAG_API_KEY` - Reports errors, including upstream API failures (Intervals.icu, Whoop, TrainerRoad, Google), to Bugsnag. API keys and other credentials in request URLs are redacted.
 
-### Whoop OAuth Setup
+### Sign-in mode
 
-Whoop uses OAuth 2.0 with single-use refresh tokens stored in Redis. One-time setup:
+Everyone signs in with Intervals.icu, the owner included, and MCP connectors authorize through OAuth.
 
-1. Create a Whoop developer app at https://developer.whoop.com to get your `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET`.
-2. Ensure Redis is running and `REDIS_URL` is set in `.env`.
-3. Start Docker: `docker compose up -d`
-4. Run the OAuth script: `docker compose exec domestique npm run whoop:auth`
-5. Open the displayed URL, authorize, and paste the resulting code back into the script.
+1. In the Intervals.icu app settings, register the redirect URL `https://{HOST}/api/auth/callback/intervals` and, for the workout analysis, the webhook URL `https://{HOST}/webhooks/intervals` (event types `ACTIVITY_UPLOADED` and `APP_SCOPE_CHANGED`).
+2. Set the sign-in variables above, and create the database volume on Fly once: `fly volumes create domestique_data --region iad --size 1`.
+3. Sign in at `https://{HOST}` with the Intervals.icu account in `INTERVALS_ATHLETE_ID`.
 
-The server refreshes tokens automatically thereafter.
+The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
+
+On `/settings`, each athlete connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets their own workout analysis routine (its fire URL and token). The feed URL and routine token are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
+
+### Whoop
+
+Create a Whoop developer app at https://developer.whoop.com for `WHOOP_CLIENT_ID` and `WHOOP_CLIENT_SECRET`. Tokens are stored in Redis and refreshed automatically.
+
+- **Single-user mode:** add `https://{HOST}/callback` as a redirect URI and run `npm run whoop:auth` once (`docker compose exec domestique npm run whoop:auth` locally, `fly ssh console -C "npm run whoop:auth"` on Fly). Open the URL it prints, authorize, and paste the code back into the script.
+- **Sign-in mode:** add `https://{HOST}/api/connect/whoop/callback` as a redirect URI. Each athlete connects Whoop on `/settings`.
 
 ### Whoop Webhook
 
-In the same Whoop developer app, set the webhook URL to `https://{HOST}/webhooks/whoop` with model version v2. Requests are verified with `WHOOP_CLIENT_SECRET`. Events are handled for the owner and for each athlete who linked Whoop on `/settings`; events for anyone else are acknowledged and ignored.
+In the same Whoop developer app, set the webhook URL to `https://{HOST}/webhooks/whoop` with model version v2. Requests are verified with `WHOOP_CLIENT_SECRET`. Events are handled for the owner's Whoop (single-user mode) or each athlete who connected Whoop on `/settings` (sign-in mode); events for anyone else are acknowledged and ignored.
 
 Each event copies Whoop's numbers into that athlete's Intervals.icu custom fields:
 
@@ -167,31 +172,13 @@ Each event copies Whoop's numbers into that athlete's Intervals.icu custom field
 
 Create the fields you want under Settings → Custom Fields in Intervals.icu, with these exact codes; missing ones are skipped.
 
-Until the Intervals.icu webhook is set up, a `workout.updated` event for the owner's scored swim, ride, or run from the last two days is also matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity.
-
-### Sign-in and invites
-
-Until `INTERVALS_CLIENT_ID` is set, Domestique runs single-user: `/mcp` takes `MCP_AUTH_TOKEN` and Intervals.icu uses `INTERVALS_API_KEY`.
-
-With an approved Intervals.icu OAuth app:
-
-1. Register the redirect URL `https://{HOST}/api/auth/callback/intervals` and the webhook URL `https://{HOST}/webhooks/intervals` (event types `ACTIVITY_UPLOADED` and `APP_SCOPE_CHANGED`) in the app settings.
-2. Create the database volume once: `fly volumes create domestique_data --region iad --size 1`.
-3. Set `INTERVALS_CLIENT_ID`, `INTERVALS_CLIENT_SECRET`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` as Fly secrets.
-4. Sign in at `https://{HOST}` with the Intervals.icu account in `INTERVALS_ATHLETE_ID`. From then on, your tools use your OAuth token instead of the API key.
-5. Optionally set `INTERVALS_WEBHOOK_SECRET` to start the workout analysis from Intervals.icu.
-
-The owner (`INTERVALS_ATHLETE_ID`) can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
-
-On `/settings`, each athlete connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets their own workout analysis routine (its fire URL and token). The feed URL and routine token are stored encrypted. Anthropic and Google features run on the server's keys for everyone. Until the owner saves their own settings there, the owner keeps using `TRAINERROAD_CALENDAR_URL`, `WORKOUT_ANALYSIS_ROUTINE_*`, and the Whoop tokens from `npm run whoop:auth`.
-
-To connect Whoop from the settings page, add `https://{HOST}/api/connect/whoop/callback` as a redirect URI in the Whoop developer app.
-
-`MCP_AUTH_TOKEN` keeps working for the owner, so existing connectors are unaffected.
+In single-user mode, a `workout.updated` event for a scored swim, ride, or run from the last two days is also matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity. (In sign-in mode, the Intervals.icu webhook starts the analysis instead.)
 
 ## Local Development
 
 Recommended: `docker compose up` (hot reload, server at `http://localhost:3000`). Use `docker compose exec domestique <command>` to run commands inside the container (e.g., `npm run typecheck`, `npm run whoop:auth`).
+
+To sign in locally (sign-in mode), register `http://localhost:3000/api/auth/callback/intervals` as a redirect URL in the Intervals.icu app settings and set `BETTER_AUTH_URL=http://localhost:3000`.
 
 Without Docker:
 
@@ -204,7 +191,10 @@ npm run build && npm start   # production build (standalone server)
 ### Testing with MCP Inspector
 
 ```bash
+# Single-user mode
 npx @modelcontextprotocol/inspector --server-url "http://localhost:3000/mcp?token=YOUR_SECRET_TOKEN"
+# Sign-in mode: the Inspector discovers the OAuth server and signs in with Intervals.icu
+npx @modelcontextprotocol/inspector --server-url "http://localhost:3000/mcp"
 ```
 
 ### Debug Token Counting
@@ -218,7 +208,7 @@ Set `LOG_MCP_REQUESTS=true` to log incoming JSON-RPC requests on `/mcp`.
 ## Deployment to Fly.io
 
 1. **Install Fly CLI and log in**: `curl -L https://fly.io/install.sh | sh && fly auth login`
-2. **Deploy Redis** (required for Whoop tokens):
+2. **Deploy Redis** (required for Whoop tokens and the webhook queues):
    ```bash
    cd fly-redis
    fly apps create domestique-redis
@@ -226,27 +216,30 @@ Set `LOG_MCP_REQUESTS=true` to log incoming JSON-RPC requests on `/mcp`.
    fly deploy
    cd ..
    ```
-3. **Deploy Domestique**:
+3. **Deploy Domestique** in single-user mode:
    ```bash
    fly apps create domestique
+   fly volumes create domestique_data --region iad --size 1
    fly secrets set MCP_AUTH_TOKEN=... INTERVALS_API_KEY=... INTERVALS_ATHLETE_ID=... \
      WHOOP_CLIENT_ID=... WHOOP_CLIENT_SECRET=... REDIS_URL=redis://domestique-redis.internal:6379
    fly deploy
    ```
-4. **Whoop tokens** (if using Whoop): `fly ssh console -C "npm run whoop:auth"`. Register the redirect URI it prints (see `WHOOP_REDIRECT_URI` above) in your Whoop app.
+   `fly.toml` mounts the `domestique_data` volume, which sign-in mode uses for its database; create it either way.
+4. **Whoop tokens** (if using Whoop): `fly ssh console -C "npm run whoop:auth"`.
+
+For sign-in mode, set `INTERVALS_CLIENT_ID`, `INTERVALS_CLIENT_SECRET`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` instead of `MCP_AUTH_TOKEN` and `INTERVALS_API_KEY`, then sign in at `https://{HOST}` and connect Whoop and the rest on `/settings`.
 
 ### Custom domain
 
 1. `fly certs add {HOST}` and `fly ips list` for the app's addresses.
 2. Point the domain at Fly with `A` and `AAAA` records to those addresses. On Cloudflare, make them DNS-only (grey cloud) so Fly issues the certificate and long MCP responses aren't cut off by Cloudflare's proxy timeout.
 3. `fly certs check {HOST}` until the certificate is issued.
-4. Set `BETTER_AUTH_URL=https://{HOST}` and move the Whoop and Intervals.icu app URLs and your connectors to the new host. `{FLY_APP_NAME}.fly.dev` keeps working.
+4. Move the Whoop and Intervals.icu app URLs and your connectors to the new host, and in sign-in mode set `BETTER_AUTH_URL=https://{HOST}`. `{FLY_APP_NAME}.fly.dev` keeps working.
 
 ## Connecting to Claude
 
-Add as a connector with: `https://{HOST}/mcp?token=YOUR_SECRET_TOKEN` (substitute your `MCP_AUTH_TOKEN`).
-
-With sign-in enabled, add `https://{HOST}/mcp` instead (no token): the connector signs in with Intervals.icu through OAuth. Invited athletes connect this way, and see the URL on their settings page.
+- **Single-user mode:** add `https://{HOST}/mcp?token=YOUR_SECRET_TOKEN` as a custom connector (substitute your `MCP_AUTH_TOKEN`).
+- **Sign-in mode:** add `https://{HOST}/mcp`, with no token. The connector signs in with Intervals.icu through OAuth. Each athlete sees this URL on their settings page.
 
 ## Example Queries
 

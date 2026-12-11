@@ -87,7 +87,7 @@ describe('curve tools without a comparison range', () => {
         handlers.set(name, { handler, outputSchema: config.outputSchema });
       }),
     };
-    const registry = new ToolRegistry({ intervals: { apiKey: 'k', athleteId: 'i1' } });
+    const registry = new ToolRegistry({ intervals: { accessToken: 'k', athleteId: 'i1' } });
     registry.registerTools(server as unknown as Parameters<typeof registry.registerTools>[0]);
   });
 

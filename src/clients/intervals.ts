@@ -1052,10 +1052,10 @@ export class IntervalsClient {
   constructor(config: IntervalsConfig) {
     this.config = config;
     if (config.accessToken !== undefined) {
-      // OAuth access token from signing in with Intervals.icu.
+      // Sign-in mode: OAuth access token from signing in with Intervals.icu.
       this.authHeader = `Bearer ${config.accessToken}`;
     } else {
-      // Personal API key: the password, with "API_KEY" as the username.
+      // Single-user mode: personal API key as the password, with "API_KEY" as the username.
       const credentials = Buffer.from(`API_KEY:${config.apiKey}`).toString('base64');
       this.authHeader = `Basic ${credentials}`;
     }

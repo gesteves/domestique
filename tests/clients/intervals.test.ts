@@ -7,7 +7,7 @@ describe('IntervalsClient', () => {
 
   beforeEach(() => {
     client = new IntervalsClient({
-      apiKey: 'test-api-key',
+      accessToken: 'test-api-key',
       athleteId: 'i12345',
     });
     vi.stubGlobal('fetch', mockFetch);
@@ -639,7 +639,7 @@ describe('IntervalsClient', () => {
       const callOptions = mockFetch.mock.calls[0][1] as RequestInit;
       expect(callOptions.headers).toHaveProperty('Authorization');
       const auth = (callOptions.headers as Record<string, string>).Authorization;
-      expect(auth).toMatch(/^Basic /);
+      expect(auth).toBe('Bearer test-api-key');
     });
 
     it('sends an OAuth access token as a Bearer token', async () => {
@@ -1985,7 +1985,7 @@ describe('IntervalsClient', () => {
       expect(url).toContain('/athlete/i12345/wellness/2026-05-07');
       expect(init.method).toBe('PUT');
       expect(init.headers['Content-Type']).toBe('application/json');
-      expect(init.headers.Authorization).toMatch(/^Basic /);
+      expect(init.headers.Authorization).toBe('Bearer test-api-key');
       expect(JSON.parse(init.body)).toEqual({ CoreHeatAdaptationScore: 72 });
     });
 
@@ -2667,7 +2667,7 @@ describe('IntervalsClient', () => {
         ['BFT', 'bft'],
       ];
       for (const [raw, expected] of cases) {
-        const c = new IntervalsClient({ apiKey: 'test-api-key', athleteId: 'i12345' });
+        const c = new IntervalsClient({ accessToken: 'test-api-key', athleteId: 'i12345' });
         mockFetch.mockResolvedValueOnce({
           ok: true,
           json: () => Promise.resolve({
