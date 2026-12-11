@@ -14,6 +14,7 @@ import {
   metaKey,
 } from '../../src/webhooks/workout-analysis-queue.js';
 import { WorkoutAnalysisApiError } from '../../src/clients/workout-analysis-routine.js';
+import { analysisRunKey, lastAnalysisRun } from '../../src/webhooks/analysis-last-run.js';
 import { IntervalsApiError } from '../../src/errors/index.js';
 import type { StrainActivity, NormalizedWorkout } from '../../src/types/index.js';
 
@@ -267,6 +268,51 @@ describe('WorkoutAnalysisQueue', () => {
     await t.queue.enqueue('w1');
     await Promise.all([t.queue.sweep(), t.queue.sweep()]);
     expect(t.whoop.getWorkoutById).toHaveBeenCalledTimes(1);
+  });
+
+  describe('latest run', () => {
+    it("records a started run under the owner's unscoped key", async () => {
+      const t = setup();
+      await t.queue.enqueue('w1');
+      await t.queue.sweep();
+
+      expect(await lastAnalysisRun(undefined)).toEqual({
+        activityId: 'i100',
+        at: new Date(t.now()).toISOString(),
+        outcome: 'started',
+      });
+      expect(redis.ttls.get(analysisRunKey())).toBe(90 * 24 * 60 * 60);
+    });
+
+    it("records another athlete's run under their own key", async () => {
+      const t = setup();
+      t.resolveTarget.mockImplementation(async () => ({ intervals: t.intervals as any, routine: t.routine as any }));
+      await t.queue.enqueueActivity('user-2', 'i100');
+      await t.queue.sweep();
+
+      expect(await lastAnalysisRun('user-2')).toMatchObject({ activityId: 'i100', outcome: 'started' });
+      expect(await lastAnalysisRun(undefined)).toBeNull();
+    });
+
+    it('records a rejection with its status', async () => {
+      const t = setup();
+      t.routine.fire.mockRejectedValue(
+        new WorkoutAnalysisApiError('HTTP 401', 'authentication', false, { operation: 'fire' }, 401)
+      );
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(await lastAnalysisRun(undefined)).toMatchObject({ activityId: 'i100', outcome: 'rejected', status: 401 });
+    });
+
+    it('records nothing while a failed fire will be retried', async () => {
+      const t = setup();
+      t.routine.fire.mockRejectedValue(new Error('timeout'));
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(await lastAnalysisRun(undefined)).toBeNull();
+    });
   });
 
   describe('Intervals.icu activities', () => {

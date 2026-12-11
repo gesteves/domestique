@@ -64,8 +64,11 @@ describe('UserSettingsStore', () => {
   it('links each Whoop account to one athlete', async () => {
     expect(await store.whoopUserId('u1')).toBeNull();
 
+    expect(await store.whoopConnectedAt('u1')).toBeNull();
+    const before = Date.now();
     await store.saveWhoopConnection('u1', 42);
     expect(await store.whoopUserId('u1')).toBe(42);
+    expect((await store.whoopConnectedAt('u1'))!.getTime()).toBeGreaterThanOrEqual(before);
     expect(await store.userForWhoopUser(42)).toBe('u1');
     await expect(store.saveWhoopConnection('u2', 42)).rejects.toThrow();
 

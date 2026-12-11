@@ -1,7 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache.js';
+import { redisScope } from '../users/directory.js';
 import { parseRoutineUrl, parseTrainerRoadCalendarUrl } from '../users/settings.js';
+import { clearAnalysisRun } from '../webhooks/analysis-last-run.js';
 import { logWarn } from '../utils/logger.js';
 import { currentViewer, webServices } from './session.js';
 
@@ -43,10 +45,10 @@ export async function saveTrainerRoadCalendar(_prev: SettingsFormState, form: Fo
   const { web, viewer } = await requireViewer();
   const url = parseTrainerRoadCalendarUrl(String(form.get('calendarUrl') ?? ''));
   if (!url) {
-    return { saved: false, error: 'Paste the private calendar feed URL from TrainerRoad (it starts with https://www.trainerroad.com/).' };
+    return { saved: false, error: "That isn't a TrainerRoad calendar link. It starts with https://www.trainerroad.com/." };
   }
   if (!(await isCalendarFeed(url))) {
-    return { saved: false, error: "That URL didn't return a TrainerRoad calendar. Check it and try again." };
+    return { saved: false, error: "TrainerRoad didn't return a calendar for that link. Copy it again from the Connections page in TrainerRoad and paste it here." };
   }
   await web.settings.setTrainerRoadCalendarUrl(viewer.userId, url);
   changed(web, viewer.principal.key);
@@ -65,11 +67,17 @@ export async function saveAnalysisRoutine(_prev: SettingsFormState, form: FormDa
   const { web, viewer } = await requireViewer();
   const url = parseRoutineUrl(String(form.get('routineUrl') ?? ''));
   if (!url) {
-    return { saved: false, error: "Paste the routine's fire URL (https://api.anthropic.com/…/fire)." };
+    return { saved: false, error: "That isn't a routine URL. Copy it from the routine's API trigger; it ends in /fire." };
   }
   const token = String(form.get('routineToken') ?? '').trim();
+  const before = (await web.settings.get(viewer.userId)).analysisRoutine;
   const saved = await web.settings.setAnalysisRoutine(viewer.userId, { url, token: token || undefined });
-  if (!saved) return { saved: false, error: "Paste the routine's token." };
+  if (!saved) return { saved: false, error: "Add the routine's token." };
+  // A new routine or token starts with a clean slate, not an old rejection;
+  // saving without a change keeps the last run.
+  if (before?.url !== url || (token && token !== before.token)) {
+    await clearAnalysisRun(redisScope(viewer.principal));
+  }
   changed(web, viewer.principal.key);
   return { saved: true, error: null };
 }
@@ -78,6 +86,7 @@ export async function saveAnalysisRoutine(_prev: SettingsFormState, form: FormDa
 export async function removeAnalysisRoutine(): Promise<void> {
   const { web, viewer } = await requireViewer();
   await web.settings.setAnalysisRoutine(viewer.userId, null);
+  await clearAnalysisRun(redisScope(viewer.principal));
   changed(web, viewer.principal.key);
 }
 
@@ -86,5 +95,14 @@ export async function disconnectWhoop(): Promise<void> {
   const { web, viewer } = await requireViewer();
   if (!web.whoopConnect) return;
   await web.whoopConnect.disconnect(viewer.principal);
+  revalidatePath('/settings');
+}
+
+/** Disconnect an app (Claude, ChatGPT, …) the athlete connected through OAuth. */
+export async function disconnectApp(form: FormData): Promise<void> {
+  const { web, viewer } = await requireViewer();
+  const clientId = String(form.get('clientId') ?? '');
+  if (!clientId) return;
+  await web.apps.disconnect(viewer.userId, clientId);
   revalidatePath('/settings');
 }

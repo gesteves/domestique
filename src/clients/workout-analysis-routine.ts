@@ -33,7 +33,7 @@ export class WorkoutAnalysisApiError extends ApiError {
 const PERMANENT_STATUSES = new Set([401, 403, 404]);
 
 /** True when the error means retrying the fire won't help. */
-export function isPermanentFireError(error: unknown): boolean {
+export function isPermanentFireError(error: unknown): error is WorkoutAnalysisApiError & { statusCode: number } {
   return error instanceof WorkoutAnalysisApiError &&
     error.statusCode !== undefined &&
     PERMANENT_STATUSES.has(error.statusCode);

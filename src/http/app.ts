@@ -8,6 +8,7 @@ import { migrateDatabase, openDatabaseFile, type Database } from '../db/index.js
 import { ToolRegistry, type ToolsConfig } from '../tools/index.js';
 import { RegistryCache } from '../users/registry-cache.js';
 import { UserDirectory, redisScope, type Principal } from '../users/directory.js';
+import { ConnectedApps } from '../users/connected-apps.js';
 import { UserSettingsStore } from '../users/settings.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
@@ -22,7 +23,6 @@ import {
 import { WorkoutAnalysisRoutineClient } from '../clients/workout-analysis-routine.js';
 import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
 import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
-import { renderPrivacyPage } from './privacy-page.js';
 import { renderWhoopCallbackPage } from './callback-page.js';
 
 const HTML_HEADERS = { 'Content-Type': 'text/html; charset=utf-8' };
@@ -42,6 +42,8 @@ export interface WebServices {
   db: Database;
   directory: UserDirectory;
   settings: UserSettingsStore;
+  /** The MCP clients each athlete has connected through OAuth. */
+  apps: ConnectedApps;
   /** Linking Whoop from the settings page; null without `WHOOP_CLIENT_ID`. */
   whoopConnect: WhoopConnect | null;
   /** Drop a principal's cached tool registry after their token or settings change. */
@@ -91,8 +93,6 @@ export interface DomestiqueApp {
   openIdConfiguration(req: Request): Promise<Response>;
   /** `GET /health` (no auth). */
   health(): Response;
-  /** `GET /privacy` (no auth). */
-  privacy(): Response;
   /** `GET /callback`: the Whoop redirect target for `npm run whoop:auth`; 404 in sign-in mode. */
   callback(req: Request): Response;
   /** `GET /api/connect/whoop/start`: send the signed-in athlete to Whoop; 404 in single-user mode or without Whoop. */
@@ -330,10 +330,6 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       return Response.json({ status: 'healthy', timestamp: new Date().toISOString() });
     },
 
-    privacy() {
-      return new Response(renderPrivacyPage(), { headers: HTML_HEADERS });
-    },
-
     callback(req) {
       if (web) return notFound();
       return new Response(renderWhoopCallbackPage(new URL(req.url).searchParams), { headers: HTML_HEADERS });
@@ -443,7 +439,7 @@ function signInMode(
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth);
 
   return {
-    web: { auth, db, directory, settings, whoopConnect, invalidate },
+    web: { auth, db, directory, settings, apps: new ConnectedApps(db), whoopConnect, invalidate },
 
     /**
      * The bearer token must be an access token Domestique issued for `/mcp`,

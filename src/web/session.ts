@@ -28,15 +28,15 @@ export async function currentViewer(): Promise<Viewer | null> {
   return { userId: session.user.id, name: session.user.name, principal };
 }
 
-/** Human-readable text for the `error` codes Better Auth puts on the login page URL. */
+/** What to tell an athlete about the `error` code Better Auth puts on the login page URL. */
 export function signInErrorMessage(code: string | undefined): string | null {
   if (!code) return null;
   switch (code) {
     case 'not_invited':
-      return "This Intervals.icu account hasn't been invited to Domestique. Ask the person who runs it for an invite.";
+      return "This Intervals.icu account doesn't have an invite. Ask the person who runs this Domestique server to invite you.";
     case 'access_denied':
-      return 'Sign-in with Intervals.icu was cancelled.';
+      return "Sign-in canceled. You didn't allow access in Intervals.icu.";
     default:
-      return `Sign-in failed (${code}). Please try again.`;
+      return "Sign-in didn't work. Try again.";
   }
 }

@@ -1,3 +1,29 @@
 @import 'tailwindcss';
 
 @source '../components';
+
+@theme {
+  --color-paper: #f1f3f0;
+  --color-surface: #ffffff;
+  --color-ink: #17212a;
+  --color-ink-soft: #2e3b46;
+  --color-muted: #56616b;
+  --color-line: #d8ddd8;
+  --color-go: #1e7a4c;
+  --color-warn: #8f5b00;
+  --color-stop: #b42318;
+
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+}

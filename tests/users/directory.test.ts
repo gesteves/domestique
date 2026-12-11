@@ -51,8 +51,10 @@ describe('UserDirectory', () => {
   });
 
   it('refuses invalid IDs and the owner as invites', async () => {
-    expect(await directory.addInvite('not-an-id')).toBe(false);
-    expect(await directory.addInvite('i1')).toBe(false);
+    expect(await directory.addInvite('not-an-id')).toBe('invalid');
+    expect(await directory.addInvite('i1')).toBe('owner');
+    expect(await directory.addInvite('2')).toBe('ok');
+    await directory.removeInvite('i2');
     expect(await directory.listInvites()).toEqual([]);
   });
 

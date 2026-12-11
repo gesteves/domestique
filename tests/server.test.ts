@@ -267,19 +267,6 @@ describe('Server', () => {
     });
   });
 
-  describe('Privacy policy', () => {
-    it('serves the privacy policy as HTML without authentication', async () => {
-      const response = await appFetch(`${baseUrl}/privacy`);
-      const body = await response.text();
-
-      expect(response.status).toBe(200);
-      expect(response.headers.get('content-type')).toContain('text/html');
-      expect(body).toContain('Domestique Privacy Policy');
-      expect(body).toContain('Last updated');
-      expect(body).toContain('https://github.com/gesteves/domestique/issues');
-    });
-  });
-
   describe('Endpoints not served in sign-in mode', () => {
     it.each([
       ['PUT', '/api/location'],

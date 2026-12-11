@@ -68,6 +68,16 @@ export class UserSettingsStore {
     return row?.whoopUserId ?? null;
   }
 
+  /** When the athlete linked Whoop, or null if they haven't. */
+  async whoopConnectedAt(userId: string): Promise<Date | null> {
+    const [row] = await this.db
+      .select({ connectedAt: whoopConnection.connectedAt })
+      .from(whoopConnection)
+      .where(eq(whoopConnection.userId, userId))
+      .limit(1);
+    return row?.connectedAt ?? null;
+  }
+
   /** Who linked a Whoop user, or null. */
   async userForWhoopUser(whoopUserId: number): Promise<string | null> {
     const [row] = await this.db

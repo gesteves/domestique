@@ -2,29 +2,40 @@
 
 import { useActionState } from 'react';
 import { inviteAthlete, type InviteFormState } from '../web/admin-actions.js';
+import { Field, INPUT_CLASS, Notice, buttonClass } from './ui.js';
 
 /** Form to invite an Intervals.icu athlete. */
 export function InviteForm() {
-  const [state, action, pending] = useActionState<InviteFormState, FormData>(inviteAthlete, { error: null });
+  const [state, action, pending] = useActionState<InviteFormState, FormData>(inviteAthlete, { error: null, invited: null });
   return (
-    <form action={action} className="mb-6">
-      {state.error && <p className="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <input
-          name="athleteId"
-          required
-          placeholder="Athlete ID, e.g. i12345"
-          className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2"
-        />
-        <input name="note" placeholder="Note (optional)" className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2" />
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-md bg-red-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-red-700 disabled:opacity-60"
-        >
-          Invite
-        </button>
+    <form action={action} className="space-y-4 rounded-xl border border-line bg-surface p-5 sm:p-6">
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+      {state.invited && (
+        <Notice tone="ok">
+          Invited {state.invited.athleteId}. Send them{' '}
+          <span className="font-semibold break-all select-all">{state.invited.signInUrl}</span> to sign in.
+        </Notice>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Athlete ID" htmlFor="athleteId" hint="In their Intervals.icu settings. It starts with i.">
+          <input
+            id="athleteId"
+            name="athleteId"
+            required
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby="athleteId-hint"
+            placeholder="i12345"
+            className={INPUT_CLASS}
+          />
+        </Field>
+        <Field label="Note (optional)" htmlFor="note" hint="Only you see it.">
+          <input id="note" name="note" autoComplete="off" aria-describedby="note-hint" className={INPUT_CLASS} />
+        </Field>
       </div>
+      <button type="submit" disabled={pending} className={buttonClass('primary')}>
+        {pending ? 'Inviting…' : 'Invite'}
+      </button>
     </form>
   );
 }
