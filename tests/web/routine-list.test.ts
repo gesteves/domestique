@@ -25,6 +25,13 @@ const analysis: SavedRoutine = {
 };
 const morning: SavedRoutine = { ...analysis, id: 'r2', name: 'Morning check-in', trigger: 'whoop_recovery', sports: [] };
 
+/** The opening tag of the `<wa-button>` with this label. */
+function button(html: string, label: string): string {
+  const match = [...html.matchAll(/<wa-button[^>]*>.*?<\/wa-button>/g)].find((m) => m[0].replace(/<[^>]+>/g, '') === label);
+  if (!match) throw new Error(`No ${label} button`);
+  return match[0].slice(0, match[0].indexOf('>') + 1);
+}
+
 function render(props: Partial<Parameters<typeof RoutineList>[0]> = {}): string {
   const html = renderToStaticMarkup(
     createElement(RoutineList, {
@@ -60,15 +67,15 @@ describe('RoutineList', () => {
     expect(html).toContain('Runs once for each activity you upload to Intervals.icu.');
   });
 
-  it('flags a rejected task and opens its form', () => {
+  it('flags a rejected task and makes Edit the button to press', () => {
     const runs = new Map<string, RoutineRun>([['r1', { activityId: 'i100', at: '2026-12-11T14:00:00Z', outcome: 'rejected', status: 401 }]]);
     const html = render({ runs });
     expect(html).toContain('Needs attention');
     expect(html).toContain('the task rejected its token. Paste a new token under Edit.');
-    expect(html).toMatch(/<button type="button" aria-expanded="true" aria-controls="edit-r1-panel"[^>]*>Edit<\/button>/);
-    expect(html).toMatch(/<div id="edit-r1-panel" class="mt-4">/);
-    // Run now stays closed, and the buttons stay together.
-    expect(html).toMatch(/<div hidden="" id="run-r1-panel"|<div id="run-r1-panel" hidden=""/);
+    expect(button(html, 'Edit')).toContain('variant="brand"');
+    expect(button(html, 'Run now')).toContain('variant="neutral"');
+    // Every form waits in a closed dialog until its button is pressed.
+    expect(html).not.toContain('<form');
   });
 
   it('asks to connect Whoop for a Whoop task without it', () => {
@@ -76,10 +83,10 @@ describe('RoutineList', () => {
     expect(html).toContain('Connect Whoop to run this task.');
   });
 
-  it('invites a first task, with the form open', () => {
+  it('invites a first task, with Add task as the main button', () => {
     const html = render({ routines: [] });
     expect(html).toContain('No tasks yet.');
-    expect(html).toMatch(/<details open=""[^>]*>\s*<summary[^>]*>Add task</);
+    expect(button(html, 'Add task')).toContain('variant="brand"');
   });
 
   it('stops offering to add tasks at the limit', () => {

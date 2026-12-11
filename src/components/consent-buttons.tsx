@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { authClient } from '../web/auth-client.js';
-import { Notice, buttonClass } from './ui.js';
+import { Button, Notice } from './ui.js';
 
 /**
  * Allow or deny an MCP connector's access. The OAuth query on the page URL
@@ -30,12 +30,12 @@ export function ConsentButtons({ clientName }: { clientName: string }) {
     <div className="mt-8 space-y-4">
       {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap gap-3">
-        <button type="button" onClick={() => decide(true)} disabled={pending !== null} className={`${buttonClass('primary')} px-6`}>
-          {pending === 'allow' ? 'Allowing…' : 'Allow'}
-        </button>
-        <button type="button" onClick={() => decide(false)} disabled={pending !== null} className={`${buttonClass('secondary')} px-6`}>
+        <Button variant="brand" size="l" onClick={() => decide(true)} loading={pending === 'allow'} disabled={pending === 'deny'}>
+          Allow
+        </Button>
+        <Button size="l" onClick={() => decide(false)} loading={pending === 'deny'} disabled={pending === 'allow'}>
           Don't allow
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: builder
+      secrets: [WEBAWESOME_NPM_TOKEN, FONTAWESOME_NPM_AUTH_TOKEN]
     ports:
       - "3000:3000"
     volumes:
@@ -32,6 +33,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: production
+      secrets: [WEBAWESOME_NPM_TOKEN, FONTAWESOME_NPM_AUTH_TOKEN]
     ports:
       - "3001:3000"
     env_file:
@@ -60,3 +62,11 @@ services:
 
 volumes:
   redis-data:
+
+# The Web Awesome Pro and Font Awesome Pro registry tokens, from your shell's
+# environment, for npm ci in the image build (see .npmrc).
+secrets:
+  WEBAWESOME_NPM_TOKEN:
+    environment: WEBAWESOME_NPM_TOKEN
+  FONTAWESOME_NPM_AUTH_TOKEN:
+    environment: FONTAWESOME_NPM_AUTH_TOKEN

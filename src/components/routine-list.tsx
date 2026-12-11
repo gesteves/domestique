@@ -4,12 +4,11 @@ import { MAX_ROUTINES, ROUTINE_SPORTS } from '../users/routines.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
 import type { ActivityType } from '../types/index.js';
 import { deleteRoutine } from '../web/settings-actions.js';
-import { ActionPanels } from './action-panels.js';
 import { ActivityLink } from './activity-link.js';
-import { ConfirmButton } from './confirm-button.js';
+import { ConfirmButton, FormDialog } from './confirm-button.js';
 import { LocalDate } from './local-date.js';
 import { RoutineForm, RunRoutineForm } from './routine-forms.js';
-import { EmptyState, Reveal, ServiceList, ServiceRow, type Status } from './ui.js';
+import { Actions, EmptyState, ServiceList, ServiceRow, type Status } from './ui.js';
 
 /** Each sport as one of "each ride, run or swim". */
 const SPORT_NOUNS: Record<ActivityType, string> = {
@@ -131,37 +130,38 @@ function RoutineRow({
     <ServiceRow id={headingId} name={routine.name} status={status}>
       <p className="text-muted">{triggerSentence(routine)}</p>
       {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
-      <ActionPanels
-        defaultOpen={run?.outcome === 'rejected' ? `edit-${routine.id}` : null}
-        panels={[
-          { id: `run-${routine.id}`, label: 'Run now', content: <RunRoutineForm routineId={routine.id} trigger={routine.trigger} /> },
-          {
-            id: `edit-${routine.id}`,
-            label: 'Edit',
-            content: (
-              <RoutineForm
-                routine={{ id: routine.id, name: routine.name, trigger: routine.trigger, sports: routine.sports, url: routine.url }}
-                unavailable={unavailable}
-              />
-            ),
-          },
-        ]}
-      >
+      <Actions>
+        <FormDialog trigger={{ label: 'Run now', icon: 'play' }} label={`Run ${routine.name}`}>
+          <RunRoutineForm routineId={routine.id} trigger={routine.trigger} />
+        </FormDialog>
+        <FormDialog
+          // A refused run is fixed under Edit, so it's the button to press.
+          trigger={{ label: 'Edit', icon: 'pen', variant: run?.outcome === 'rejected' ? 'brand' : 'neutral' }}
+          label={`Edit ${routine.name}`}
+        >
+          <RoutineForm
+            routine={{ id: routine.id, name: routine.name, trigger: routine.trigger, sports: routine.sports, url: routine.url }}
+            unavailable={unavailable}
+          />
+        </FormDialog>
         <ConfirmButton
           action={deleteRoutine}
           fields={{ routineId: routine.id }}
           label="Delete"
+          icon="trash-can"
+          confirmLabel="Delete task"
           question={`Delete ${routine.name}?`}
           detail="Domestique stops starting it. The task itself stays in Claude Code."
+          done="Task deleted."
         />
-      </ActionPanels>
+      </Actions>
     </ServiceRow>
   );
 }
 
 /**
  * The athlete's Claude Code tasks: one row each, with Run now, Edit and
- * Delete, then the form to add another.
+ * Delete, then a button to add another.
  */
 export function RoutineList({
   routines,
@@ -182,7 +182,7 @@ export function RoutineList({
   const anyAvailable = Object.values(unavailable).some((reason) => reason === null);
   if (routines.length === 0 && !offered) {
     return (
-      <EmptyState>
+      <EmptyState icon="ban">
         Tasks aren't available on this server.
         {isOwner && (
           <>
@@ -194,27 +194,32 @@ export function RoutineList({
     );
   }
 
+  const canAdd = routines.length < MAX_ROUTINES && anyAvailable;
+  const add = canAdd && (
+    <FormDialog trigger={{ label: 'Add task', icon: 'plus', variant: routines.length === 0 ? 'brand' : 'neutral' }} label="Add a task">
+      <RoutineForm unavailable={unavailable} />
+    </FormDialog>
+  );
+
   return (
     <div className="space-y-4">
       {routines.length === 0 ? (
-        <EmptyState>
+        <EmptyState icon="sparkles" action={add}>
           No tasks yet. Add one to have Claude look at each workout you upload, or check in when Whoop scores your recovery.
         </EmptyState>
       ) : (
-        <ServiceList>
-          {routines.map((routine) => (
-            <RoutineRow key={routine.id} routine={routine} run={runs.get(routine.id)} unavailable={unavailable} whoopLinked={whoopLinked} />
-          ))}
-        </ServiceList>
-      )}
-      {routines.length >= MAX_ROUTINES ? (
-        <p className="text-muted">You have {MAX_ROUTINES} tasks, the most you can have. Delete one to add another.</p>
-      ) : (
-        anyAvailable && (
-          <Reveal label="Add task" open={routines.length === 0}>
-            <RoutineForm unavailable={unavailable} />
-          </Reveal>
-        )
+        <>
+          <ServiceList>
+            {routines.map((routine) => (
+              <RoutineRow key={routine.id} routine={routine} run={runs.get(routine.id)} unavailable={unavailable} whoopLinked={whoopLinked} />
+            ))}
+          </ServiceList>
+          {routines.length >= MAX_ROUTINES ? (
+            <p className="text-muted">You have {MAX_ROUTINES} tasks, the most you can have. Delete one to add another.</p>
+          ) : (
+            add
+          )}
+        </>
       )}
     </div>
   );

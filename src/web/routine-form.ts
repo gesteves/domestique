@@ -4,6 +4,13 @@ import { parseRoutineUrl, ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineInput, t
 export const MAX_NAME_LENGTH = 60;
 
 /**
+ * What the token field shows on a task that has a token saved: it looks
+ * filled, as it is, and the saved token never goes to the browser. Sent back
+ * unchanged, it keeps the saved token, just as a blank field does.
+ */
+export const SAVED_TOKEN_MASK = '\u2022'.repeat(12);
+
+/**
  * The task form's fields, checked.
  * @returns the routine to save, or what to fix, in words.
  */
@@ -18,6 +25,7 @@ export function readRoutineForm(form: FormData): RoutineInput | string {
   if (trigger === 'activity_uploaded' && sports.length === 0) return 'Pick at least one sport.';
   const url = parseRoutineUrl(String(form.get('url') ?? ''));
   if (!url) return "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code; it ends in /fire.";
-  const token = String(form.get('token') ?? '').trim();
+  const raw = String(form.get('token') ?? '').trim();
+  const token = raw === SAVED_TOKEN_MASK ? '' : raw;
   return { name, trigger: trigger as RoutineTrigger, sports, url, token: token || undefined };
 }

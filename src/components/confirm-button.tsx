@@ -1,86 +1,173 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useFormStatus } from 'react-dom';
-import { buttonClass } from './ui.js';
+import { useActionState, useId, useState, type ReactNode } from 'react';
+import type { IconName } from './icons.js';
+import { Button, type ButtonProps } from './ui.js';
+import { DialogCloseProvider, toast, useWaEvents } from './wa.js';
 
-function ConfirmSubmit({ label }: { label: string }) {
-  const { pending } = useFormStatus();
+/** The button that opens a dialog. */
+export interface DialogTrigger {
+  label: string;
+  icon?: IconName;
+  variant?: ButtonProps['variant'];
+  appearance?: ButtonProps['appearance'];
+}
+
+/**
+ * A `<wa-dialog>` with the button that opens it. Its content mounts fresh
+ * each time it opens, so a form never shows what was typed or said last time.
+ */
+function TriggeredDialog({
+  trigger,
+  label,
+  defaultOpen = false,
+  width,
+  children,
+}: {
+  trigger: DialogTrigger;
+  label: string;
+  defaultOpen?: boolean;
+  width?: string;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [opened, setOpened] = useState(defaultOpen ? 1 : 0);
+  const ref = useWaEvents<HTMLElement>({
+    // Only this dialog's own: events from the fields in it bubble up too.
+    'wa-after-hide': (event) => {
+      if (event.target === event.currentTarget) setOpen(false);
+    },
+  });
+  const close = () => setOpen(false);
   return (
-    <button type="submit" disabled={pending} className={buttonClass('danger')}>
-      {pending ? `${label}…` : label}
-    </button>
+    <>
+      <Button
+        variant={trigger.variant}
+        appearance={trigger.appearance}
+        icon={trigger.icon}
+        onClick={() => {
+          setOpened((n) => n + 1);
+          setOpen(true);
+        }}
+      >
+        {trigger.label}
+      </Button>
+      <wa-dialog
+        suppressHydrationWarning
+        ref={ref}
+        open={open}
+        label={label}
+        light-dismiss
+        style={width ? { '--width': width } : undefined}
+      >
+        {opened > 0 && (
+          <DialogCloseProvider value={close} key={opened}>
+            {children(close)}
+          </DialogCloseProvider>
+        )}
+      </wa-dialog>
+    </>
   );
 }
 
 /**
- * A destructive action in two steps: the button opens a short question with
- * the consequence, and only its confirm button submits `action`.
+ * A form in a dialog: Add task, Edit, Run now, Replace link. The form closes
+ * the dialog itself when it's done (useCloseDialog), and puts its submit
+ * button in the dialog's footer.
+ */
+export function FormDialog({
+  trigger,
+  label,
+  defaultOpen,
+  children,
+}: {
+  trigger: DialogTrigger;
+  /** The dialog's title. */
+  label: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <TriggeredDialog trigger={trigger} label={label} defaultOpen={defaultOpen} width="36rem">
+      {() => children}
+    </TriggeredDialog>
+  );
+}
+
+function ConfirmForm({
+  action,
+  confirmLabel,
+  detail,
+  fields,
+  done,
+  close,
+}: {
+  action: (form: FormData) => void | Promise<void>;
+  confirmLabel: string;
+  detail?: ReactNode;
+  fields: Record<string, string>;
+  done?: string;
+  close: () => void;
+}) {
+  const id = useId();
+  const [, submit, pending] = useActionState(async (_: null, form: FormData) => {
+    await action(form);
+    close();
+    if (done) toast(done);
+    return null;
+  }, null);
+  return (
+    <>
+      <form id={id} action={submit}>
+        {Object.entries(fields).map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
+        ))}
+        {detail && <p className="leading-relaxed text-muted">{detail}</p>}
+      </form>
+      <Button slot="footer" appearance="plain" onClick={close}>
+        Cancel
+      </Button>
+      <Button slot="footer" variant="danger" type="submit" form={id} loading={pending}>
+        {confirmLabel}
+      </Button>
+    </>
+  );
+}
+
+/**
+ * A destructive action in two steps: the button opens a dialog that asks,
+ * with the consequence, and only its confirm button submits `action`.
  */
 export function ConfirmButton({
   action,
   label,
+  confirmLabel = label,
   question,
   detail,
   fields = {},
-  variant = 'secondary',
+  done,
+  icon,
+  appearance,
 }: {
   action: (form: FormData) => void | Promise<void>;
-  /** The action, on both buttons, e.g. "Disconnect". */
+  /** The button that opens the dialog, e.g. "Disconnect". */
   label: string;
-  /** e.g. "Disconnect Whoop?" */
+  /** The dialog's confirm button, e.g. "Delete task". */
+  confirmLabel?: string;
+  /** The dialog's title, e.g. "Disconnect Whoop?" */
   question: string;
   /** What happens, in a sentence. */
   detail?: ReactNode;
   /** Hidden form fields. */
   fields?: Record<string, string>;
-  variant?: 'secondary' | 'quiet';
+  /** A toast once it's done, e.g. "Task deleted." */
+  done?: string;
+  icon?: IconName;
+  appearance?: ButtonProps['appearance'];
 }) {
-  const [asking, setAsking] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const openRef = useRef<HTMLButtonElement>(null);
-  const opened = useRef(false);
-
-  useEffect(() => {
-    if (asking) cancelRef.current?.focus();
-    else if (opened.current) openRef.current?.focus();
-  }, [asking]);
-
-  if (!asking) {
-    return (
-      <button
-        ref={openRef}
-        type="button"
-        onClick={() => {
-          opened.current = true;
-          setAsking(true);
-        }}
-        className={buttonClass(variant)}
-      >
-        {label}
-      </button>
-    );
-  }
-
   return (
-    <form
-      action={action}
-      role="group"
-      aria-label={question}
-      onKeyDown={(event) => event.key === 'Escape' && setAsking(false)}
-      className="basis-full rounded-md border border-stop/30 bg-stop/5 p-4"
-    >
-      {Object.entries(fields).map(([name, value]) => (
-        <input key={name} type="hidden" name={name} value={value} />
-      ))}
-      <p className="font-semibold">{question}</p>
-      {detail && <p className="mt-1 text-[0.9375rem] leading-relaxed text-muted">{detail}</p>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <ConfirmSubmit label={label} />
-        <button ref={cancelRef} type="button" onClick={() => setAsking(false)} className={buttonClass('secondary')}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    <TriggeredDialog trigger={{ label, icon, appearance }} label={question}>
+      {(close) => <ConfirmForm action={action} confirmLabel={confirmLabel} detail={detail} fields={fields} done={done} close={close} />}
+    </TriggeredDialog>
   );
 }

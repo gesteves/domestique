@@ -82,6 +82,7 @@ In the URLs below, `{HOST}` is the server's public hostname: your custom domain 
 ### Prerequisites
 
 - Node.js 22+
+- [Web Awesome Pro](https://webawesome.com) and [Font Awesome Pro](https://fontawesome.com) licenses: the web pages are built with their Pro packages, so building Domestique (a fork too) needs their npm tokens in `WEBAWESOME_NPM_TOKEN` and `FONTAWESOME_NPM_AUTH_TOKEN` (see `.npmrc`)
 - An Intervals.icu account (and, for sign-in mode, an approved OAuth app from `/settings/apps`)
 - Optional: a Whoop developer app, a TrainerRoad calendar feed URL, Redis
 
@@ -184,6 +185,8 @@ In single-user mode, a `workout.updated` event for a scored swim, ride, or run f
 
 ## Local Development
 
+Export `WEBAWESOME_NPM_TOKEN` and `FONTAWESOME_NPM_AUTH_TOKEN` first: `npm install` and the Docker build read them (the image gets them as build secrets).
+
 Recommended: `docker compose up` (hot reload, server at `http://localhost:3000`). Use `docker compose exec domestique <command>` to run commands inside the container (e.g., `npm run typecheck`, `npm run whoop:auth`).
 
 To sign in locally (sign-in mode), register `http://localhost:3000/api/auth/callback/intervals` as a redirect URL in the Intervals.icu app settings and set `BETTER_AUTH_URL=http://localhost:3000`.
@@ -230,8 +233,10 @@ Set `LOG_MCP_REQUESTS=true` to log incoming JSON-RPC requests on `/mcp`.
    fly volumes create domestique_data --region iad --size 1
    fly secrets set MCP_AUTH_TOKEN=... INTERVALS_API_KEY=... INTERVALS_ATHLETE_ID=... \
      WHOOP_CLIENT_ID=... WHOOP_CLIENT_SECRET=... REDIS_URL=redis://domestique-redis.internal:6379
-   fly deploy
+   fly deploy --build-secret "WEBAWESOME_NPM_TOKEN=$WEBAWESOME_NPM_TOKEN" \
+     --build-secret "FONTAWESOME_NPM_AUTH_TOKEN=$FONTAWESOME_NPM_AUTH_TOKEN"
    ```
+   The build secrets let the image build install the Web Awesome and Font Awesome Pro packages; they aren't kept in the image. The CI workflow deploys the same way, with both tokens as repository secrets (and as Dependabot secrets, for its updates).
    `fly.toml` mounts the `domestique_data` volume, which sign-in mode uses for its database; create it either way.
 4. **Whoop tokens** (if using Whoop): `fly ssh console -C "npm run whoop:auth"`.
 

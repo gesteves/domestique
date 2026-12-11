@@ -1,13 +1,14 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useId, useState } from 'react';
 import { runRoutine, saveRoutine, type RunRoutineFormState, type SettingsFormState } from '../web/settings-actions.js';
 import { DEFAULT_ROUTINE_SPORTS, ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routines.js';
 import type { ActivityType } from '../types/index.js';
-import { ActivityLink } from './activity-link.js';
-import { LocalDate } from './local-date.js';
+import { SAVED_TOKEN_MASK } from '../web/routine-form.js';
+import { FormButtons, useDone } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
-import { Actions, Choice, ChoiceGroup, Field, INPUT_CLASS, Notice, buttonClass } from './ui.js';
+import { Notice } from './ui.js';
+import { useWaEvents } from './wa.js';
 
 /** Each trigger, as the athlete reads it, with how often it runs. */
 const TRIGGERS: Record<RoutineTrigger, { label: string; hint: string }> = {
@@ -48,6 +49,11 @@ export interface RoutineFormValues {
 
 const INITIAL: SettingsFormState = { error: null, saved: false };
 
+/** "Dec 11", for a calendar day. */
+function dayText(date: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(date));
+}
+
 /**
  * Add a task, or edit one. `unavailable` gives, per trigger, why it can't be
  * picked here (no webhook secret, no Whoop); a task keeps the trigger it has.
@@ -60,98 +66,80 @@ export function RoutineForm({
   unavailable: Record<RoutineTrigger, string | null>;
 }) {
   const [state, action, pending] = useActionState(saveRoutine, INITIAL);
+  useDone(state, state.saved, routine ? 'Task updated.' : 'Task added.');
   const firstAvailable = ROUTINE_TRIGGERS.find((t) => !unavailable[t]) ?? 'activity_uploaded';
   const [trigger, setTrigger] = useState<RoutineTrigger>(routine?.trigger ?? firstAvailable);
-  const prefix = routine ? `routine-${routine.id}` : 'routine-new';
+  const triggers = useWaEvents<HTMLElement>({
+    change: (event) => setTrigger((event.currentTarget as HTMLInputElement).value as RoutineTrigger),
+  });
+  const formId = useId();
   const sports = routine?.trigger === 'activity_uploaded' ? routine.sports : DEFAULT_ROUTINE_SPORTS;
 
   return (
-    <form action={action} className="space-y-5">
-      {routine && <input type="hidden" name="routineId" value={routine.id} />}
-      {state.error && <Notice tone="error">{state.error}</Notice>}
-      {state.saved && <Notice tone="ok">{routine ? 'Task updated.' : 'Task added.'}</Notice>}
+    <>
+      <form id={formId} action={action} className="space-y-6">
+        {routine && <input type="hidden" name="routineId" value={routine.id} />}
+        {state.error && <Notice tone="error">{state.error}</Notice>}
 
-      <Field label="Name" htmlFor={`${prefix}-name`} hint="Just for you, so you can tell your tasks apart.">
-        <input
-          id={`${prefix}-name`}
+        <wa-input
+          suppressHydrationWarning
+          label="Name"
+          hint="Just for you, so you can tell your tasks apart."
           name="name"
-          type="text"
           required
-          maxLength={60}
-          autoComplete="off"
-          aria-describedby={`${prefix}-name-hint`}
-          defaultValue={routine?.name ?? ''}
+          maxlength={60}
+          autocomplete="off"
+          value={routine?.name ?? ''}
           placeholder="Workout analysis"
-          className={INPUT_CLASS}
-        />
-      </Field>
+        ></wa-input>
 
-      <ChoiceGroup legend="Runs when">
-        {ROUTINE_TRIGGERS.map((t) => (
-          <Choice
-            key={t}
-            type="radio"
-            name="trigger"
-            value={t}
-            label={TRIGGERS[t].label}
-            hint={TRIGGERS[t].hint}
-            disabledReason={t === routine?.trigger ? null : unavailable[t]}
-            checked={trigger === t}
-            onChange={(checked) => checked && setTrigger(t)}
-          />
-        ))}
-      </ChoiceGroup>
+        <wa-radio-group suppressHydrationWarning ref={triggers} label="Runs when" name="trigger" value={trigger} required>
+          {ROUTINE_TRIGGERS.map((t) => {
+            const reason = t === routine?.trigger ? null : unavailable[t];
+            return (
+              <wa-radio suppressHydrationWarning key={t} value={t} disabled={Boolean(reason)} className="py-1">
+                <span className="font-semibold">{TRIGGERS[t].label}</span>
+                <span className="mt-0.5 block text-sm text-muted">{reason ?? TRIGGERS[t].hint}</span>
+              </wa-radio>
+            );
+          })}
+        </wa-radio-group>
 
-      {trigger === 'activity_uploaded' && (
-        <ChoiceGroup legend="Sports" layout="inline">
-          {ROUTINE_SPORTS.map((sport) => (
-            <Choice
-              key={sport}
-              type="checkbox"
-              name="sports"
-              value={sport}
-              label={SPORT_NAMES[sport]}
-              defaultChecked={sports.includes(sport)}
-              layout="inline"
-            />
-          ))}
-        </ChoiceGroup>
-      )}
+        {trigger === 'activity_uploaded' && (
+          <wa-checkbox-group suppressHydrationWarning label="Sports" orientation="horizontal">
+            {ROUTINE_SPORTS.map((sport) => (
+              <wa-checkbox suppressHydrationWarning key={sport} name="sports" value={sport} checked={sports.includes(sport)}>
+                {SPORT_NAMES[sport]}
+              </wa-checkbox>
+            ))}
+          </wa-checkbox-group>
+        )}
 
-      <Field label="Trigger URL" htmlFor={`${prefix}-url`} hint="From the task's API trigger in Claude Code. It ends in /fire.">
-        <input
-          id={`${prefix}-url`}
+        <wa-input
+          suppressHydrationWarning
+          label="Trigger URL"
+          hint="From the task's API trigger in Claude Code. It ends in /fire."
           name="url"
           type="url"
           required
-          autoComplete="off"
-          spellCheck={false}
-          aria-describedby={`${prefix}-url-hint`}
-          defaultValue={routine?.url ?? ''}
+          autocomplete="off"
+          spellcheck={false}
+          value={routine?.url ?? ''}
           placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire"
-          className={INPUT_CLASS}
-        />
-      </Field>
-      <Field
-        label="Token"
-        htmlFor={`${prefix}-token`}
-        hint={routine ? 'Leave blank to keep the saved token.' : "The trigger's token. It's stored encrypted."}
-      >
-        <input
-          id={`${prefix}-token`}
+        ></wa-input>
+        <wa-input
+          suppressHydrationWarning
+          label="Token"
+          hint={routine ? 'Saved. To replace it, clear the field and paste the new token.' : "The trigger's token. It's stored encrypted."}
           name="token"
           type="password"
           required={!routine}
-          autoComplete="off"
-          aria-describedby={`${prefix}-token-hint`}
-          className={INPUT_CLASS}
-        />
-      </Field>
-
-      <button type="submit" disabled={pending} className={buttonClass('primary')}>
-        {pending ? 'Saving…' : routine ? 'Save changes' : 'Add task'}
-      </button>
-    </form>
+          autocomplete="off"
+          value={routine ? SAVED_TOKEN_MASK : ''}
+        ></wa-input>
+      </form>
+      <FormButtons formId={formId} label={routine ? 'Save changes' : 'Add task'} pending={pending} />
+    </>
   );
 }
 
@@ -162,55 +150,48 @@ export function RunRoutineForm({ routineId, trigger }: { routineId: string; trig
     needsPermission: false,
     started: null,
   });
-  const fieldId = `run-${routineId}-activity`;
+  const started = state.started;
+  useDone(state, started !== null, () =>
+    started === null
+      ? ''
+      : 'activityId' in started
+        ? `Task started for ${started.latest ? 'your latest activity, ' : 'activity '}${started.activityId}.`
+        : `Task started for ${dayText(started.date)}.`,
+  );
+  const formId = useId();
   const intro =
     trigger === 'activity_uploaded'
       ? 'Run this task on any activity, even one it already ran for, to try out changes.'
       : `Run this task for ${trigger === 'whoop_recovery' ? 'your latest recovery' : 'your latest sleep'}, even if it already ran for it, to try out changes.`;
 
   return (
-    <form action={action} className="space-y-4">
-      <input type="hidden" name="routineId" value={routineId} />
-      <p className="text-muted">{intro}</p>
-      {state.error && <Notice tone="error">{state.error}</Notice>}
-      {state.started && (
-        <Notice tone="ok">
-          {'activityId' in state.started ? (
-            <>
-              Task started for {state.started.latest ? 'your latest activity, ' : 'activity '}
-              <ActivityLink id={state.started.activityId} />.
-            </>
-          ) : (
-            <>
-              Task started for <LocalDate iso={state.started.date} allDay />.
-            </>
-          )}
-        </Notice>
-      )}
-      {trigger === 'activity_uploaded' && (
-        <Field
-          label="Activity ID (optional)"
-          htmlFor={fieldId}
-          hint="An ID like i12345678, or the activity's Intervals.icu link. Leave blank for your latest activity."
-        >
-          <input
-            id={fieldId}
+    <>
+      <form id={formId} action={action} className="space-y-5">
+        <input type="hidden" name="routineId" value={routineId} />
+        <p className="text-muted">{intro}</p>
+        {state.error && (
+          <Notice tone="error">
+            <span className="block">{state.error}</span>
+            {state.needsPermission && (
+              <span className="mt-3 block">
+                <SignInButton label="Reconnect Intervals.icu" large={false} />
+              </span>
+            )}
+          </Notice>
+        )}
+        {trigger === 'activity_uploaded' && (
+          <wa-input
+            suppressHydrationWarning
+            label="Activity ID (optional)"
+            hint="An ID like i12345678, or the activity's Intervals.icu link. Leave blank for your latest activity."
             name="activityId"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby={`${fieldId}-hint`}
+            autocomplete="off"
+            spellcheck={false}
             placeholder="i12345678"
-            className={INPUT_CLASS}
-          />
-        </Field>
-      )}
-      <Actions>
-        {state.needsPermission && <SignInButton label="Reconnect Intervals.icu" large={false} />}
-        <button type="submit" disabled={pending} className={buttonClass(state.needsPermission ? 'secondary' : 'primary')}>
-          {pending ? 'Starting…' : 'Run task'}
-        </button>
-      </Actions>
-    </form>
+          ></wa-input>
+        )}
+      </form>
+      <FormButtons formId={formId} label="Run task" icon="play" pending={pending} />
+    </>
   );
 }

@@ -4,9 +4,10 @@
   "description": "Fitness MCP server integrating Intervals.icu, Whoop, and TrainerRoad",
   "type": "module",
   "scripts": {
-    "build": "next build && npm run build:scripts",
+    "build": "npm run build:css && next build && npm run build:scripts",
     "build:scripts": "rm -rf dist && tsc -p tsconfig.scripts.json && cp -r src/prompts dist/prompts",
     "start": "node .next/standalone/server.js",
+    "predev": "npm run build:css",
     "dev": "next dev",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -15,7 +16,8 @@
     "whoop:auth": "node dist/scripts/whoop-oauth.js",
     "whoop:auth:dev": "tsx src/scripts/whoop-oauth.ts",
     "test:clients": "node dist/scripts/test-clients.js",
-    "db:generate": "auth generate --config scripts/better-auth-schema.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate"
+    "db:generate": "auth generate --config scripts/better-auth-schema.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate",
+    "build:css": "node scripts/build-web-awesome-css.mjs"
   },
   "keywords": [
     "mcp",
@@ -46,11 +48,13 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fortawesome/pro-regular-svg-icons": "7.3.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "@web.awesome.me/webawesome-pro": "3.16.0",
     "auth": "^1.7.30",
     "drizzle-kit": "^0.31.11",
     "tailwindcss": "^4.3.5",
