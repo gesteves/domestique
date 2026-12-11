@@ -1,9 +1,9 @@
 'use client';
 
-import { useActionState, useId, useState } from 'react';
+import { Fragment, useActionState, useId, useState } from 'react';
 import { runRoutine, saveRoutine, type RunRoutineFormState, type SettingsFormState } from '../web/settings-actions.js';
-import { DEFAULT_ROUTINE_SPORTS, ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routines.js';
-import type { ActivityType } from '../types/index.js';
+import { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routines.js';
+import { SPORT_GROUPS } from '../users/activity-types.js';
 import { SAVED_TOKEN_MASK } from '../web/routine-form.js';
 import { FormButtons, useDone } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
@@ -26,24 +26,13 @@ const TRIGGERS: Record<RoutineTrigger, { label: string; hint: string }> = {
   },
 };
 
-/** Sports by the names athletes use. */
-export const SPORT_NAMES: Record<ActivityType, string> = {
-  Cycling: 'Ride',
-  Running: 'Run',
-  Swimming: 'Swim',
-  Strength: 'Strength',
-  Rowing: 'Rowing',
-  Hiking: 'Hiking',
-  Skiing: 'Skiing',
-  Other: 'Other',
-};
-
 /** A task as the edit form shows it: everything but the token. */
 export interface RoutineFormValues {
   id: string;
   name: string;
   trigger: RoutineTrigger;
-  sports: ActivityType[];
+  /** Intervals.icu activity types. */
+  sports: string[];
   url: string;
 }
 
@@ -106,13 +95,30 @@ export function RoutineForm({
         </wa-radio-group>
 
         {trigger === 'activity_uploaded' && (
-          <wa-checkbox-group suppressHydrationWarning label="Sports" orientation="horizontal">
-            {ROUTINE_SPORTS.map((sport) => (
-              <wa-checkbox suppressHydrationWarning key={sport} name="sports" value={sport} checked={sports.includes(sport)}>
-                {SPORT_NAMES[sport]}
-              </wa-checkbox>
+          <wa-combobox
+            suppressHydrationWarning
+            label="Sports"
+            hint="Type to find a sport. Each kind of ride or run is its own sport, like Virtual ride or Trail run."
+            name="sports"
+            multiple
+            with-clear
+            max-options-visible={4}
+            placeholder="Pick one or more"
+            className="[--tag-max-size:20ch]"
+            required
+          >
+            {SPORT_GROUPS.map((group, i) => (
+              <Fragment key={group.name}>
+                {i > 0 && <wa-divider suppressHydrationWarning></wa-divider>}
+                <small className="block px-3 pt-1 pb-0.5 text-xs font-semibold text-muted">{group.name}</small>
+                {group.sports.map((s) => (
+                  <wa-option suppressHydrationWarning key={s.type} value={s.type} selected={sports.includes(s.type)}>
+                    {s.label}
+                  </wa-option>
+                ))}
+              </Fragment>
             ))}
-          </wa-checkbox-group>
+          </wa-combobox>
         )}
 
         <wa-input

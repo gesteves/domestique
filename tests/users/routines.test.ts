@@ -5,7 +5,7 @@ import { join } from 'path';
 import { migrate } from 'drizzle-orm/libsql/migrator';
 import { createDatabase, migrateDatabase, type Database } from '../../src/db/index.js';
 import { routine, user } from '../../src/db/schema.js';
-import { MAX_ROUTINES, RoutineStore, parseRoutineUrl, type RoutineInput } from '../../src/users/routines.js';
+import { DEFAULT_ROUTINE_SPORTS, MAX_ROUTINES, RoutineStore, parseRoutineUrl, type RoutineInput } from '../../src/users/routines.js';
 
 const SECRET = 'a-long-random-test-secret-0123456789abcdef';
 const URL_1 = 'https://api.anthropic.com/v1/claude_code/routines/trig_123/fire';
@@ -14,7 +14,7 @@ const URL_2 = 'https://api.anthropic.com/v1/claude_code/routines/trig_456/fire';
 const analysis: RoutineInput = {
   name: 'Workout analysis',
   trigger: 'activity_uploaded',
-  sports: ['Cycling', 'Running', 'Swimming'],
+  sports: ['Ride', 'VirtualRide', 'Run', 'Swim'],
   url: URL_1,
   token: 'tok-1',
 };
@@ -40,12 +40,12 @@ describe('RoutineStore', () => {
   it('adds and lists routines, oldest first, with tokens encrypted at rest', async () => {
     expect(await store.list('u1')).toEqual([]);
     const first = await store.create('u1', analysis);
-    const second = await store.create('u1', { name: 'Morning check-in', trigger: 'whoop_recovery', sports: ['Cycling'], url: URL_2, token: 'tok-2' });
+    const second = await store.create('u1', { name: 'Morning check-in', trigger: 'whoop_recovery', sports: ['Ride'], url: URL_2, token: 'tok-2' });
     expect(first.status).toBe('created');
 
     const listed = await store.list('u1');
     expect(listed.map((r) => [r.name, r.trigger, r.sports, r.url, r.token])).toEqual([
-      ['Workout analysis', 'activity_uploaded', ['Cycling', 'Running', 'Swimming'], URL_1, 'tok-1'],
+      ['Workout analysis', 'activity_uploaded', ['Ride', 'VirtualRide', 'Run', 'Swim'], URL_1, 'tok-1'],
       // Only activity routines keep sports.
       ['Morning check-in', 'whoop_recovery', [], URL_2, 'tok-2'],
     ]);
@@ -71,8 +71,8 @@ describe('RoutineStore', () => {
     const created = await store.create('u1', analysis);
     if (created.status !== 'created') throw new Error('not created');
 
-    expect(await store.update('u1', created.id, { ...analysis, name: 'Ride notes', sports: ['Cycling'], url: URL_2, token: undefined })).toBe(true);
-    expect(await store.get('u1', created.id)).toMatchObject({ name: 'Ride notes', sports: ['Cycling'], url: URL_2, token: 'tok-1' });
+    expect(await store.update('u1', created.id, { ...analysis, name: 'Ride notes', sports: ['Ride'], url: URL_2, token: undefined })).toBe(true);
+    expect(await store.get('u1', created.id)).toMatchObject({ name: 'Ride notes', sports: ['Ride'], url: URL_2, token: 'tok-1' });
 
     await store.update('u1', created.id, { ...analysis, token: 'tok-new' });
     expect((await store.get('u1', created.id))?.token).toBe('tok-new');
@@ -131,7 +131,8 @@ describe('the routine migration', () => {
     expect(migrated).toMatchObject({
       name: 'Workout analysis',
       trigger: 'activity_uploaded',
-      sports: ['Cycling', 'Running', 'Swimming'],
+      // 0002 saved the broad sports; 0003 turns them into every Intervals.icu type of each.
+      sports: [...DEFAULT_ROUTINE_SPORTS],
       url: URL_1,
       token: 'old-token',
     });
@@ -140,6 +141,40 @@ describe('the routine migration', () => {
     expect(await store.list('u3')).toEqual([]);
     const columns = await db.$client.execute('PRAGMA table_info(user_settings)');
     expect(columns.rows.map((r) => r.name)).not.toContain('analysis_routine_url');
+  });
+});
+
+describe('the sport types migration', () => {
+  it("turns each upload task's broad sports into every Intervals.icu type of each", async () => {
+    const real = join(process.cwd(), 'src/db/migrations');
+    const before = mkdtempSync(join(tmpdir(), 'domestique-migrations-'));
+    cpSync(real, before, { recursive: true });
+    const journal = JSON.parse(readFileSync(join(before, 'meta/_journal.json'), 'utf8'));
+    const index = journal.entries.findIndex((e: { tag: string }) => e.tag === '0003_task_sport_types');
+    journal.entries = journal.entries.slice(0, index);
+    writeFileSync(join(before, 'meta/_journal.json'), JSON.stringify(journal));
+
+    const db = createDatabase(':memory:');
+    await migrate(db, { migrationsFolder: before });
+    await addUsers(db, 'u1');
+    const insert = (id: string, trigger: string, sports: string | null) =>
+      db.$client.execute({
+        sql: 'INSERT INTO routine (id, user_id, name, trigger, sports, url, token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        args: [id, 'u1', id, trigger, sports, URL_1, 'encrypted', Date.now(), Date.now()],
+      });
+    await insert('a', 'activity_uploaded', '["Running","Strength"]');
+    await insert('b', 'activity_uploaded', '["Hiking"]');
+    await insert('c', 'whoop_recovery', null);
+
+    await migrateDatabase(db);
+
+    const rows = await db.$client.execute('SELECT id, sports FROM routine ORDER BY id');
+    const sports = Object.fromEntries(rows.rows.map((r) => [r.id, r.sports === null ? null : JSON.parse(String(r.sports))]));
+    expect(sports).toEqual({
+      a: ['Run', 'VirtualRun', 'TrailRun', 'WeightTraining', 'Workout', 'Crossfit', 'HighIntensityIntervalTraining', 'Elliptical', 'StairStepper', 'Pilates', 'Yoga', 'RockClimbing'],
+      b: ['Walk', 'Hike', 'Snowshoe'],
+      c: null,
+    });
   });
 });
 

@@ -2,27 +2,19 @@ import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Database } from '../db/index.js';
 import { routine } from '../db/schema.js';
-import type { ActivityType } from '../types/index.js';
+import { DEFAULT_TASK_SPORTS, sortSports } from './activity-types.js';
 
 /** What starts a routine. */
 export type RoutineTrigger = 'activity_uploaded' | 'whoop_recovery' | 'whoop_sleep';
 
 export const ROUTINE_TRIGGERS: readonly RoutineTrigger[] = ['activity_uploaded', 'whoop_recovery', 'whoop_sleep'];
 
-/** The sports an activity routine can run for, in the order the settings page lists them. */
-export const ROUTINE_SPORTS: readonly ActivityType[] = [
-  'Cycling',
-  'Running',
-  'Swimming',
-  'Strength',
-  'Rowing',
-  'Hiking',
-  'Skiing',
-  'Other',
-];
-
-/** What a new activity routine runs for, and what the analysis always ran for. */
-export const DEFAULT_ROUTINE_SPORTS: readonly ActivityType[] = ['Cycling', 'Running', 'Swimming'];
+/**
+ * What a new activity routine runs for, and what the analysis always ran
+ * for: every kind of ride, run and swim (Intervals.icu activity types, from
+ * users/activity-types.ts).
+ */
+export const DEFAULT_ROUTINE_SPORTS: readonly string[] = DEFAULT_TASK_SPORTS;
 
 /** How many routines one athlete can have. */
 export const MAX_ROUTINES = 10;
@@ -32,8 +24,8 @@ export interface SavedRoutine {
   id: string;
   name: string;
   trigger: RoutineTrigger;
-  /** The sports an `activity_uploaded` routine runs for; empty for the others. */
-  sports: ActivityType[];
+  /** The Intervals.icu activity types an `activity_uploaded` routine runs for; empty for the others. */
+  sports: string[];
   /** The fire URL. */
   url: string;
   token: string;
@@ -43,7 +35,7 @@ export interface SavedRoutine {
 export interface RoutineInput {
   name: string;
   trigger: RoutineTrigger;
-  sports: ActivityType[];
+  sports: string[];
   url: string;
   /** Required for a new routine; on an update, blank keeps the saved one. */
   token?: string;
@@ -55,11 +47,11 @@ function isTrigger(value: string): value is RoutineTrigger {
   return (ROUTINE_TRIGGERS as readonly string[]).includes(value);
 }
 
-function parseSports(raw: string | null): ActivityType[] {
+function parseSports(raw: string | null): string[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? ROUTINE_SPORTS.filter((sport) => parsed.includes(sport)) : [];
+    return Array.isArray(parsed) ? sortSports(parsed.filter((v): v is string => typeof v === 'string')) : [];
   } catch {
     return [];
   }

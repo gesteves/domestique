@@ -61,7 +61,7 @@ export const routine = sqliteTable('routine', {
   name: text('name').notNull(),
   /** `activity_uploaded`, `whoop_recovery` or `whoop_sleep`. */
   trigger: text('trigger').notNull(),
-  /** For `activity_uploaded`: a JSON array of the sports it runs for. */
+  /** For `activity_uploaded`: a JSON array of the Intervals.icu activity types it runs for. */
   sports: text('sports'),
   url: text('url').notNull(),
   token: text('token').notNull(),
