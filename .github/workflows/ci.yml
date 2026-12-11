@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PRODUCTION_URL: ${{ secrets.PRODUCTION_URL || 'https://domestique.fly.dev' }}
+  PRODUCTION_URL: ${{ secrets.PRODUCTION_URL || 'https://domestiquemcp.com' }}
   # FLY_API_TOKEN is deliberately NOT set at workflow level: it would be
   # visible to the test job, where `npm ci` runs third-party install scripts.
   # Only the deploy step receives it.
@@ -65,13 +65,23 @@ jobs:
         run: |
           if [ "$EVENT_NAME" == "pull_request" ]; then
             printf 'BRANCH_NAME=%s\n' "$HEAD_REF" >> "$GITHUB_ENV"
-            printf 'COMMIT_MESSAGE=%s\n' "$(printf '%s' "$PR_TITLE" | head -n 1)" >> "$GITHUB_ENV"
             printf 'BRANCH_URL=%s\n' "$REPO_URL/pull/$PR_NUMBER" >> "$GITHUB_ENV"
+            RAW_MESSAGE="$PR_TITLE"
           else
             printf 'BRANCH_NAME=%s\n' "$REF_NAME" >> "$GITHUB_ENV"
-            printf 'COMMIT_MESSAGE=%s\n' "$(printf '%s' "$HEAD_COMMIT_MESSAGE" | head -n 1)" >> "$GITHUB_ENV"
             printf 'BRANCH_URL=%s\n' "$REPO_URL/tree/$REF_NAME" >> "$GITHUB_ENV"
+            RAW_MESSAGE="$HEAD_COMMIT_MESSAGE"
           fi
+          # One line for Slack: a merge commit's PR title, else the first
+          # line. Escaped for Slack (&, <, >) and for the payloads' YAML
+          # double-quoted strings, so newlines and quotes can't break them.
+          msg=$(printf '%s\n' "$RAW_MESSAGE" | awk '
+            NR == 1 && /^Merge pull request / { merge = 1; first = $0; next }
+            merge { if (NF) { print; found = 1; exit } next }
+            { print; exit }
+            END { if (merge && !found) print first }')
+          msg=$(printf '%s' "$msg" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' | jq -Rs . | sed -e 's/^"//' -e 's/"$//')
+          printf 'COMMIT_MESSAGE=%s\n' "$msg" >> "$GITHUB_ENV"
 
       - name: Notify Slack (success)
         if: needs.test.result == 'success'
@@ -114,6 +124,23 @@ jobs:
       - name: Set short SHA
         run: echo "SHORT_SHA=${GITHUB_SHA::8}" >> $GITHUB_ENV
 
+      # The commit message goes through env, never ${{ }} into a payload: a
+      # merge commit's message spans several lines, which broke the YAML.
+      - name: Set commit message
+        env:
+          RAW_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          # One line for Slack: a merge commit's PR title, else the first
+          # line. Escaped for Slack (&, <, >) and for the payloads' YAML
+          # double-quoted strings, so newlines and quotes can't break them.
+          msg=$(printf '%s\n' "$RAW_MESSAGE" | awk '
+            NR == 1 && /^Merge pull request / { merge = 1; first = $0; next }
+            merge { if (NF) { print; found = 1; exit } next }
+            { print; exit }
+            END { if (merge && !found) print first }')
+          msg=$(printf '%s' "$msg" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' | jq -Rs . | sed -e 's/^"//' -e 's/"$//')
+          printf 'COMMIT_MESSAGE=%s\n' "$msg" >> "$GITHUB_ENV"
+
       - name: Notify Slack (deploy starting)
         continue-on-error: true
         uses: slackapi/slack-github-action@v4.1.0
@@ -125,7 +152,7 @@ jobs:
             attachments:
               - color: "#439FE0"
                 fallback: "Deploy starting: https://fly.io/apps/domestique/monitoring"
-                text: "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|`${{ env.SHORT_SHA }}`> - ${{ github.event.head_commit.message }}"
+                text: "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|`${{ env.SHORT_SHA }}`> - ${{ env.COMMIT_MESSAGE }}"
                 footer: "<${{ github.server_url }}/${{ github.repository }}|${{ github.repository }}> · <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View workflow>"
 
       - uses: actions/checkout@v7
@@ -150,7 +177,7 @@ jobs:
             attachments:
               - color: "good"
                 fallback: "Deploy successful: ${{ env.PRODUCTION_URL }}"
-                text: "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|`${{ env.SHORT_SHA }}`> - ${{ github.event.head_commit.message }}"
+                text: "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|`${{ env.SHORT_SHA }}`> - ${{ env.COMMIT_MESSAGE }}"
                 footer: "<${{ github.server_url }}/${{ github.repository }}|${{ github.repository }}> · <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View workflow>"
 
       - name: Notify Slack (deploy failed)
@@ -165,6 +192,6 @@ jobs:
             attachments:
               - color: "danger"
                 fallback: "Deploy failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-                text: "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|`${{ env.SHORT_SHA }}`> - ${{ github.event.head_commit.message }}"
+                text: "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|`${{ env.SHORT_SHA }}`> - ${{ env.COMMIT_MESSAGE }}"
                 footer: "<${{ github.server_url }}/${{ github.repository }}|${{ github.repository }}> · <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View workflow>"
 
