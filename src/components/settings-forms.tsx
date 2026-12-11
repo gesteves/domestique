@@ -103,17 +103,18 @@ export function RunAnalysisForm() {
   });
   return (
     <form action={action} className="space-y-4">
+      <p className="text-muted">Run your routine on any activity, even one it already analyzed, to try out changes.</p>
       {state.error && <Notice tone="error">{state.error}</Notice>}
       {state.started && (
         <Notice tone="ok">
-          Started the routine for {state.started.latest ? 'your latest activity, ' : 'activity '}
+          Routine started for {state.started.latest ? 'your latest activity, ' : 'activity '}
           <ActivityLink id={state.started.activityId} />.
         </Notice>
       )}
       <Field
         label="Activity ID (optional)"
         htmlFor="activityId"
-        hint="Leave blank for your latest activity. It runs even if the activity was analyzed before, so you can try out changes to the routine."
+        hint="An ID like i12345678, or the activity's Intervals.icu link. Leave blank for your latest activity."
       >
         <input
           id="activityId"

@@ -107,7 +107,7 @@ function runAnalysisError(result: Exclude<AnalysisRunNow, { status: 'started' }>
     case 'no_activities':
       return 'No activities in the last 90 days. Enter an activity ID.';
     case 'not_found':
-      return `Couldn't find activity ${result.activityId} in your Intervals.icu. Check the ID.`;
+      return `Activity ${result.activityId} isn't one of your Intervals.icu activities. Check the ID.`;
     case 'strava':
       return `Activity ${result.activityId} was imported from Strava, so its data can't be analyzed. Pick another activity.`;
     case 'no_access':
@@ -133,7 +133,7 @@ export async function runAnalysis(_prev: RunAnalysisFormState, form: FormData): 
   const activityId = input ? parseActivityId(input) : null;
   if (input && !activityId) {
     return {
-      error: "Enter an activity ID like i12345678, or the activity's Intervals.icu link. Leave it blank for your latest activity.",
+      error: "That isn't an activity ID. Enter one like i12345678, or leave it blank for your latest activity.",
       needsPermission: false,
       started: null,
     };
