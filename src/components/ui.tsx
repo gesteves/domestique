@@ -74,10 +74,11 @@ export function Section({ id, title, description, children }: { id: string; titl
   );
 }
 
-export type Status = 'connected' | 'off' | 'attention' | 'unavailable' | 'checking';
+export type Status = 'connected' | 'active' | 'off' | 'attention' | 'unavailable' | 'checking';
 
 const STATUS: Record<Status, { label: string; className: string }> = {
   connected: { label: 'Connected', className: 'text-go' },
+  active: { label: 'Active', className: 'text-go' },
   off: { label: 'Not connected', className: 'text-muted' },
   attention: { label: 'Needs attention', className: 'text-warn' },
   unavailable: { label: 'Not available', className: 'text-muted' },
@@ -147,6 +148,102 @@ export function Notice({ tone, children }: { tone: Tone; children: ReactNode }) 
     <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-md border px-4 py-3 text-[0.9375rem] leading-relaxed ${TONES[tone]}`}>
       {children}
     </div>
+  );
+}
+
+/** What goes where a list would be when it's empty: what it is, and how to start. */
+export function EmptyState({ children }: { children: ReactNode }) {
+  return <div className="rounded-xl border border-dashed border-ink/25 px-5 py-4 leading-relaxed text-muted">{children}</div>;
+}
+
+/**
+ * A set of radio buttons or checkboxes under one label. `layout="list"`
+ * stacks options that each carry a hint; `layout="inline"` wraps short ones.
+ */
+export function ChoiceGroup({
+  legend,
+  hint,
+  layout = 'list',
+  children,
+}: {
+  legend: string;
+  hint?: ReactNode;
+  layout?: 'list' | 'inline';
+  children: ReactNode;
+}) {
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-[0.9375rem] font-semibold">{legend}</legend>
+      {hint && <p className="text-sm text-muted">{hint}</p>}
+      <div
+        className={
+          layout === 'list'
+            ? 'divide-y divide-line overflow-hidden rounded-md border border-ink/25 bg-surface'
+            : 'flex flex-wrap gap-2 pt-0.5'
+        }
+      >
+        {children}
+      </div>
+    </fieldset>
+  );
+}
+
+/** One option of a {@link ChoiceGroup}. A disabled one says why. */
+export function Choice({
+  type,
+  name,
+  value,
+  label,
+  hint,
+  disabledReason,
+  checked,
+  defaultChecked,
+  onChange,
+  layout = 'list',
+}: {
+  type: 'radio' | 'checkbox';
+  name: string;
+  value: string;
+  label: string;
+  hint?: ReactNode;
+  /** Why it can't be picked; the option is disabled when set. */
+  disabledReason?: string | null;
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onChange?: (checked: boolean) => void;
+  layout?: 'list' | 'inline';
+}) {
+  const disabled = Boolean(disabledReason);
+  const input = (
+    <input
+      type={type}
+      name={name}
+      value={value}
+      disabled={disabled}
+      checked={checked}
+      defaultChecked={defaultChecked}
+      onChange={onChange ? (event) => onChange(event.target.checked) : undefined}
+      className="mt-1 size-4 shrink-0 accent-ink"
+    />
+  );
+  if (layout === 'inline') {
+    return (
+      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-ink/25 bg-surface px-3 hover:border-ink has-checked:border-ink has-checked:bg-ink/5 sm:min-h-10 [&>input]:mt-0">
+        {input}
+        <span className="text-[0.9375rem]">{label}</span>
+      </label>
+    );
+  }
+  return (
+    <label
+      className={`flex min-h-11 gap-3 px-4 py-3 ${disabled ? 'cursor-not-allowed text-muted' : 'cursor-pointer hover:bg-paper has-checked:bg-paper'}`}
+    >
+      {input}
+      <span className="leading-snug">
+        <span className="font-semibold">{label}</span>
+        {(disabledReason || hint) && <span className="mt-0.5 block text-sm text-muted">{disabledReason ?? hint}</span>}
+      </span>
+    </label>
   );
 }
 

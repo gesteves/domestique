@@ -7,14 +7,17 @@ vi.mock('../../src/utils/redis.js', () => ({
 }));
 
 import {
-  WorkoutAnalysisQueue,
+  RoutineQueue,
   PENDING_KEY,
   activityMember,
   firedKey,
   metaKey,
-} from '../../src/webhooks/workout-analysis-queue.js';
-import { WorkoutAnalysisApiError } from '../../src/clients/workout-analysis-routine.js';
-import { analysisRunKey, lastAnalysisRun } from '../../src/webhooks/analysis-last-run.js';
+  whoopMember,
+  type QueuedRoutine,
+} from '../../src/webhooks/routine-queue.js';
+import { RoutineApiError } from '../../src/clients/routine.js';
+import { routineRunKey, lastRoutineRuns } from '../../src/webhooks/routine-last-run.js';
+import { activityUploadedMessage, whoopRecoveryMessage, whoopSleepMessage } from '../../src/webhooks/routine-messages.js';
 import { IntervalsApiError } from '../../src/errors/index.js';
 import type { StrainActivity, NormalizedWorkout } from '../../src/types/index.js';
 
@@ -46,11 +49,44 @@ function icuActivity(overrides: Partial<NormalizedWorkout> = {}): NormalizedWork
   } as NormalizedWorkout;
 }
 
+/** A queued routine around a fire spy; by default the owner's ride/run/swim routine `r1`. */
+function queued(client: { fire: ReturnType<typeof vi.fn> }, overrides: Partial<QueuedRoutine> = {}): QueuedRoutine {
+  return {
+    id: 'r1',
+    name: 'Workout analysis',
+    trigger: 'activity_uploaded',
+    sports: ['Cycling', 'Running', 'Swimming'],
+    client: client as any,
+    ...overrides,
+  };
+}
+
+/** What the routine gets for the default activity. */
+const RIDE_TEXT = activityUploadedMessage(icuActivity());
+
+/** A routine's latest run. */
+const lastRun = async (id: string) => (await lastRoutineRuns([id])).get(id) ?? null;
+
+function mainSleep(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'sleep-1',
+    cycle_id: 42,
+    start: '2026-07-08T22:00:00.000Z',
+    end: '2026-07-09T05:30:00.000Z',
+    timezone_offset: '-06:00',
+    nap: false,
+    score_state: 'SCORED',
+    ...overrides,
+  };
+}
+
 function setup() {
   let now = START + HOUR;
   const whoop = {
     getWorkoutById: vi.fn().mockResolvedValue({ status: 'scored', workout: whoopWorkout() }),
     getWorkouts: vi.fn().mockResolvedValue([whoopWorkout()]),
+    getSleepById: vi.fn().mockResolvedValue(mainSleep()),
+    getRecoveryForCycle: vi.fn().mockResolvedValue({ score_state: 'SCORED', score: { recovery_score: 80 } }),
   };
   const intervals = {
     getActivities: vi.fn().mockResolvedValue([icuActivity()]),
@@ -61,10 +97,10 @@ function setup() {
   };
   const routine = { fire: vi.fn().mockResolvedValue(undefined) };
   // Only the owner has a routine here.
-  const resolveTarget = vi.fn(async (principalKey: string) =>
-    principalKey === 'owner' ? { whoop: whoop as any, intervals: intervals as any, routine: routine as any } : null
+  const resolveTarget = vi.fn(async (principalKey: string): Promise<any> =>
+    principalKey === 'owner' ? { whoop: whoop as any, intervals: intervals as any, routines: [queued(routine)] } : null
   );
-  const queue = new WorkoutAnalysisQueue({ resolveTarget, whoopWorkouts: true, now: () => now });
+  const queue = new RoutineQueue({ resolveTarget, whoopWorkouts: true, now: () => now });
   return {
     queue,
     resolveTarget,
@@ -85,7 +121,7 @@ async function sweepWhenDue(t: ReturnType<typeof setup>, id = 'w1') {
   await t.queue.sweep();
 }
 
-describe('WorkoutAnalysisQueue', () => {
+describe('RoutineQueue', () => {
   beforeEach(() => {
     redis.strings.clear();
     redis.ttls.clear();
@@ -100,16 +136,16 @@ describe('WorkoutAnalysisQueue', () => {
     expect(t.intervals.getActivities).toHaveBeenCalledWith('2026-07-08', '2026-07-10', undefined, {
       skipExpensiveCalls: true,
     });
-    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
-    expect(await redis.get(firedKey('i100'))).toBe('w1');
-    expect(redis.ttls.get(firedKey('i100'))).toBe(30 * 24 * 60 * 60);
+    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+    expect(await redis.get(firedKey('r1', 'i100'))).toBe('w1');
+    expect(redis.ttls.get(firedKey('r1', 'i100'))).toBe(30 * 24 * 60 * 60);
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
     expect(await redis.get(metaKey('w1'))).toBeNull();
   });
 
   it('drops a Whoop workout when the target has no Whoop client, as in sign-in mode', async () => {
     const t = setup();
-    t.resolveTarget.mockResolvedValue({ whoop: null, intervals: t.intervals as any, routine: t.routine as any });
+    t.resolveTarget.mockResolvedValue({ whoop: null, intervals: t.intervals as any, routines: [queued(t.routine)] });
     await t.queue.enqueue('w1');
     await t.queue.sweep();
 
@@ -154,7 +190,7 @@ describe('WorkoutAnalysisQueue', () => {
 
   it('drops a Whoop workout in sign-in mode, even for an athlete with Whoop', async () => {
     const t = setup();
-    const queue = new WorkoutAnalysisQueue({ resolveTarget: t.resolveTarget, whoopWorkouts: false, now: t.now });
+    const queue = new RoutineQueue({ resolveTarget: t.resolveTarget, whoopWorkouts: false, now: t.now });
     await queue.enqueue('w1');
     await queue.sweep();
 
@@ -179,7 +215,7 @@ describe('WorkoutAnalysisQueue', () => {
     expect(JSON.parse((await redis.get(metaKey('w1')))!)).toMatchObject({ attempts: 2 });
 
     await sweepWhenDue(t);
-    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
   });
 
@@ -234,7 +270,7 @@ describe('WorkoutAnalysisQueue', () => {
 
   it('drops the workout when another workout already fired for the activity', async () => {
     const t = setup();
-    await redis.set(firedKey('i100'), 'w0');
+    await redis.set(firedKey('r1', 'i100'), 'w0');
     await t.queue.enqueue('w1');
     await t.queue.sweep();
 
@@ -245,27 +281,27 @@ describe('WorkoutAnalysisQueue', () => {
   it('releases the fired key and retries when the fire fails transiently', async () => {
     const t = setup();
     t.routine.fire.mockRejectedValueOnce(
-      new WorkoutAnalysisApiError('HTTP 503', 'service_unavailable', true, { operation: 'fire' }, 503)
+      new RoutineApiError('HTTP 503', 'service_unavailable', true, { operation: 'fire' }, 503)
     );
     await t.queue.enqueue('w1');
     await t.queue.sweep();
-    expect(await redis.get(firedKey('i100'))).toBeNull();
+    expect(await redis.get(firedKey('r1', 'i100'))).toBeNull();
     expect(await redis.zScore(PENDING_KEY, 'w1')).not.toBeNull();
 
     await sweepWhenDue(t);
     expect(t.routine.fire).toHaveBeenCalledTimes(2);
-    expect(await redis.get(firedKey('i100'))).toBe('w1');
+    expect(await redis.get(firedKey('r1', 'i100'))).toBe('w1');
   });
 
   it.each([401, 403, 404])('releases the fired key and drops the workout on a %i', async (status) => {
     const t = setup();
     t.routine.fire.mockRejectedValue(
-      new WorkoutAnalysisApiError(`HTTP ${status}`, 'authentication', false, { operation: 'fire' }, status)
+      new RoutineApiError(`HTTP ${status}`, 'authentication', false, { operation: 'fire' }, status)
     );
     await t.queue.enqueue('w1');
     await t.queue.sweep();
 
-    expect(await redis.get(firedKey('i100'))).toBeNull();
+    expect(await redis.get(firedKey('r1', 'i100'))).toBeNull();
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
   });
 
@@ -286,50 +322,53 @@ describe('WorkoutAnalysisQueue', () => {
   });
 
   describe('latest run', () => {
-    it("records a started run under the owner's unscoped key", async () => {
+    it("records a started run under the routine's key", async () => {
       const t = setup();
       await t.queue.enqueue('w1');
       await t.queue.sweep();
 
-      expect(await lastAnalysisRun(undefined)).toEqual({
+      expect(await lastRun('r1')).toEqual({
         activityId: 'i100',
         at: new Date(t.now()).toISOString(),
         outcome: 'started',
       });
-      expect(redis.ttls.get(analysisRunKey())).toBe(90 * 24 * 60 * 60);
+      expect(redis.ttls.get(routineRunKey('r1'))).toBe(90 * 24 * 60 * 60);
     });
 
-    it("records another athlete's run under their own key", async () => {
+    it('records nothing for the single-user env routine, which has no page', async () => {
       const t = setup();
-      t.resolveTarget.mockImplementation(async () => ({ intervals: t.intervals as any, routine: t.routine as any }));
-      await t.queue.enqueueActivity('user-2', 'i100');
+      t.resolveTarget.mockResolvedValue({ whoop: t.whoop, intervals: t.intervals, routines: [queued(t.routine, { id: null })] });
+      await t.queue.enqueue('w1');
       await t.queue.sweep();
 
-      expect(await lastAnalysisRun('user-2')).toMatchObject({ activityId: 'i100', outcome: 'started' });
-      expect(await lastAnalysisRun(undefined)).toBeNull();
+      expect(t.routine.fire).toHaveBeenCalledOnce();
+      // The env routine keeps the fired key it always had.
+      expect(await redis.get(firedKey(null, 'i100'))).toBe('w1');
+      expect(await redis.get('workout_analysis:fired:i100')).toBe('w1');
+      expect([...redis.strings.keys()].filter((k) => k.startsWith('routine:last:'))).toEqual([]);
     });
 
     it('records a rejection with its status', async () => {
       const t = setup();
       t.routine.fire.mockRejectedValue(
-        new WorkoutAnalysisApiError('HTTP 401', 'authentication', false, { operation: 'fire' }, 401)
+        new RoutineApiError('HTTP 401', 'authentication', false, { operation: 'fire' }, 401)
       );
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      expect(await lastAnalysisRun(undefined)).toMatchObject({ activityId: 'i100', outcome: 'rejected', status: 401 });
+      expect(await lastRun('r1')).toMatchObject({ activityId: 'i100', outcome: 'rejected', status: 401 });
     });
 
     it('records a failure that will be retried, with when the retries end', async () => {
       const t = setup();
       const queuedAt = t.now();
       t.routine.fire.mockRejectedValue(
-        new WorkoutAnalysisApiError('HTTP 503', 'service_unavailable', true, { operation: 'fire' }, 503)
+        new RoutineApiError('HTTP 503', 'service_unavailable', true, { operation: 'fire' }, 503)
       );
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      expect(await lastAnalysisRun(undefined)).toEqual({
+      expect(await lastRun('r1')).toEqual({
         activityId: 'i100',
         at: new Date(queuedAt).toISOString(),
         outcome: 'failed',
@@ -346,7 +385,7 @@ describe('WorkoutAnalysisQueue', () => {
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      const run = await lastAnalysisRun(undefined);
+      const run = await lastRun('r1');
       expect(run).toMatchObject({ outcome: 'failed' });
       expect(run?.status).toBeUndefined();
     });
@@ -359,18 +398,18 @@ describe('WorkoutAnalysisQueue', () => {
       await t.queue.sweep();
       await sweepWhenDue(t, member);
 
-      expect(await lastAnalysisRun(undefined)).toMatchObject({ outcome: 'started', activityId: 'i100' });
+      expect(await lastRun('r1')).toMatchObject({ outcome: 'started', activityId: 'i100' });
     });
 
     it('records a 400 as a rejection and stops', async () => {
       const t = setup();
       t.routine.fire.mockRejectedValue(
-        new WorkoutAnalysisApiError('HTTP 400', 'validation', false, { operation: 'fire' }, 400)
+        new RoutineApiError('HTTP 400', 'validation', false, { operation: 'fire' }, 400)
       );
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      expect(await lastAnalysisRun(undefined)).toMatchObject({ outcome: 'rejected', status: 400 });
+      expect(await lastRun('r1')).toMatchObject({ outcome: 'rejected', status: 400 });
       expect(await redis.zScore(PENDING_KEY, activityMember('owner', 'i100'))).toBeNull();
     });
   });
@@ -386,8 +425,8 @@ describe('WorkoutAnalysisQueue', () => {
       expect(t.resolveTarget).toHaveBeenCalledWith('owner');
       expect(t.intervals.getOwnActivitySummary).toHaveBeenCalledWith('i100');
       expect(t.whoop.getWorkoutById).not.toHaveBeenCalled();
-      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
-      expect(await redis.get(firedKey('i100'))).toBe(member);
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      expect(await redis.get(firedKey('r1', 'i100'))).toBe(member);
       expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
       expect(await redis.get(metaKey(member))).toBeNull();
     });
@@ -398,7 +437,7 @@ describe('WorkoutAnalysisQueue', () => {
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
       expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
       expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
     });
@@ -477,7 +516,7 @@ describe('WorkoutAnalysisQueue', () => {
         expect(await redis.zScore(PENDING_KEY, member)).toBe(t.now() + MINUTE);
 
         await sweepWhenDue(t, member);
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
       });
 
       it('keeps waiting when the only Whoop workout is another sport', async () => {
@@ -497,7 +536,7 @@ describe('WorkoutAnalysisQueue', () => {
         t.advance(HOUR);
         await sweepWhenDue(t, member);
 
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
       });
 
       it("doesn't wait when Whoop can't be read", async () => {
@@ -506,17 +545,17 @@ describe('WorkoutAnalysisQueue', () => {
         await t.queue.enqueueActivity('owner', 'i100');
         await t.queue.sweep();
 
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
       });
 
       it("doesn't wait for an athlete without Whoop", async () => {
         const t = setup();
-        t.resolveTarget.mockResolvedValue({ whoop: null, intervals: t.intervals as any, routine: t.routine as any });
+        t.resolveTarget.mockResolvedValue({ whoop: null, intervals: t.intervals as any, routines: [queued(t.routine)] });
         await t.queue.enqueueActivity('owner', 'i100');
         await t.queue.sweep();
 
         expect(t.whoop.getWorkouts).not.toHaveBeenCalled();
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
       });
 
       it("nudges only that athlete's waiting activities when Whoop scores a workout", async () => {
@@ -532,7 +571,7 @@ describe('WorkoutAnalysisQueue', () => {
         expect(await redis.zScore(PENDING_KEY, other)).toBe(t.now() + 30 * MINUTE);
 
         await t.queue.sweep();
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
       });
     });
 
@@ -546,7 +585,188 @@ describe('WorkoutAnalysisQueue', () => {
       expect(await redis.zScore(PENDING_KEY, member)).toBe(t.now() + MINUTE);
 
       await sweepWhenDue(t, member);
-      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+    });
+  });
+  describe('several routines', () => {
+    function withRoutines(t: ReturnType<typeof setup>, routines: QueuedRoutine[]) {
+      t.resolveTarget.mockResolvedValue({ whoop: t.whoop, intervals: t.intervals, routines });
+    }
+
+    it("fires each activity routine whose sports include the activity's, once each", async () => {
+      const t = setup();
+      const strength = { fire: vi.fn().mockResolvedValue(undefined) };
+      const everything = { fire: vi.fn().mockResolvedValue(undefined) };
+      withRoutines(t, [
+        queued(t.routine),
+        queued(strength, { id: 'r2', name: 'Strength notes', sports: ['Strength'] }),
+        queued(everything, { id: 'r3', name: 'Log everything', sports: ['Cycling', 'Strength'] }),
+      ]);
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      expect(everything.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      expect(strength.fire).not.toHaveBeenCalled();
+      expect(await redis.get(firedKey('r1', 'i100'))).not.toBeNull();
+      expect(await redis.get(firedKey('r3', 'i100'))).not.toBeNull();
+
+      // Another upload webhook for the same activity starts nothing new.
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+      expect(t.routine.fire).toHaveBeenCalledOnce();
+      expect(everything.fire).toHaveBeenCalledOnce();
+    });
+
+    it("ignores the athlete's Whoop routines for an upload", async () => {
+      const t = setup();
+      const morning = { fire: vi.fn().mockResolvedValue(undefined) };
+      withRoutines(t, [queued(morning, { id: 'r2', trigger: 'whoop_recovery', sports: [] })]);
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(morning.fire).not.toHaveBeenCalled();
+      expect(t.intervals.getOwnActivitySummary).not.toHaveBeenCalled();
+    });
+
+    it('retries only the routine that failed, once the others have run', async () => {
+      const t = setup();
+      const flaky = { fire: vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(undefined) };
+      const member = activityMember('owner', 'i100');
+      withRoutines(t, [queued(flaky, { id: 'r2', name: 'Flaky' }), queued(t.routine)]);
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).toHaveBeenCalledOnce();
+      expect(await lastRun('r1')).toMatchObject({ outcome: 'started' });
+      expect(await lastRun('r2')).toMatchObject({ outcome: 'failed' });
+      expect(await redis.zScore(PENDING_KEY, member)).not.toBeNull();
+
+      await sweepWhenDue(t, member);
+      expect(flaky.fire).toHaveBeenCalledTimes(2);
+      expect(t.routine.fire).toHaveBeenCalledOnce();
+      expect(await lastRun('r2')).toMatchObject({ outcome: 'started' });
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+    });
+
+    it("doesn't let one routine's rejection stop the others", async () => {
+      const t = setup();
+      const revoked = {
+        fire: vi.fn().mockRejectedValue(new RoutineApiError('HTTP 401', 'authentication', false, { operation: 'fire' }, 401)),
+      };
+      withRoutines(t, [queued(revoked, { id: 'r2', name: 'Revoked' }), queued(t.routine)]);
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).toHaveBeenCalledOnce();
+      expect(await lastRun('r2')).toMatchObject({ outcome: 'rejected', status: 401 });
+      expect(await redis.zScore(PENDING_KEY, activityMember('owner', 'i100'))).toBeNull();
+    });
+  });
+
+  describe('Whoop recovery and sleep', () => {
+    const recoveryMember = whoopMember('owner', 'recovery', 'sleep-1');
+    const sleepMember = whoopMember('owner', 'sleep', 'sleep-1');
+    const SCORED = { date: '2026-07-08', sleepId: 'sleep-1', cycleId: '42' };
+
+    function withDaily(t: ReturnType<typeof setup>) {
+      const morning = { fire: vi.fn().mockResolvedValue(undefined) };
+      const sleepy = { fire: vi.fn().mockResolvedValue(undefined) };
+      t.resolveTarget.mockResolvedValue({
+        whoop: t.whoop,
+        intervals: t.intervals,
+        routines: [
+          queued(t.routine),
+          queued(morning, { id: 'm1', name: 'Morning check-in', trigger: 'whoop_recovery', sports: [] }),
+          queued(sleepy, { id: 's1', name: 'Sleep notes', trigger: 'whoop_sleep', sports: [] }),
+        ],
+      });
+      return { morning, sleepy };
+    }
+
+    it("fires the recovery routines once for the day the sleep ended, in Whoop's offset", async () => {
+      const t = setup();
+      const { morning, sleepy } = withDaily(t);
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+
+      expect(t.whoop.getSleepById).toHaveBeenCalledWith('sleep-1');
+      expect(t.whoop.getRecoveryForCycle).toHaveBeenCalledWith(42);
+      // 05:30 UTC is 23:30 the day before at -06:00.
+      expect(morning.fire).toHaveBeenCalledExactlyOnceWith(whoopRecoveryMessage(SCORED), '2026-07-08');
+      expect(sleepy.fire).not.toHaveBeenCalled();
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.get(firedKey('m1', '2026-07-08'))).toBe(recoveryMember);
+      expect(await lastRun('m1')).toMatchObject({ date: '2026-07-08', outcome: 'started' });
+
+      // Whoop sends the event again, or for an edited sleep: once a day.
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(morning.fire).toHaveBeenCalledOnce();
+    });
+
+    it('fires the sleep routines for a main sleep without waiting for the recovery', async () => {
+      const t = setup();
+      const { morning, sleepy } = withDaily(t);
+      t.whoop.getRecoveryForCycle.mockResolvedValue(null);
+      await t.queue.enqueueWhoop('owner', 'sleep', 'sleep-1');
+      await t.queue.sweep();
+
+      expect(sleepy.fire).toHaveBeenCalledExactlyOnceWith(whoopSleepMessage(SCORED), '2026-07-08');
+      expect(morning.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, sleepMember)).toBeNull();
+    });
+
+    it('retries until Whoop has scored the sleep and its recovery', async () => {
+      const t = setup();
+      const { morning } = withDaily(t);
+      t.whoop.getSleepById.mockResolvedValueOnce(null);
+      t.whoop.getRecoveryForCycle.mockResolvedValueOnce(null);
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(await redis.zScore(PENDING_KEY, recoveryMember)).toBe(t.now() + MINUTE);
+
+      await sweepWhenDue(t, recoveryMember);
+      expect(morning.fire).not.toHaveBeenCalled();
+
+      await sweepWhenDue(t, recoveryMember);
+      expect(morning.fire).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a nap', { nap: true }],
+      ['a sleep that ended more than two days ago', { end: '2026-07-06T05:30:00.000Z' }],
+      ['a sleep with an unreadable offset', { timezone_offset: 'Mountain' }],
+    ])('drops %s', async (_label, overrides) => {
+      const t = setup();
+      const { morning } = withDaily(t);
+      t.whoop.getSleepById.mockResolvedValue(mainSleep(overrides));
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+
+      expect(morning.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, recoveryMember)).toBeNull();
+    });
+
+    it('drops the event of an athlete without a routine for it, or without Whoop', async () => {
+      const t = setup();
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(t.whoop.getSleepById).not.toHaveBeenCalled();
+
+      const { morning } = withDaily(t);
+      t.resolveTarget.mockResolvedValue({ ...(await t.resolveTarget('owner')), whoop: null });
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(morning.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, recoveryMember)).toBeNull();
+    });
+
+    it("doesn't nudge Whoop entries when Whoop scores a workout", async () => {
+      const t = setup();
+      await redis.zAdd(PENDING_KEY, { score: t.now() + 30 * MINUTE, value: recoveryMember });
+      await t.queue.nudgeAthlete('owner');
+      expect(await redis.zScore(PENDING_KEY, recoveryMember)).toBe(t.now() + 30 * MINUTE);
     });
   });
 });

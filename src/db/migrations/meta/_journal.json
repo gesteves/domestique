@@ -15,6 +15,13 @@
       "when": 1796937499766,
       "tag": "0001_per_user_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797013203461,
+      "tag": "0002_claude_tasks",
+      "breakpoints": true
     }
   ]
 }

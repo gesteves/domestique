@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
+import { index, sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 
 import { user } from './auth-schema.js';
 
@@ -17,17 +17,14 @@ export const invite = sqliteTable('invite', {
 });
 
 /**
- * An athlete's own integrations, beyond Intervals.icu. Secret values (the
- * TrainerRoad feed URL, which embeds a private token, and the routine's
- * bearer token) are encrypted with `BETTER_AUTH_SECRET`.
+ * An athlete's own integrations, beyond Intervals.icu. The TrainerRoad feed
+ * URL embeds a private token, so it's encrypted with `BETTER_AUTH_SECRET`.
  */
 export const userSettings = sqliteTable('user_settings', {
   userId: text('user_id')
     .primaryKey()
     .references(() => user.id, { onDelete: 'cascade' }),
   trainerroadCalendarUrl: text('trainerroad_calendar_url'),
-  analysisRoutineUrl: text('analysis_routine_url'),
-  analysisRoutineToken: text('analysis_routine_token'),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()
     .$defaultFn(() => new Date())
@@ -48,3 +45,31 @@ export const whoopConnection = sqliteTable('whoop_connection', {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+/**
+ * A Claude Code routine an athlete set up on the settings page (a "task" on
+ * the page), and what starts it. The token is encrypted with
+ * `BETTER_AUTH_SECRET`.
+ */
+export const routine = sqliteTable('routine', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  /** `activity_uploaded`, `whoop_recovery` or `whoop_sleep`. */
+  trigger: text('trigger').notNull(),
+  /** For `activity_uploaded`: a JSON array of the sports it runs for. */
+  sports: text('sports'),
+  url: text('url').notNull(),
+  token: text('token').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date())
+    .$onUpdateFn(() => new Date()),
+}, (table) => [index('routine_user_id_idx').on(table.userId)]);

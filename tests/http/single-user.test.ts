@@ -30,7 +30,7 @@ vi.mock('../../src/tools/index.js', () => ({
 import { createApp } from '../../src/http/app.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ToolRegistry } from '../../src/tools/index.js';
-import { PENDING_KEY } from '../../src/webhooks/workout-analysis-queue.js';
+import { PENDING_KEY } from '../../src/webhooks/routine-queue.js';
 import { WHOOP_SYNC_KEY_PREFIX } from '../../src/webhooks/whoop-sync-queue.js';
 
 const BASE = 'http://localhost';
@@ -193,7 +193,7 @@ describe('single-user mode', () => {
     it('does not queue the analysis without the routine', async () => {
       delete process.env.WORKOUT_ANALYSIS_ROUTINE_URL;
       const noRoutine = createApp();
-      expect(noRoutine.workoutAnalysisQueue).toBeNull();
+      expect(noRoutine.routineQueue).toBeNull();
       expect(noRoutine.whoopSyncQueue).not.toBeNull();
     });
   });

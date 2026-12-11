@@ -2,11 +2,13 @@
 
 import { revalidatePath } from 'next/cache.js';
 import { redirect } from 'next/navigation.js';
-import { redisScope } from '../users/directory.js';
-import { parseRoutineUrl, parseTrainerRoadCalendarUrl } from '../users/settings.js';
-import { clearAnalysisRun } from '../webhooks/analysis-last-run.js';
+import { getConfig } from '../auth/middleware.js';
+import { parseTrainerRoadCalendarUrl } from '../users/settings.js';
+import { MAX_ROUTINES, type RoutineTrigger } from '../users/routines.js';
+import { clearRoutineRun } from '../webhooks/routine-last-run.js';
 import { logWarn } from '../utils/logger.js';
-import { parseActivityId, runAnalysisNow, type AnalysisRunNow } from './analysis-run.js';
+import { readRoutineForm } from './routine-form.js';
+import { parseActivityId, runRoutineNow, type RoutineRunNow } from './routine-run.js';
 import { currentViewer, webServices } from './session.js';
 import { addMissingWhoopFields } from './whoop-fields.js';
 
@@ -65,70 +67,106 @@ export async function removeTrainerRoadCalendar(): Promise<void> {
   changed(web, viewer.principal.key);
 }
 
-/** Save the workout analysis routine. A blank token keeps the saved one. */
-export async function saveAnalysisRoutine(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
+/** Why a trigger can't be used by this athlete on this server, or null when it can. */
+async function triggerUnavailable(
+  web: Awaited<ReturnType<typeof requireViewer>>['web'],
+  userId: string,
+  trigger: RoutineTrigger
+): Promise<string | null> {
+  if (trigger === 'activity_uploaded') {
+    return getConfig().intervalsWebhookSecret ? null : "Tasks for uploads aren't available on this server. Pick another trigger.";
+  }
+  if (!web.whoopConnect) return "Whoop isn't available on this server. Pick another trigger.";
+  return (await web.settings.whoopUserId(userId)) === null ? 'Connect Whoop first, then add this task.' : null;
+}
+
+/** Add a task, or (with `routineId`) change one. On an edit, a blank token keeps the saved one. */
+export async function saveRoutine(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
-  const url = parseRoutineUrl(String(form.get('routineUrl') ?? ''));
-  if (!url) {
-    return { saved: false, error: "That isn't a routine URL. Copy it from the routine's API trigger; it ends in /fire." };
+  const input = readRoutineForm(form);
+  if (typeof input === 'string') return { saved: false, error: input };
+  const routineId = String(form.get('routineId') ?? '');
+  const before = routineId ? await web.routines.get(viewer.userId, routineId) : null;
+  if (routineId && !before) return { saved: false, error: 'This task was deleted. Reload the page.' };
+
+  // A task keeps a trigger it already has, even one that's since become unavailable.
+  if (before?.trigger !== input.trigger) {
+    const unavailable = await triggerUnavailable(web, viewer.userId, input.trigger);
+    if (unavailable) return { saved: false, error: unavailable };
   }
-  const token = String(form.get('routineToken') ?? '').trim();
-  const before = (await web.settings.get(viewer.userId)).analysisRoutine;
-  const saved = await web.settings.setAnalysisRoutine(viewer.userId, { url, token: token || undefined });
-  if (!saved) return { saved: false, error: "Add the routine's token." };
-  // A new routine or token starts with a clean slate, not an old rejection;
-  // saving without a change keeps the last run.
-  if (before?.url !== url || (token && token !== before.token)) {
-    await clearAnalysisRun(redisScope(viewer.principal));
+
+  if (before) {
+    await web.routines.update(viewer.userId, before.id, input);
+    // A new trigger, URL or token starts with a clean slate, not an old rejection.
+    if (before.trigger !== input.trigger || before.url !== input.url || (input.token && input.token !== before.token)) {
+      await clearRoutineRun(before.id);
+    }
+  } else {
+    const created = await web.routines.create(viewer.userId, input);
+    if (created.status === 'limit') {
+      return { saved: false, error: `You can have up to ${MAX_ROUTINES} tasks. Delete one to add another.` };
+    }
+    if (created.status === 'no_token') return { saved: false, error: "Add the trigger's token." };
   }
-  changed(web, viewer.principal.key);
+  revalidatePath('/settings');
   return { saved: true, error: null };
 }
 
-/** Remove the workout analysis routine. */
-export async function removeAnalysisRoutine(): Promise<void> {
+/** Delete a task. */
+export async function deleteRoutine(form: FormData): Promise<void> {
   const { web, viewer } = await requireViewer();
-  await web.settings.setAnalysisRoutine(viewer.userId, null);
-  await clearAnalysisRun(redisScope(viewer.principal));
-  changed(web, viewer.principal.key);
+  const routineId = String(form.get('routineId') ?? '');
+  if (routineId && (await web.routines.delete(viewer.userId, routineId))) await clearRoutineRun(routineId);
+  revalidatePath('/settings');
 }
 
-export interface RunAnalysisFormState {
+export interface RunRoutineFormState {
   error: string | null;
   /** Intervals.icu refused the athlete's token: offer to reconnect. */
   needsPermission: boolean;
-  /** The activity the routine started for. */
-  started: { activityId: string; latest: boolean } | null;
+  /** What the task started for. */
+  started: { activityId: string; latest: boolean } | { date: string } | null;
 }
 
-/** Why running the routine now didn't work, in words. */
-function runAnalysisError(result: Exclude<AnalysisRunNow, { status: 'started' }>): string {
+/** Why running a task now didn't work, in words. */
+function runRoutineError(result: Exclude<RoutineRunNow, { status: 'started' | 'started_day' }>, trigger: RoutineTrigger): string {
+  const scored = trigger === 'whoop_recovery' ? 'recovery' : 'sleep';
   switch (result.status) {
     case 'no_activities':
       return 'No activities in the last 90 days. Enter an activity ID.';
     case 'not_found':
       return `Activity ${result.activityId} isn't one of your Intervals.icu activities. Check the ID.`;
     case 'strava':
-      return `Activity ${result.activityId} was imported from Strava, so its data can't be analyzed. Pick another activity.`;
+      return `Activity ${result.activityId} was imported from Strava, so its data can't be read. Pick another activity.`;
     case 'no_access':
       return "Domestique can't read your Intervals.icu data anymore. Reconnect Intervals.icu, then try again.";
     case 'unreachable':
       return "Couldn't reach Intervals.icu. Try again.";
+    case 'no_whoop':
+      return 'Connect Whoop to run this task.';
+    case 'not_scored':
+      return `Whoop hasn't scored a ${scored} yet. Try again after it does.`;
+    case 'whoop_unreachable':
+      return "Couldn't reach Whoop. Try again.";
     case 'rejected':
-      if (result.httpStatus === 401 || result.httpStatus === 403) return 'The routine rejected its token. Paste a new token under Edit routine.';
-      if (result.httpStatus === 404) return "The routine wasn't found. Check its URL under Edit routine.";
-      return `The routine refused the request (HTTP ${result.httpStatus}). Check it under Edit routine.`;
+      if (result.httpStatus === 401 || result.httpStatus === 403) return 'The task rejected its token. Paste a new token under Edit.';
+      if (result.httpStatus === 404) return "The task wasn't found. Check its trigger URL under Edit.";
+      return `The task refused the request (HTTP ${result.httpStatus}). Check it under Edit.`;
     case 'failed':
-      return result.httpStatus ? `The routine didn't start (HTTP ${result.httpStatus}). Try again.` : "The routine didn't answer. Try again.";
+      return result.httpStatus ? `The task didn't start (HTTP ${result.httpStatus}). Try again.` : "The task didn't answer. Try again.";
   }
 }
 
 /**
- * Start the analysis routine now for an activity, or the latest one when the
- * ID is blank, even if it was analyzed before: for trying out the routine.
+ * Start a task now, even if it already ran for that activity or day: for
+ * trying out changes. An activity task runs for the ID in the form, or the
+ * latest activity when it's blank.
  */
-export async function runAnalysis(_prev: RunAnalysisFormState, form: FormData): Promise<RunAnalysisFormState> {
+export async function runRoutine(_prev: RunRoutineFormState, form: FormData): Promise<RunRoutineFormState> {
   const { web, viewer } = await requireViewer();
+  const routine = await web.routines.get(viewer.userId, String(form.get('routineId') ?? ''));
+  if (!routine) return { error: 'This task was deleted. Reload the page.', needsPermission: false, started: null };
+
   const input = String(form.get('activityId') ?? '').trim();
   const activityId = input ? parseActivityId(input) : null;
   if (input && !activityId) {
@@ -138,14 +176,21 @@ export async function runAnalysis(_prev: RunAnalysisFormState, form: FormData): 
       started: null,
     };
   }
-  const routine = (await web.settings.get(viewer.userId)).analysisRoutine;
-  if (!routine) return { error: 'Set up your routine first.', needsPermission: false, started: null };
 
-  const result = await runAnalysisNow(web.directory, viewer.principal.athleteId, routine, activityId);
+  const result = await runRoutineNow(
+    {
+      directory: web.directory,
+      athleteId: viewer.principal.athleteId,
+      whoop: async () => ((await web.settings.whoopUserId(viewer.userId)) === null ? null : web.whoopFor(viewer.principal)),
+    },
+    routine,
+    activityId
+  );
   if (result.status === 'started') {
     return { error: null, needsPermission: false, started: { activityId: result.activityId, latest: !activityId } };
   }
-  return { error: runAnalysisError(result), needsPermission: result.status === 'no_access', started: null };
+  if (result.status === 'started_day') return { error: null, needsPermission: false, started: { date: result.date } };
+  return { error: runRoutineError(result, routine.trigger), needsPermission: result.status === 'no_access', started: null };
 }
 
 /** Revoke and forget the athlete's Whoop link. */

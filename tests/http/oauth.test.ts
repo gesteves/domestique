@@ -35,11 +35,11 @@ vi.mock('../../src/tools/index.js', () => ({
 
 // The queue is Redis-backed; record what the Intervals.icu webhook enqueues.
 const queue = vi.hoisted(() => ({ enqueue: vi.fn(), enqueueActivity: vi.fn(), kick: vi.fn() }));
-vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/webhooks/workout-analysis-queue.js')>();
+vi.mock('../../src/webhooks/routine-queue.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/webhooks/routine-queue.js')>();
   return {
     ...actual,
-    WorkoutAnalysisQueue: vi.fn().mockImplementation(function () {
+    RoutineQueue: vi.fn().mockImplementation(function () {
       return { ...queue, start: vi.fn(), stop: vi.fn() };
     }),
   };
@@ -190,10 +190,7 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
 
       await signIn(browser(appFetch), 'owner');
       const [owner] = await app.web.directory.listMembers();
-      await app.web.settings.setAnalysisRoutine(owner.userId, {
-        url: 'https://api.anthropic.com/v1/claude_code/routines/r1/fire',
-        token: 'routine-token',
-      });
+      await app.web.routines.create(owner.userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: 'https://api.anthropic.com/v1/claude_code/routines/r1/fire', token: 'routine-token' });
 
       const res = await deliver(upload);
       expect(res.status).toBe(200);
@@ -238,7 +235,7 @@ describe('without INTERVALS_WEBHOOK_SECRET', () => {
 
     const res = await createAppFetch(app)(`${BASE}/webhooks/intervals`, { method: 'POST', body: '{}' });
     expect(res.status).toBe(404);
-    expect(app.workoutAnalysisQueue).toBeNull();
+    expect(app.routineQueue).toBeNull();
   });
 });
 

@@ -59,12 +59,12 @@ describe('startServer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    getApp().workoutAnalysisQueue = queue as never;
+    getApp().routineQueue = queue as never;
   });
 
   afterEach(() => {
     exit.mockRestore();
-    getApp().workoutAnalysisQueue = null;
+    getApp().routineQueue = null;
   });
 
   it('starts the workout analysis queue sweep', async () => {

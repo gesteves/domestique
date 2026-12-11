@@ -4,7 +4,7 @@ import { INTERVALS_PROVIDER_ID } from '../auth/better-auth.js';
 import { isAthleteAllowed, normalizeAthleteId } from '../auth/allowlist.js';
 import type { Database } from '../db/index.js';
 import { account, invite, session, user } from '../db/schema.js';
-import { OWNER_PRINCIPAL_KEY } from '../webhooks/workout-analysis-queue.js';
+import { OWNER_PRINCIPAL_KEY } from '../webhooks/routine-queue.js';
 
 /** Who a request or webhook acts for. */
 export interface Principal {
