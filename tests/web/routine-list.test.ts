@@ -21,6 +21,7 @@ const analysis: SavedRoutine = {
   name: 'Workout analysis',
   trigger: 'activity_uploaded',
   sports: [...DEFAULT_ROUTINE_SPORTS],
+  waitForWhoop: true,
   url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
   token: 'secret-token',
 };
@@ -52,7 +53,7 @@ function render(props: Partial<Parameters<typeof RoutineList>[0]> = {}): string 
 describe('RoutineList', () => {
   it('says when each task runs and what it is waiting for, without its token', () => {
     const html = render();
-    expect(html).toContain('Runs once for each ride, run or swim you upload to Intervals.icu.');
+    expect(html).toContain('Runs once for each ride, run or swim you upload to Intervals.icu, after Whoop scores it.');
     expect(html).toContain('Runs once a day, when Whoop scores your recovery.');
     expect(html).toContain('Waiting for your next upload.');
     expect(html).toContain('Waiting for Whoop to score your recovery.');
@@ -65,7 +66,17 @@ describe('RoutineList', () => {
     const html = render({
       routines: [{ ...analysis, sports: INTERVALS_SPORTS.map((s) => s.type) }],
     });
-    expect(html).toContain('Runs once for each activity you upload to Intervals.icu.');
+    expect(html).toContain('Runs once for each activity you upload to Intervals.icu, after Whoop scores it.');
+  });
+
+  it("says a task that doesn't wait for Whoop Strain runs as soon as the upload comes in", () => {
+    expect(render({ routines: [{ ...analysis, waitForWhoop: false }] })).toContain(
+      'Runs once for each ride, run or swim, as soon as you upload it to Intervals.icu.'
+    );
+    // Without Whoop, there's nothing to wait for.
+    expect(render({ routines: [analysis], whoopLinked: false })).toContain(
+      'Runs once for each ride, run or swim, as soon as you upload it to Intervals.icu.'
+    );
   });
 
   it('flags a rejected task and makes Edit the button to press', () => {

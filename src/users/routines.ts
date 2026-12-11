@@ -26,6 +26,11 @@ export interface SavedRoutine {
   trigger: RoutineTrigger;
   /** The Intervals.icu activity types an `activity_uploaded` routine runs for; empty for the others. */
   sports: string[];
+  /**
+   * Whether an `activity_uploaded` routine waits, for an athlete with Whoop,
+   * until Whoop scores the workout (up to an hour); false for the others.
+   */
+  waitForWhoop: boolean;
   /** The fire URL. */
   url: string;
   token: string;
@@ -36,6 +41,7 @@ export interface RoutineInput {
   name: string;
   trigger: RoutineTrigger;
   sports: string[];
+  waitForWhoop: boolean;
   url: string;
   /** Required for a new routine; on an update, blank keeps the saved one. */
   token?: string;
@@ -104,6 +110,7 @@ export class RoutineStore {
         name: input.name,
         trigger: input.trigger,
         sports: this.sportsColumn(input),
+        waitForWhoop: this.waitColumn(input),
         url: input.url,
         token,
       })
@@ -120,6 +127,7 @@ export class RoutineStore {
       name: input.name,
       trigger: input.trigger,
       sports: this.sportsColumn(input),
+      waitForWhoop: this.waitColumn(input),
       url: input.url,
     };
     if (input.token) values.token = await symmetricEncrypt({ key: this.secret, data: input.token });
@@ -147,6 +155,10 @@ export class RoutineStore {
     return input.trigger === 'activity_uploaded' ? JSON.stringify(input.sports) : null;
   }
 
+  private waitColumn(input: RoutineInput): boolean {
+    return input.trigger === 'activity_uploaded' && input.waitForWhoop;
+  }
+
   private async decryptAll(rows: (typeof routine.$inferSelect)[]): Promise<SavedRoutine[]> {
     const saved: SavedRoutine[] = [];
     for (const row of rows) {
@@ -156,6 +168,7 @@ export class RoutineStore {
         name: row.name,
         trigger: row.trigger,
         sports: row.trigger === 'activity_uploaded' ? parseSports(row.sports) : [],
+        waitForWhoop: row.trigger === 'activity_uploaded' && row.waitForWhoop,
         url: row.url,
         token: await symmetricDecrypt({ key: this.secret, data: row.token }),
       });

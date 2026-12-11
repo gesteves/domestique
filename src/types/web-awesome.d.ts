@@ -18,6 +18,7 @@ declare module 'react' {
       'wa-button': Hydrated<'wa-button'>;
       'wa-callout': Hydrated<'wa-callout'>;
       'wa-card': Hydrated<'wa-card'>;
+      'wa-checkbox': Hydrated<'wa-checkbox'>;
       'wa-combobox': Hydrated<'wa-combobox'>;
       'wa-copy-button': Hydrated<'wa-copy-button'>;
       'wa-details': Hydrated<'wa-details'>;

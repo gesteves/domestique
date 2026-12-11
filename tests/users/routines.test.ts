@@ -15,6 +15,7 @@ const analysis: RoutineInput = {
   name: 'Workout analysis',
   trigger: 'activity_uploaded',
   sports: ['Ride', 'VirtualRide', 'Run', 'Swim'],
+  waitForWhoop: true,
   url: URL_1,
   token: 'tok-1',
 };
@@ -40,14 +41,14 @@ describe('RoutineStore', () => {
   it('adds and lists routines, oldest first, with tokens encrypted at rest', async () => {
     expect(await store.list('u1')).toEqual([]);
     const first = await store.create('u1', analysis);
-    const second = await store.create('u1', { name: 'Morning check-in', trigger: 'whoop_recovery', sports: ['Ride'], url: URL_2, token: 'tok-2' });
+    const second = await store.create('u1', { name: 'Morning check-in', trigger: 'whoop_recovery', sports: ['Ride'], waitForWhoop: true, url: URL_2, token: 'tok-2' });
     expect(first.status).toBe('created');
 
     const listed = await store.list('u1');
-    expect(listed.map((r) => [r.name, r.trigger, r.sports, r.url, r.token])).toEqual([
-      ['Workout analysis', 'activity_uploaded', ['Ride', 'VirtualRide', 'Run', 'Swim'], URL_1, 'tok-1'],
-      // Only activity routines keep sports.
-      ['Morning check-in', 'whoop_recovery', [], URL_2, 'tok-2'],
+    expect(listed.map((r) => [r.name, r.trigger, r.sports, r.waitForWhoop, r.url, r.token])).toEqual([
+      ['Workout analysis', 'activity_uploaded', ['Ride', 'VirtualRide', 'Run', 'Swim'], true, URL_1, 'tok-1'],
+      // Only activity routines keep sports and wait for Whoop.
+      ['Morning check-in', 'whoop_recovery', [], false, URL_2, 'tok-2'],
     ]);
     expect(second.status === 'created' && (await store.withTrigger('u1', 'whoop_recovery')).map((r) => r.id)).toEqual([
       second.status === 'created' ? second.id : null,
@@ -76,6 +77,9 @@ describe('RoutineStore', () => {
 
     await store.update('u1', created.id, { ...analysis, token: 'tok-new' });
     expect((await store.get('u1', created.id))?.token).toBe('tok-new');
+
+    await store.update('u1', created.id, { ...analysis, waitForWhoop: false });
+    expect((await store.get('u1', created.id))?.waitForWhoop).toBe(false);
   });
 
   it("keeps athletes' routines apart", async () => {
@@ -133,6 +137,8 @@ describe('the routine migration', () => {
       trigger: 'activity_uploaded',
       // 0002 saved the broad sports; 0003 turns them into every Intervals.icu type of each.
       sports: [...DEFAULT_ROUTINE_SPORTS],
+      // 0004: tasks saved before it keep waiting for Whoop, as they always did.
+      waitForWhoop: true,
       url: URL_1,
       token: 'old-token',
     });

@@ -14,7 +14,7 @@ import { useWaEvents } from './wa.js';
 const TRIGGERS: Record<RoutineTrigger, { label: string; hint: string }> = {
   activity_uploaded: {
     label: 'You upload an activity to Intervals.icu',
-    hint: "Once per activity, for activities from the last 2 days. If you use Whoop, it waits up to an hour for Whoop's strain.",
+    hint: 'Once per activity, for activities from the last 2 days.',
   },
   whoop_recovery: {
     label: 'Whoop scores your recovery',
@@ -33,6 +33,7 @@ export interface RoutineFormValues {
   trigger: RoutineTrigger;
   /** Intervals.icu activity types. */
   sports: string[];
+  waitForWhoop: boolean;
   url: string;
 }
 
@@ -46,13 +47,17 @@ function dayText(date: string): string {
 /**
  * Add a task, or edit one. `unavailable` gives, per trigger, why it can't be
  * picked here (no webhook secret, no Whoop); a task keeps the trigger it has.
+ * Waiting for Whoop Strain needs Whoop: without it, the box can't be changed
+ * and a task keeps what it has.
  */
 export function RoutineForm({
   routine,
   unavailable,
+  whoopLinked,
 }: {
   routine?: RoutineFormValues;
   unavailable: Record<RoutineTrigger, string | null>;
+  whoopLinked: boolean;
 }) {
   const [state, action, pending] = useActionState(saveRoutine, INITIAL);
   useDone(state, state.saved, routine ? 'Task updated.' : 'Task added.');
@@ -63,6 +68,8 @@ export function RoutineForm({
   });
   const formId = useId();
   const sports = routine?.trigger === 'activity_uploaded' ? routine.sports : DEFAULT_ROUTINE_SPORTS;
+  // New upload tasks wait, as they always did, for athletes with Whoop.
+  const waitForWhoop = routine?.trigger === 'activity_uploaded' ? routine.waitForWhoop : whoopLinked;
 
   return (
     <>
@@ -95,30 +102,46 @@ export function RoutineForm({
         </wa-radio-group>
 
         {trigger === 'activity_uploaded' && (
-          <wa-combobox
-            suppressHydrationWarning
-            label="Sports"
-            hint="Type to find a sport. Each kind of ride or run is its own sport, like Virtual ride or Trail run."
-            name="sports"
-            multiple
-            with-clear
-            max-options-visible={4}
-            placeholder="Pick one or more"
-            className="[--tag-max-size:20ch]"
-            required
-          >
-            {SPORT_GROUPS.map((group, i) => (
-              <Fragment key={group.name}>
-                {i > 0 && <wa-divider suppressHydrationWarning></wa-divider>}
-                <small className="block px-3 pt-1 pb-0.5 text-xs font-semibold text-muted">{group.name}</small>
-                {group.sports.map((s) => (
-                  <wa-option suppressHydrationWarning key={s.type} value={s.type} selected={sports.includes(s.type)}>
-                    {s.label}
-                  </wa-option>
-                ))}
-              </Fragment>
-            ))}
-          </wa-combobox>
+          <>
+            <wa-combobox
+              suppressHydrationWarning
+              label="Sports"
+              hint="Type to find a sport. Each kind of ride or run is its own sport, like Virtual ride or Trail run."
+              name="sports"
+              multiple
+              with-clear
+              max-options-visible={4}
+              placeholder="Pick one or more"
+              className="[--tag-max-size:20ch]"
+              required
+            >
+              {SPORT_GROUPS.map((group, i) => (
+                <Fragment key={group.name}>
+                  {i > 0 && <wa-divider suppressHydrationWarning></wa-divider>}
+                  <small className="block px-3 pt-1 pb-0.5 text-xs font-semibold text-muted">{group.name}</small>
+                  {group.sports.map((s) => (
+                    <wa-option suppressHydrationWarning key={s.type} value={s.type} selected={sports.includes(s.type)}>
+                      {s.label}
+                    </wa-option>
+                  ))}
+                </Fragment>
+              ))}
+            </wa-combobox>
+            <wa-checkbox
+              suppressHydrationWarning
+              name="waitForWhoop"
+              checked={waitForWhoop}
+              disabled={!whoopLinked}
+              // The hint lines up with the label, as the radios' hints do: past the
+              // box (1.25em) and its gap (0.5em), in the control's 1rem.
+              className="[&::part(hint)]:ps-[1.75rem]"
+              hint={whoopLinked ? "Runs once Whoop scores the workout, or after an hour if it doesn't." : 'Connect Whoop first.'}
+            >
+              Wait for Whoop Strain
+            </wa-checkbox>
+            {/* A disabled box sends nothing, so keep the saved choice for when Whoop is back. */}
+            {!whoopLinked && waitForWhoop && <input type="hidden" name="waitForWhoop" value="on" />}
+          </>
         )}
 
         <wa-input

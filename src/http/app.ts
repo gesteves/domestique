@@ -196,11 +196,12 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         return {
           intervals: registry.getIntervalsClient(),
           whoop: registry.getWhoopClient(),
-          routines: routines.map(({ id, name, trigger, sports, url, token }) => ({
+          routines: routines.map(({ id, name, trigger, sports, waitForWhoop, url, token }) => ({
             id,
             name,
             trigger,
             sports,
+            waitForWhoop,
             client: new RoutineClient({ url, token }),
           })),
         };
@@ -601,6 +602,8 @@ function singleUserMode(config: Config, single: NonNullable<Config['single']>): 
           name: 'Workout analysis',
           trigger: 'activity_uploaded',
           sports: [...DEFAULT_ROUTINE_SPORTS],
+          // Whoop's workout.updated starts it, once Whoop has scored the workout.
+          waitForWhoop: true,
           ...single.workoutAnalysis,
         },
       ];

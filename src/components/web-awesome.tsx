@@ -9,6 +9,7 @@ import '@web.awesome.me/webawesome-pro/dist/components/badge/badge.js';
 import '@web.awesome.me/webawesome-pro/dist/components/button/button.js';
 import '@web.awesome.me/webawesome-pro/dist/components/callout/callout.js';
 import '@web.awesome.me/webawesome-pro/dist/components/card/card.js';
+import '@web.awesome.me/webawesome-pro/dist/components/checkbox/checkbox.js';
 import '@web.awesome.me/webawesome-pro/dist/components/combobox/combobox.js';
 import '@web.awesome.me/webawesome-pro/dist/components/copy-button/copy-button.js';
 import '@web.awesome.me/webawesome-pro/dist/components/details/details.js';

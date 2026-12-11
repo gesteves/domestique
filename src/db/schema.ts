@@ -63,6 +63,11 @@ export const routine = sqliteTable('routine', {
   trigger: text('trigger').notNull(),
   /** For `activity_uploaded`: a JSON array of the Intervals.icu activity types it runs for. */
   sports: text('sports'),
+  /**
+   * For `activity_uploaded`: whether it waits, for athletes with Whoop, until
+   * Whoop scores the workout (up to an hour), so it sees the Whoop Strain.
+   */
+  waitForWhoop: integer('wait_for_whoop', { mode: 'boolean' }).notNull().default(true),
   url: text('url').notNull(),
   token: text('token').notNull(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })

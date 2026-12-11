@@ -125,7 +125,7 @@ For the workout analysis routine (single-user mode; needs Whoop and Redis; in si
 - `WORKOUT_ANALYSIS_ROUTINE_TOKEN` - The routine's bearer token.
 
 For the Intervals.icu webhook (sign-in mode only; needs Redis):
-- `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's tasks for uploads (for athletes with Whoop, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access.
+- `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's tasks for uploads (those that wait for Whoop Strain, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access.
 
 For weather forecasts (optional):
 - `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.
@@ -153,7 +153,7 @@ On `/settings`, each athlete copies the connector URL, sees and disconnects the 
 
 | Trigger | Runs |
 |---|---|
-| An activity uploaded to Intervals.icu | Once per activity, for the sports the task picks, within two days of the activity; for athletes with Whoop, once Whoop has scored the workout, or after an hour |
+| An activity uploaded to Intervals.icu | Once per activity, for the sports the task picks, within two days of the activity: as soon as it's uploaded, or, with **Wait for Whoop Strain** (for athletes with Whoop), once Whoop has scored the workout, or after an hour |
 | Whoop scores a recovery | Once a day |
 | Whoop scores a main sleep | Once a day (naps don't count) |
 

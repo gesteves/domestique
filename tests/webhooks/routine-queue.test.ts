@@ -59,6 +59,7 @@ function queued(client: { fire: ReturnType<typeof vi.fn> }, overrides: Partial<Q
     name: 'Workout analysis',
     trigger: 'activity_uploaded',
     sports: DEFAULT_ROUTINE_SPORTS,
+    waitForWhoop: true,
     client: client as any,
     ...overrides,
   };
@@ -559,6 +560,67 @@ describe('RoutineQueue', () => {
 
         expect(t.whoop.getWorkouts).not.toHaveBeenCalled();
         expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      });
+
+      it("starts a task that doesn't wait at once, and the one that does once Whoop has scored the workout", async () => {
+        const t = setup();
+        const quick = { fire: vi.fn().mockResolvedValue(undefined) };
+        t.resolveTarget.mockResolvedValue({
+          whoop: t.whoop as any,
+          intervals: t.intervals as any,
+          routines: [queued(t.routine), queued(quick, { id: 'r2', name: 'Quick notes', waitForWhoop: false })],
+        });
+        t.whoop.getWorkouts.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+
+        expect(quick.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).not.toHaveBeenCalled();
+        expect(await lastRun('r2')).toMatchObject({ activityId: 'i100', outcome: 'started' });
+
+        // Still waiting: the quick task doesn't run again.
+        await sweepWhenDue(t, member);
+        expect(quick.fire).toHaveBeenCalledOnce();
+        expect(t.routine.fire).not.toHaveBeenCalled();
+
+        await sweepWhenDue(t, member);
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(quick.fire).toHaveBeenCalledOnce();
+        expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+      });
+
+      it("tries a task that doesn't wait again while the others wait, if it didn't start", async () => {
+        const t = setup();
+        const quick = { fire: vi.fn().mockRejectedValueOnce(new Error('socket hang up')).mockResolvedValue(undefined) };
+        t.resolveTarget.mockResolvedValue({
+          whoop: t.whoop as any,
+          intervals: t.intervals as any,
+          routines: [queued(t.routine), queued(quick, { id: 'r2', name: 'Quick notes', waitForWhoop: false })],
+        });
+        t.whoop.getWorkouts.mockResolvedValue([]);
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+        expect(await lastRun('r2')).toMatchObject({ outcome: 'failed' });
+
+        await sweepWhenDue(t, member);
+        expect(quick.fire).toHaveBeenCalledTimes(2);
+        expect(await lastRun('r2')).toMatchObject({ outcome: 'started' });
+        expect(t.routine.fire).not.toHaveBeenCalled();
+      });
+
+      it("doesn't wait when no task waits for Whoop Strain", async () => {
+        const t = setup();
+        t.resolveTarget.mockResolvedValue({
+          whoop: t.whoop as any,
+          intervals: t.intervals as any,
+          routines: [queued(t.routine, { waitForWhoop: false })],
+        });
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+
+        expect(t.whoop.getWorkouts).not.toHaveBeenCalled();
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
       });
 
       it("nudges only that athlete's waiting activities when Whoop scores a workout", async () => {

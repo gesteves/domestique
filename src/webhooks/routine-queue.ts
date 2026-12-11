@@ -68,6 +68,11 @@ export interface QueuedRoutine {
   trigger: RoutineTrigger;
   /** For `activity_uploaded`: the Intervals.icu activity types it runs for (e.g. "VirtualRide"). */
   sports: readonly string[];
+  /**
+   * For `activity_uploaded`: whether it waits, for an athlete with Whoop,
+   * until Whoop scores the workout (up to an hour), so it sees the strain.
+   */
+  waitForWhoop: boolean;
   client: Pick<RoutineClient, 'fire'>;
 }
 
@@ -144,10 +149,10 @@ type Subject = { activityId: string } | { date: string };
  * - **An activity uploaded** (`activity_uploaded`), from Intervals.icu
  *   `ACTIVITY_UPLOADED` webhooks (sign-in mode) or the owner's Whoop
  *   `workout.updated` webhooks (single-user mode): once per activity and
- *   routine, for the sports the routine runs for. An uploaded activity of an
- *   athlete with Whoop waits up to an hour for Whoop to score the workout,
- *   so the routine sees its strain; Whoop's `workout.updated` nudges it
- *   along ({@link nudgeAthlete}).
+ *   routine, for the sports the routine runs for. For an athlete with Whoop,
+ *   a routine that waits for Whoop Strain (most do) waits up to an hour for
+ *   Whoop to score the workout; Whoop's `workout.updated` nudges it along
+ *   ({@link nudgeAthlete}). The others start at once.
  * - **A recovery or main sleep Whoop scored** (`whoop_recovery`,
  *   `whoop_sleep`), from Whoop webhooks in sign-in mode: once per day and
  *   routine, the day being the local date the sleep ended.
@@ -249,7 +254,7 @@ export class RoutineQueue {
     return target && routines.length > 0 ? { target, routines } : null;
   }
 
-  /** An Intervals.icu activity: check it, wait for Whoop to score it, then fire. */
+  /** An Intervals.icu activity: check it, fire the routines that don't wait, wait for Whoop to score it, then fire the rest. */
   private async attemptActivity(entry: Extract<Entry, { kind: 'activity' }>, meta: RetryMeta): Promise<RetryOutcome> {
     const { principalKey, activityId } = entry;
     const found = await this.routinesFor(principalKey, 'activity_uploaded');
@@ -291,12 +296,28 @@ export class RoutineQueue {
       return 'drop';
     }
 
-    if (target.whoop && this.now() - meta.firstSeenAt < WHOOP_SCORE_WAIT_MS && !(await this.whoopHasScored(target.whoop, activity))) {
+    const message = activityUploadedMessage(activity);
+    const waiting = routines.filter((r) => r.waitForWhoop);
+    if (
+      target.whoop &&
+      waiting.length > 0 &&
+      this.now() - meta.firstSeenAt < WHOOP_SCORE_WAIT_MS &&
+      !(await this.whoopHasScored(target.whoop, activity))
+    ) {
+      // The routines that don't wait start now; the entry comes back for the
+      // rest. Their once-only keys keep them from running again, and one
+      // that failed is tried again on the next attempt.
+      const now = routines.filter((r) => !r.waitForWhoop);
+      if (now.length > 0) {
+        await this.fireAll(now, { activityId }, message, entry.member, meta.firstSeenAt).catch((error: unknown) => {
+          logWarn(SCOPE, `A routine didn't start for activity ${activityId} — retrying later`, error);
+        });
+      }
       logInfo(SCOPE, `Waiting for Whoop to score activity ${activityId} — retrying later`);
       return 'retry';
     }
 
-    return this.fireAll(routines, { activityId }, activityUploadedMessage(activity), entry.member, meta.firstSeenAt);
+    return this.fireAll(routines, { activityId }, message, entry.member, meta.firstSeenAt);
   }
 
   /**
