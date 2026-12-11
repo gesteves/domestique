@@ -4,11 +4,12 @@ import { MAX_ROUTINES, ROUTINE_SPORTS } from '../users/routines.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
 import type { ActivityType } from '../types/index.js';
 import { deleteRoutine } from '../web/settings-actions.js';
+import { ActionPanels } from './action-panels.js';
 import { ActivityLink } from './activity-link.js';
 import { ConfirmButton } from './confirm-button.js';
 import { LocalDate } from './local-date.js';
 import { RoutineForm, RunRoutineForm } from './routine-forms.js';
-import { Actions, EmptyState, Reveal, ServiceList, ServiceRow, type Status } from './ui.js';
+import { EmptyState, Reveal, ServiceList, ServiceRow, type Status } from './ui.js';
 
 /** Each sport as one of "each ride, run or swim". */
 const SPORT_NOUNS: Record<ActivityType, string> = {
@@ -130,16 +131,22 @@ function RoutineRow({
     <ServiceRow id={headingId} name={routine.name} status={status}>
       <p className="text-muted">{triggerSentence(routine)}</p>
       {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
-      <Actions>
-        <Reveal label="Run now">
-          <RunRoutineForm routineId={routine.id} trigger={routine.trigger} />
-        </Reveal>
-        <Reveal label="Edit" open={run?.outcome === 'rejected'}>
-          <RoutineForm
-            routine={{ id: routine.id, name: routine.name, trigger: routine.trigger, sports: routine.sports, url: routine.url }}
-            unavailable={unavailable}
-          />
-        </Reveal>
+      <ActionPanels
+        defaultOpen={run?.outcome === 'rejected' ? `edit-${routine.id}` : null}
+        panels={[
+          { id: `run-${routine.id}`, label: 'Run now', content: <RunRoutineForm routineId={routine.id} trigger={routine.trigger} /> },
+          {
+            id: `edit-${routine.id}`,
+            label: 'Edit',
+            content: (
+              <RoutineForm
+                routine={{ id: routine.id, name: routine.name, trigger: routine.trigger, sports: routine.sports, url: routine.url }}
+                unavailable={unavailable}
+              />
+            ),
+          },
+        ]}
+      >
         <ConfirmButton
           action={deleteRoutine}
           fields={{ routineId: routine.id }}
@@ -147,7 +154,7 @@ function RoutineRow({
           question={`Delete ${routine.name}?`}
           detail="Domestique stops starting it. The task itself stays in Claude Code."
         />
-      </Actions>
+      </ActionPanels>
     </ServiceRow>
   );
 }

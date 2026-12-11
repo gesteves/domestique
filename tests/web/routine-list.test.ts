@@ -65,7 +65,10 @@ describe('RoutineList', () => {
     const html = render({ runs });
     expect(html).toContain('Needs attention');
     expect(html).toContain('the task rejected its token. Paste a new token under Edit.');
-    expect(html).toMatch(/<details open=""[^>]*>\s*<summary[^>]*>Edit</);
+    expect(html).toMatch(/<button type="button" aria-expanded="true" aria-controls="edit-r1-panel"[^>]*>Edit<\/button>/);
+    expect(html).toMatch(/<div id="edit-r1-panel" class="mt-4">/);
+    // Run now stays closed, and the buttons stay together.
+    expect(html).toMatch(/<div hidden="" id="run-r1-panel"|<div id="run-r1-panel" hidden=""/);
   });
 
   it('asks to connect Whoop for a Whoop task without it', () => {
