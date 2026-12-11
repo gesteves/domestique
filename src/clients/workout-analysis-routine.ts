@@ -29,14 +29,22 @@ export class WorkoutAnalysisApiError extends ApiError {
   }
 }
 
-/** Statuses no retry can fix: a bad token, or a routine that's gone. */
-const PERMANENT_STATUSES = new Set([401, 403, 404]);
+/** Client errors a retry can fix: a timeout, a conflict, too early, or rate limiting. */
+const RETRYABLE_CLIENT_STATUSES = new Set([408, 409, 425, 429]);
+
+/**
+ * True for a status no retry can fix: any other 4xx, such as a bad token
+ * (401/403), a routine that's gone (404) or a request it refuses (400, 422).
+ */
+export function isPermanentFireStatus(status: number): boolean {
+  return status >= 400 && status < 500 && !RETRYABLE_CLIENT_STATUSES.has(status);
+}
 
 /** True when the error means retrying the fire won't help. */
 export function isPermanentFireError(error: unknown): error is WorkoutAnalysisApiError & { statusCode: number } {
   return error instanceof WorkoutAnalysisApiError &&
     error.statusCode !== undefined &&
-    PERMANENT_STATUSES.has(error.statusCode);
+    isPermanentFireStatus(error.statusCode);
 }
 
 /**
@@ -69,12 +77,13 @@ export class WorkoutAnalysisRoutineClient {
       body: JSON.stringify({ text: `Analyze Intervals.icu activity ${activityId}.` }),
       context: { operation: 'fire workout analysis routine', resource: `activity ${activityId}` },
       toHttpError: (status, context, body) => {
-        const permanent = PERMANENT_STATUSES.has(status);
+        const permanent = isPermanentFireStatus(status);
         const category: ErrorCategory =
           status === 401 ? 'authentication' :
           status === 403 ? 'authorization' :
           status === 404 ? 'not_found' :
           status === 429 ? 'rate_limit' :
+          permanent ? 'validation' :
           'service_unavailable';
         const detail = body ? `: ${body.slice(0, 500)}` : '';
         return new WorkoutAnalysisApiError(

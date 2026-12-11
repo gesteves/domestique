@@ -733,6 +733,37 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('getOwnActivitySummary', () => {
+    const activity = {
+      id: 'i200',
+      start_date_local: '2025-12-22T16:54:12',
+      start_date: '2025-12-22T23:54:12Z',
+      type: 'Ride',
+    };
+    const respond = (body: object) => {
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(body) })
+        .mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
+    };
+
+    it("returns the athlete's own activity", async () => {
+      respond({ ...activity, icu_athlete_id: 'i12345' });
+      expect((await client.getOwnActivitySummary('i200'))?.id).toBe('i200');
+    });
+
+    it("returns null for another athlete's activity", async () => {
+      respond({ ...activity, icu_athlete_id: 'i999' });
+      expect(await client.getOwnActivitySummary('i200')).toBeNull();
+      // Nothing past the activity itself is fetched.
+      expect(mockFetch).toHaveBeenCalledOnce();
+    });
+
+    it('compares IDs in their canonical form', async () => {
+      respond({ ...activity, icu_athlete_id: '12345' });
+      expect(await client.getOwnActivitySummary('i200')).not.toBeNull();
+    });
+  });
+
   describe('getActivity', () => {
     const mockActivity = {
       id: 'i113367711',

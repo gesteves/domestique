@@ -101,6 +101,7 @@ import {
   parseTemperatureStreams,
 } from '../utils/temperature-metrics.js';
 import { IntervalsApiError, type ErrorContext } from '../errors/index.js';
+import { normalizeAthleteId } from '../utils/athlete-id.js';
 import { httpRequestJson, httpRequestVoid } from './http.js';
 import { logApiCall, logWarn } from '../utils/logger.js';
 import { memoize } from '../utils/memo.js';
@@ -349,6 +350,8 @@ interface IntervalsZoneTime {
 }
 
 interface IntervalsActivity {
+  /** The athlete the activity belongs to, e.g. `i12345`. */
+  icu_athlete_id?: string;
   id: string;
   start_date_local: string;
   start_date: string; // UTC timestamp with Z suffix
@@ -1745,6 +1748,24 @@ export class IntervalsClient {
    */
   async getActivitySummary(activityId: string): Promise<NormalizedWorkout> {
     const fetched = await this.fetchActivity<IntervalsActivity>(activityId, '');
+    const activity = fetched.id ? fetched : { ...fetched, id: activityId };
+    return await this.normalizeActivity(activity, { skipExpensiveCalls: true });
+  }
+
+  /**
+   * Like {@link getActivitySummary}, but only for this athlete's own
+   * activities: a token can also read the activities other athletes share
+   * with it, so a webhook naming another athlete's activity is refused.
+   * @returns null when the activity belongs to another athlete.
+   */
+  async getOwnActivitySummary(activityId: string): Promise<NormalizedWorkout | null> {
+    const fetched = await this.fetchActivity<IntervalsActivity>(activityId, '');
+    if (
+      fetched.icu_athlete_id !== undefined &&
+      normalizeAthleteId(fetched.icu_athlete_id) !== normalizeAthleteId(this.config.athleteId)
+    ) {
+      return null;
+    }
     const activity = fetched.id ? fetched : { ...fetched, id: activityId };
     return await this.normalizeActivity(activity, { skipExpensiveCalls: true });
   }

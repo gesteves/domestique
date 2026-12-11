@@ -39,7 +39,7 @@ describe('WorkoutAnalysisRoutineClient', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it.each([401, 403, 404])('throws a permanent error on a %i', async (status) => {
+  it.each([400, 401, 403, 404, 422])('throws a permanent error on a %i', async (status) => {
     mockFetch.mockResolvedValueOnce({ ok: false, status, text: () => Promise.resolve('nope') });
 
     const error = await client.fire('i1').catch((e) => e);
@@ -48,7 +48,7 @@ describe('WorkoutAnalysisRoutineClient', () => {
     expect(isPermanentFireError(error)).toBe(true);
   });
 
-  it.each([429, 500, 503])('throws a retryable error on a %i', async (status) => {
+  it.each([408, 409, 425, 429, 500, 503])('throws a retryable error on a %i', async (status) => {
     mockFetch.mockResolvedValueOnce({ ok: false, status, text: () => Promise.resolve('') });
 
     const error = await client.fire('i1').catch((e) => e);

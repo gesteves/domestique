@@ -48,10 +48,13 @@ function icuActivity(overrides: Partial<NormalizedWorkout> = {}): NormalizedWork
 
 function setup() {
   let now = START + HOUR;
-  const whoop = { getWorkoutById: vi.fn().mockResolvedValue({ status: 'scored', workout: whoopWorkout() }) };
+  const whoop = {
+    getWorkoutById: vi.fn().mockResolvedValue({ status: 'scored', workout: whoopWorkout() }),
+    getWorkouts: vi.fn().mockResolvedValue([whoopWorkout()]),
+  };
   const intervals = {
     getActivities: vi.fn().mockResolvedValue([icuActivity()]),
-    getActivitySummary: vi.fn().mockResolvedValue(icuActivity()),
+    getOwnActivitySummary: vi.fn().mockResolvedValue(icuActivity()),
     // Spies only: the queue must never write to Intervals.icu.
     updateActivity: vi.fn(),
     updateWellness: vi.fn(),
@@ -61,7 +64,7 @@ function setup() {
   const resolveTarget = vi.fn(async (principalKey: string) =>
     principalKey === 'owner' ? { whoop: whoop as any, intervals: intervals as any, routine: routine as any } : null
   );
-  const queue = new WorkoutAnalysisQueue({ resolveTarget, now: () => now });
+  const queue = new WorkoutAnalysisQueue({ resolveTarget, whoopWorkouts: true, now: () => now });
   return {
     queue,
     resolveTarget,
@@ -137,15 +140,27 @@ describe('WorkoutAnalysisQueue', () => {
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
   });
 
-  it('keeps the existing backoff when a pending workout is enqueued again', async () => {
+  it('makes a pending workout due now when Whoop updates it again, keeping its first-seen time', async () => {
     const t = setup();
     t.intervals.getActivities.mockResolvedValue([]);
     await t.queue.enqueue('w1');
     await t.queue.sweep();
-    const due = await redis.zScore(PENDING_KEY, 'w1');
+    expect(await redis.zScore(PENDING_KEY, 'w1')).toBe(t.now() + MINUTE);
 
     await t.queue.enqueue('w1');
-    expect(await redis.zScore(PENDING_KEY, 'w1')).toBe(due);
+    expect(await redis.zScore(PENDING_KEY, 'w1')).toBe(t.now());
+    expect(JSON.parse((await redis.get(metaKey('w1')))!)).toMatchObject({ firstSeenAt: t.now(), attempts: 1 });
+  });
+
+  it('drops a Whoop workout in sign-in mode, even for an athlete with Whoop', async () => {
+    const t = setup();
+    const queue = new WorkoutAnalysisQueue({ resolveTarget: t.resolveTarget, whoopWorkouts: false, now: t.now });
+    await queue.enqueue('w1');
+    await queue.sweep();
+
+    expect(t.whoop.getWorkoutById).not.toHaveBeenCalled();
+    expect(t.routine.fire).not.toHaveBeenCalled();
+    expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
   });
 
   it('retries with backoff until Intervals.icu has the activity', async () => {
@@ -305,13 +320,58 @@ describe('WorkoutAnalysisQueue', () => {
       expect(await lastAnalysisRun(undefined)).toMatchObject({ activityId: 'i100', outcome: 'rejected', status: 401 });
     });
 
-    it('records nothing while a failed fire will be retried', async () => {
+    it('records a failure that will be retried, with when the retries end', async () => {
+      const t = setup();
+      const queuedAt = t.now();
+      t.routine.fire.mockRejectedValue(
+        new WorkoutAnalysisApiError('HTTP 503', 'service_unavailable', true, { operation: 'fire' }, 503)
+      );
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(await lastAnalysisRun(undefined)).toEqual({
+        activityId: 'i100',
+        at: new Date(queuedAt).toISOString(),
+        outcome: 'failed',
+        status: 503,
+        retryUntil: new Date(queuedAt + 6 * HOUR).toISOString(),
+      });
+      // Still queued.
+      expect(await redis.zScore(PENDING_KEY, activityMember('owner', 'i100'))).toBe(t.now() + MINUTE);
+    });
+
+    it('records a timeout without a status', async () => {
       const t = setup();
       t.routine.fire.mockRejectedValue(new Error('timeout'));
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      expect(await lastAnalysisRun(undefined)).toBeNull();
+      const run = await lastAnalysisRun(undefined);
+      expect(run).toMatchObject({ outcome: 'failed' });
+      expect(run?.status).toBeUndefined();
+    });
+
+    it('replaces a failure with the start once a retry succeeds', async () => {
+      const t = setup();
+      const member = activityMember('owner', 'i100');
+      t.routine.fire.mockRejectedValueOnce(new Error('timeout'));
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+      await sweepWhenDue(t, member);
+
+      expect(await lastAnalysisRun(undefined)).toMatchObject({ outcome: 'started', activityId: 'i100' });
+    });
+
+    it('records a 400 as a rejection and stops', async () => {
+      const t = setup();
+      t.routine.fire.mockRejectedValue(
+        new WorkoutAnalysisApiError('HTTP 400', 'validation', false, { operation: 'fire' }, 400)
+      );
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(await lastAnalysisRun(undefined)).toMatchObject({ outcome: 'rejected', status: 400 });
+      expect(await redis.zScore(PENDING_KEY, activityMember('owner', 'i100'))).toBeNull();
     });
   });
 
@@ -324,7 +384,7 @@ describe('WorkoutAnalysisQueue', () => {
       await t.queue.sweep();
 
       expect(t.resolveTarget).toHaveBeenCalledWith('owner');
-      expect(t.intervals.getActivitySummary).toHaveBeenCalledWith('i100');
+      expect(t.intervals.getOwnActivitySummary).toHaveBeenCalledWith('i100');
       expect(t.whoop.getWorkoutById).not.toHaveBeenCalled();
       expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
       expect(await redis.get(firedKey('i100'))).toBe(member);
@@ -355,7 +415,7 @@ describe('WorkoutAnalysisQueue', () => {
 
     it('drops an activity other than a swim, ride, or run', async () => {
       const t = setup();
-      t.intervals.getActivitySummary.mockResolvedValue(icuActivity({ activity_type: 'Strength' as any }));
+      t.intervals.getOwnActivitySummary.mockResolvedValue(icuActivity({ activity_type: 'Strength' as any }));
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
@@ -365,7 +425,7 @@ describe('WorkoutAnalysisQueue', () => {
 
     it('drops an activity that started more than two days ago', async () => {
       const t = setup();
-      t.intervals.getActivitySummary.mockResolvedValue(icuActivity({ start_time: '2026-07-06T08:00:00-06:00' }));
+      t.intervals.getOwnActivitySummary.mockResolvedValue(icuActivity({ start_time: '2026-07-06T08:00:00-06:00' }));
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
@@ -375,7 +435,7 @@ describe('WorkoutAnalysisQueue', () => {
 
     it.each([401, 403, 404])('drops an activity Intervals.icu answers %i for', async (status) => {
       const t = setup();
-      t.intervals.getActivitySummary.mockRejectedValue(
+      t.intervals.getOwnActivitySummary.mockRejectedValue(
         new IntervalsApiError(`HTTP ${status}`, 'not_found', false, { operation: 'fetch activity' }, status)
       );
       await t.queue.enqueueActivity('owner', 'i100');
@@ -385,9 +445,100 @@ describe('WorkoutAnalysisQueue', () => {
       expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
     });
 
+    it('drops an activity imported from Strava, whose data the API withholds', async () => {
+      const t = setup();
+      t.intervals.getOwnActivitySummary.mockResolvedValue(icuActivity({ source: 'strava', unavailable: true }));
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+    });
+
+    it("drops an activity that isn't the webhook athlete's own", async () => {
+      const t = setup();
+      t.intervals.getOwnActivitySummary.mockResolvedValue(null);
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
+    });
+
+    describe('waiting for Whoop', () => {
+      it('waits until Whoop has scored the workout', async () => {
+        const t = setup();
+        t.whoop.getWorkouts.mockResolvedValueOnce([]);
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+
+        expect(t.whoop.getWorkouts).toHaveBeenCalledWith('2026-07-08', '2026-07-10');
+        expect(t.routine.fire).not.toHaveBeenCalled();
+        expect(await redis.zScore(PENDING_KEY, member)).toBe(t.now() + MINUTE);
+
+        await sweepWhenDue(t, member);
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      });
+
+      it('keeps waiting when the only Whoop workout is another sport', async () => {
+        const t = setup();
+        t.whoop.getWorkouts.mockResolvedValue([whoopWorkout({ activity_type: 'Running' })]);
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+
+        expect(t.routine.fire).not.toHaveBeenCalled();
+      });
+
+      it('starts the analysis anyway an hour after the upload', async () => {
+        const t = setup();
+        t.whoop.getWorkouts.mockResolvedValue([]);
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+        t.advance(HOUR);
+        await sweepWhenDue(t, member);
+
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      });
+
+      it("doesn't wait when Whoop can't be read", async () => {
+        const t = setup();
+        t.whoop.getWorkouts.mockRejectedValue(new Error('Whoop is down'));
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      });
+
+      it("doesn't wait for an athlete without Whoop", async () => {
+        const t = setup();
+        t.resolveTarget.mockResolvedValue({ whoop: null, intervals: t.intervals as any, routine: t.routine as any });
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+
+        expect(t.whoop.getWorkouts).not.toHaveBeenCalled();
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      });
+
+      it("nudges only that athlete's waiting activities when Whoop scores a workout", async () => {
+        const t = setup();
+        t.whoop.getWorkouts.mockResolvedValueOnce([]);
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+        const other = activityMember('user-2', 'i200');
+        await redis.zAdd(PENDING_KEY, { score: t.now() + 30 * MINUTE, value: other });
+
+        await t.queue.nudgeAthlete('owner');
+        expect(await redis.zScore(PENDING_KEY, member)).toBe(t.now());
+        expect(await redis.zScore(PENDING_KEY, other)).toBe(t.now() + 30 * MINUTE);
+
+        await t.queue.sweep();
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith('i100');
+      });
+    });
+
     it('retries with backoff when the lookup fails otherwise', async () => {
       const t = setup();
-      t.intervals.getActivitySummary.mockRejectedValueOnce(new Error('socket hang up'));
+      t.intervals.getOwnActivitySummary.mockRejectedValueOnce(new Error('socket hang up'));
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
