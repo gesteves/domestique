@@ -13,7 +13,7 @@ export type IntervalsCheck = 'ok' | 'revoked' | 'unreachable';
 /** How long the settings page waits on Intervals.icu. */
 export const INTERVALS_TIMEOUT_MS = 8_000;
 
-type TokenSource = Pick<UserDirectory, 'intervalsAccessToken'>;
+export type TokenSource = Pick<UserDirectory, 'intervalsAccessToken'>;
 
 /**
  * An Intervals.icu client with the athlete's own token, fresh (nothing

@@ -6,6 +6,7 @@ import { redisScope } from '../users/directory.js';
 import { parseRoutineUrl, parseTrainerRoadCalendarUrl } from '../users/settings.js';
 import { clearAnalysisRun } from '../webhooks/analysis-last-run.js';
 import { logWarn } from '../utils/logger.js';
+import { parseActivityId, runAnalysisNow, type AnalysisRunNow } from './analysis-run.js';
 import { currentViewer, webServices } from './session.js';
 import { addMissingWhoopFields } from './whoop-fields.js';
 
@@ -90,6 +91,61 @@ export async function removeAnalysisRoutine(): Promise<void> {
   await web.settings.setAnalysisRoutine(viewer.userId, null);
   await clearAnalysisRun(redisScope(viewer.principal));
   changed(web, viewer.principal.key);
+}
+
+export interface RunAnalysisFormState {
+  error: string | null;
+  /** Intervals.icu refused the athlete's token: offer to reconnect. */
+  needsPermission: boolean;
+  /** The activity the routine started for. */
+  started: { activityId: string; latest: boolean } | null;
+}
+
+/** Why running the routine now didn't work, in words. */
+function runAnalysisError(result: Exclude<AnalysisRunNow, { status: 'started' }>): string {
+  switch (result.status) {
+    case 'no_activities':
+      return 'No activities in the last 90 days. Enter an activity ID.';
+    case 'not_found':
+      return `Activity ${result.activityId} isn't one of your Intervals.icu activities. Check the ID.`;
+    case 'strava':
+      return `Activity ${result.activityId} was imported from Strava, so its data can't be analyzed. Pick another activity.`;
+    case 'no_access':
+      return "Domestique can't read your Intervals.icu data anymore. Reconnect Intervals.icu, then try again.";
+    case 'unreachable':
+      return "Couldn't reach Intervals.icu. Try again.";
+    case 'rejected':
+      if (result.httpStatus === 401 || result.httpStatus === 403) return 'The routine rejected its token. Paste a new token under Edit routine.';
+      if (result.httpStatus === 404) return "The routine wasn't found. Check its URL under Edit routine.";
+      return `The routine refused the request (HTTP ${result.httpStatus}). Check it under Edit routine.`;
+    case 'failed':
+      return result.httpStatus ? `The routine didn't start (HTTP ${result.httpStatus}). Try again.` : "The routine didn't answer. Try again.";
+  }
+}
+
+/**
+ * Start the analysis routine now for an activity, or the latest one when the
+ * ID is blank, even if it was analyzed before: for trying out the routine.
+ */
+export async function runAnalysis(_prev: RunAnalysisFormState, form: FormData): Promise<RunAnalysisFormState> {
+  const { web, viewer } = await requireViewer();
+  const input = String(form.get('activityId') ?? '').trim();
+  const activityId = input ? parseActivityId(input) : null;
+  if (input && !activityId) {
+    return {
+      error: "That isn't an activity ID. Enter one like i12345678, or leave it blank for your latest activity.",
+      needsPermission: false,
+      started: null,
+    };
+  }
+  const routine = (await web.settings.get(viewer.userId)).analysisRoutine;
+  if (!routine) return { error: 'Set up your routine first.', needsPermission: false, started: null };
+
+  const result = await runAnalysisNow(web.directory, viewer.principal.athleteId, routine, activityId);
+  if (result.status === 'started') {
+    return { error: null, needsPermission: false, started: { activityId: result.activityId, latest: !activityId } };
+  }
+  return { error: runAnalysisError(result), needsPermission: result.status === 'no_access', started: null };
 }
 
 /** Revoke and forget the athlete's Whoop link. */
