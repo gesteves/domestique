@@ -1792,6 +1792,25 @@ export class IntervalsClient {
   }
 
   /**
+   * The ID of this athlete's most recent activity in the last `days` days,
+   * skipping Strava imports (their data isn't in the API).
+   * @returns null when there's none.
+   */
+  async getLatestActivityId(days = 90): Promise<string | null> {
+    const now = new Date();
+    const activities = await this.fetch<IntervalsActivity[]>('/activities', {
+      oldest: format(subDays(now, days), 'yyyy-MM-dd'),
+      // Tomorrow, so an activity from late today in a timezone ahead of the server's counts.
+      newest: format(subDays(now, -1), 'yyyy-MM-dd'),
+      limit: '20',
+    });
+    const latest = activities
+      .filter((a) => a.id && !(a.source === 'STRAVA' && a._note !== undefined))
+      .sort((a, b) => (b.start_date_local ?? '').localeCompare(a.start_date_local ?? ''))[0];
+    return latest?.id ?? null;
+  }
+
+  /**
    * Get intervals for a specific activity.
    *
    * Pass `activityType` so cadence values use the correct unit (rpm for cycling,

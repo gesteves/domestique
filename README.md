@@ -148,7 +148,7 @@ Everyone signs in with Intervals.icu, the owner included, and MCP connectors aut
 
 The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
 
-On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets their own workout analysis routine (its fire URL and token). Each service shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when the routine last ran or why it didn't. The feed URL and routine token are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
+On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets their own workout analysis routine (its fire URL and token), which they can also run on any activity to try out changes. Each service shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when the routine last ran or why it didn't. The feed URL and routine token are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
 
 ### Whoop
 

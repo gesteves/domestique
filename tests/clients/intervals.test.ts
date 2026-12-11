@@ -764,6 +764,29 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('getLatestActivityId', () => {
+    const list = (body: object[]) =>
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(body) });
+
+    it('returns the newest activity, skipping Strava imports', async () => {
+      list([
+        { id: '17000000001', start_date_local: '2025-12-23T08:00:00', source: 'STRAVA', _note: 'STRAVA activities are not available via the API' },
+        { id: 'i300', start_date_local: '2025-12-22T16:54:12' },
+        { id: 'i301', start_date_local: '2025-12-22T18:00:00' },
+      ]);
+      expect(await client.getLatestActivityId()).toBe('i301');
+      const url = new URL(mockFetch.mock.calls[0][0] as string);
+      expect(url.pathname).toBe('/api/v1/athlete/i12345/activities');
+      expect(url.searchParams.get('limit')).toBe('20');
+      expect(url.searchParams.get('oldest')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    });
+
+    it('returns null when there are no activities', async () => {
+      list([]);
+      expect(await client.getLatestActivityId()).toBeNull();
+    });
+  });
+
   describe('getActivity', () => {
     const mockActivity = {
       id: 'i113367711',

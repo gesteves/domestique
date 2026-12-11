@@ -6,7 +6,8 @@ import { ConfirmButton } from '../../components/confirm-button.js';
 import { CopyButton } from '../../components/copy-button.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { AddWhoopFieldsForm, AnalysisRoutineForm, TrainerRoadForm } from '../../components/settings-forms.js';
+import { ActivityLink } from '../../components/activity-link.js';
+import { AddWhoopFieldsForm, AnalysisRoutineForm, RunAnalysisForm, TrainerRoadForm } from '../../components/settings-forms.js';
 import {
   Actions,
   Nav,
@@ -45,8 +46,6 @@ const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   error: { text: "Couldn't connect Whoop. Try again.", ok: false },
   fields_added: { text: 'Added the missing fields to Intervals.icu.', ok: true },
 };
-
-const activityUrl = (id: string) => `https://intervals.icu/activities/${encodeURIComponent(id)}`;
 
 /** The connector URL and a button to copy it. */
 function ConnectorUrl({ url }: { url: string }) {
@@ -326,14 +325,6 @@ function rejectionReason(status: number | undefined): string {
   return `the routine refused it${status ? ` (HTTP ${status})` : ''}. Check the routine below.`;
 }
 
-function ActivityLink({ id }: { id: string }) {
-  return (
-    <a href={activityUrl(id)} className="underline tabular-nums">
-      {id}
-    </a>
-  );
-}
-
 /** The latest run's outcome, in words. */
 function LastRun({ run, now }: { run: AnalysisRun | null; now: number }) {
   if (!run) return <p>Waiting for your next swim, ride or run.</p>;
@@ -416,6 +407,9 @@ function AnalysisRow({
       {description}
       <LastRun run={lastRun} now={Date.now()} />
       <Actions>
+        <Reveal label="Run now">
+          <RunAnalysisForm />
+        </Reveal>
         <Reveal label="Edit routine" open={rejected}>
           <AnalysisRoutineForm configured url={routineUrl} />
         </Reveal>
