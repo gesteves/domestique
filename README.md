@@ -170,7 +170,7 @@ Each event copies Whoop's numbers into that athlete's Intervals.icu custom field
 | `WhoopRecovery` | Wellness | Recovery score, for the day its sleep ended |
 | `WhoopWorkoutStrain` | Activity | Workout strain, on the matching Intervals.icu activity |
 
-Create the fields you want under Settings → Custom Fields in Intervals.icu, with these exact codes; missing ones are skipped.
+Create the fields you want under Settings → Custom Fields in Intervals.icu, with these exact codes; missing ones are skipped. In sign-in mode, `/settings` lists the missing ones and can create them for you.
 
 In single-user mode, a `workout.updated` event for a scored swim, ride, or run from the last two days is also matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity. (In sign-in mode, the Intervals.icu webhook starts the analysis instead.)
 

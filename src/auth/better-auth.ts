@@ -18,11 +18,13 @@ export const AUTH_BASE_PATH = '/api/auth';
 
 /**
  * Intervals.icu scopes Domestique asks for at sign-in: everything its tools
- * read or write. Intervals.icu wants them comma-separated, and Better Auth
- * joins scopes with spaces (and won't let `scope` be overridden), so they go
- * in as a single pre-joined entry.
+ * read or write (WRITE includes READ). `SETTINGS:WRITE` lets `/settings`
+ * create the Whoop custom fields. Intervals.icu wants them comma-separated,
+ * and Better Auth joins scopes with spaces (and won't let `scope` be
+ * overridden), so they go in as a single pre-joined entry. Athletes who
+ * signed in before a scope was added have to sign in again to grant it.
  */
-export const INTERVALS_SCOPES = 'ACTIVITY:WRITE,WELLNESS:WRITE,CALENDAR:WRITE,SETTINGS:READ,CHATS:WRITE';
+export const INTERVALS_SCOPES = 'ACTIVITY:WRITE,WELLNESS:WRITE,CALENDAR:WRITE,SETTINGS:WRITE,CHATS:WRITE';
 
 export interface AuthOptions {
   /** Public origin of the app, e.g. `https://domestiquemcp.com`. */

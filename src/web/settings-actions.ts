@@ -1,11 +1,13 @@
 'use server';
 
 import { revalidatePath } from 'next/cache.js';
+import { redirect } from 'next/navigation.js';
 import { redisScope } from '../users/directory.js';
 import { parseRoutineUrl, parseTrainerRoadCalendarUrl } from '../users/settings.js';
 import { clearAnalysisRun } from '../webhooks/analysis-last-run.js';
 import { logWarn } from '../utils/logger.js';
 import { currentViewer, webServices } from './session.js';
+import { addMissingWhoopFields } from './whoop-fields.js';
 
 export interface SettingsFormState {
   error: string | null;
@@ -105,4 +107,26 @@ export async function disconnectApp(form: FormData): Promise<void> {
   if (!clientId) return;
   await web.apps.disconnect(viewer.userId, clientId);
   revalidatePath('/settings');
+}
+
+export interface WhoopFieldsFormState {
+  error: string | null;
+  /** Intervals.icu refused for lack of permission: offer to reconnect. */
+  needsPermission: boolean;
+}
+
+/** Create the Intervals.icu custom fields the Whoop sync writes and the athlete is missing. */
+export async function addWhoopFields(_prev: WhoopFieldsFormState, _form: FormData): Promise<WhoopFieldsFormState> {
+  const { web, viewer } = await requireViewer();
+  const result = await addMissingWhoopFields(web.directory, viewer.principal.athleteId);
+  // The sync reads the field list once per registry: rebuild it to see new ones.
+  if (result.added.length > 0) changed(web, viewer.principal.key);
+  if (result.status === 'needs_permission') {
+    return {
+      needsPermission: true,
+      error: "Intervals.icu didn't let Domestique add fields. Reconnect Intervals.icu to allow it, then add them again.",
+    };
+  }
+  if (result.status === 'error') return { needsPermission: false, error: "Couldn't add the fields. Try again." };
+  redirect('/settings?whoop=fields_added');
 }

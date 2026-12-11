@@ -6,7 +6,7 @@ import { ConfirmButton } from '../../components/confirm-button.js';
 import { CopyButton } from '../../components/copy-button.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { AnalysisRoutineForm, TrainerRoadForm } from '../../components/settings-forms.js';
+import { AddWhoopFieldsForm, AnalysisRoutineForm, TrainerRoadForm } from '../../components/settings-forms.js';
 import {
   Actions,
   Nav,
@@ -30,6 +30,8 @@ import {
 } from '../../web/settings-actions.js';
 import { checkIntervals } from '../../web/intervals-check.js';
 import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
+import { missingWhoopFields } from '../../web/whoop-fields.js';
+import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
 import { mcpConnectorUrl } from '../../web/urls.js';
 
 export const dynamic = 'force-dynamic';
@@ -41,15 +43,8 @@ const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   denied: { text: "You didn't allow access in Whoop, so it isn't connected.", ok: false },
   in_use: { text: 'That Whoop account is already connected to another athlete here.', ok: false },
   error: { text: "Couldn't connect Whoop. Try again.", ok: false },
+  fields_added: { text: 'Added the missing fields to Intervals.icu.', ok: true },
 };
-
-/** Whoop data and the Intervals.icu custom fields it's copied into. */
-const WHOOP_FIELDS = [
-  { field: 'WhoopStrain', holds: 'Day strain', kind: 'wellness' },
-  { field: 'WhoopSleepPerformance', holds: 'Sleep performance', kind: 'wellness' },
-  { field: 'WhoopRecovery', holds: 'Recovery', kind: 'wellness' },
-  { field: 'WhoopWorkoutStrain', holds: 'Workout strain', kind: 'activity' },
-];
 
 const activityUrl = (id: string) => `https://intervals.icu/activities/${encodeURIComponent(id)}`;
 
@@ -146,7 +141,77 @@ function Intervals({ viewer, directory }: { viewer: Viewer; directory: UserDirec
   );
 }
 
-function WhoopRow({ available, connectedAt, message }: { available: boolean; connectedAt: Date | null; message?: { text: string; ok: boolean } }) {
+/** The Intervals.icu custom fields Whoop data goes into. */
+function WhoopFieldList() {
+  return (
+    <details className="text-[0.9375rem]">
+      <summary className="cursor-pointer text-muted hover:text-ink">Which Intervals.icu fields are filled in</summary>
+      <div className="mt-3 space-y-3">
+        <p className="text-muted">
+          Whoop data goes into these Intervals.icu custom fields, under Settings, Custom Fields. Missing ones are
+          skipped.
+        </p>
+        <ul className="divide-y divide-line text-sm">
+          {WHOOP_FIELDS.map((f) => (
+            <li key={f.code} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+              <span className="font-semibold select-all">{f.code}</span>
+              <span className="text-muted">
+                {f.holds}, {f.kind} field
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
+/** Which Whoop fields the athlete has in Intervals.icu, and a button to add the rest. */
+async function WhoopFields({ directory, athleteId }: { directory: UserDirectory; athleteId: string }) {
+  const missing = await missingWhoopFields(directory, athleteId);
+  const total = WHOOP_FIELDS.length;
+  return (
+    <>
+      {missing === null ? (
+        <p className="text-muted">Couldn't check your Intervals.icu fields just now.</p>
+      ) : missing.length === 0 ? (
+        <p>All {total} Intervals.icu fields are set up.</p>
+      ) : (
+        <>
+          <p>
+            {missing.length === total
+              ? `None of the ${total} Intervals.icu fields are set up yet`
+              : `${missing.length} of the ${total} Intervals.icu fields ${missing.length === 1 ? "isn't" : "aren't"} set up yet`}
+            , so that data isn't copied:{' '}
+            {missing.map((f, i) => (
+              <span key={f.code}>
+                {i > 0 && ', '}
+                <span className="font-semibold">{f.code}</span>
+              </span>
+            ))}
+            .
+          </p>
+          <AddWhoopFieldsForm count={missing.length} />
+        </>
+      )}
+      <WhoopFieldList />
+    </>
+  );
+}
+
+function WhoopRow({
+  available,
+  connectedAt,
+  message,
+  directory,
+  athleteId,
+}: {
+  available: boolean;
+  connectedAt: Date | null;
+  message?: { text: string; ok: boolean };
+  directory: UserDirectory;
+  athleteId: string;
+}) {
   if (!available) {
     return (
       <ServiceRow id="svc-whoop" name="Whoop" status="unavailable">
@@ -165,25 +230,13 @@ function WhoopRow({ available, connectedAt, message }: { available: boolean; con
       ) : (
         <p className="text-muted">Adds your recovery, sleep, HRV and strain, and copies them into Intervals.icu.</p>
       )}
-      <details className="text-[0.9375rem]">
-        <summary className="cursor-pointer text-muted hover:text-ink">Which Intervals.icu fields are filled in</summary>
-        <div className="mt-3 space-y-3">
-          <p className="text-muted">
-            Create the fields you want in Intervals.icu, under Settings, Custom Fields, with these exact codes. Missing
-            ones are skipped.
-          </p>
-          <ul className="divide-y divide-line text-sm">
-            {WHOOP_FIELDS.map((f) => (
-              <li key={f.field} className="flex flex-wrap justify-between gap-x-4 py-1.5">
-                <span className="font-semibold select-all">{f.field}</span>
-                <span className="text-muted">
-                  {f.holds}, {f.kind} field
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </details>
+      {connectedAt ? (
+        <Suspense fallback={<p className="text-muted">Checking your Intervals.icu fields…</p>}>
+          <WhoopFields directory={directory} athleteId={athleteId} />
+        </Suspense>
+      ) : (
+        <WhoopFieldList />
+      )}
       <Actions>
         {connectedAt ? (
           <>
@@ -417,7 +470,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <Section id="services" title="Services">
           <ServiceList>
             <Intervals viewer={viewer} directory={web.directory} />
-            <WhoopRow available={web.whoopConnect !== null} connectedAt={whoopConnectedAt} message={whoopMessage} />
+            <WhoopRow
+              available={web.whoopConnect !== null}
+              connectedAt={whoopConnectedAt}
+              message={whoopMessage}
+              directory={web.directory}
+              athleteId={principal.athleteId}
+            />
             <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
             <AnalysisRow
               available={config.intervalsWebhookSecret !== null}
