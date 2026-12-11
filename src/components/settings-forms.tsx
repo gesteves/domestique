@@ -1,8 +1,15 @@
 'use client';
 
 import { useActionState } from 'react';
-import { saveAnalysisRoutine, saveTrainerRoadCalendar, type SettingsFormState } from '../web/settings-actions.js';
-import { Field, INPUT_CLASS, Notice, buttonClass } from './ui.js';
+import {
+  addWhoopFields,
+  saveAnalysisRoutine,
+  saveTrainerRoadCalendar,
+  type SettingsFormState,
+  type WhoopFieldsFormState,
+} from '../web/settings-actions.js';
+import { SignInButton } from './sign-in-button.js';
+import { Actions, Field, INPUT_CLASS, Notice, buttonClass } from './ui.js';
 
 const INITIAL: SettingsFormState = { error: null, saved: false };
 
@@ -80,6 +87,28 @@ export function AnalysisRoutineForm({ configured, url }: { configured: boolean; 
       <button type="submit" disabled={pending} className={buttonClass('primary')}>
         {pending ? 'Saving…' : configured ? 'Save changes' : 'Connect routine'}
       </button>
+    </form>
+  );
+}
+
+/** Create the Whoop fields the athlete is missing in Intervals.icu. */
+export function AddWhoopFieldsForm({ count }: { count: number }) {
+  const [state, action, pending] = useActionState<WhoopFieldsFormState, FormData>(addWhoopFields, {
+    error: null,
+    needsPermission: false,
+  });
+  return (
+    <form action={action} className="space-y-4">
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+      <Actions>
+        {state.needsPermission ? (
+          <SignInButton label="Reconnect Intervals.icu" large={false} />
+        ) : (
+          <button type="submit" disabled={pending} className={buttonClass('primary')}>
+            {pending ? 'Adding fields…' : count === 1 ? 'Add missing field' : 'Add missing fields'}
+          </button>
+        )}
+      </Actions>
     </form>
   );
 }

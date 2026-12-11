@@ -10,35 +10,57 @@ import { logWarn } from '../utils/logger.js';
  */
 export type IntervalsCheck = 'ok' | 'revoked' | 'unreachable';
 
-const TIMEOUT_MS = 8_000;
+/** How long the settings page waits on Intervals.icu. */
+export const INTERVALS_TIMEOUT_MS = 8_000;
 
-/** Read the athlete's Intervals.icu profile with their token now, to show the access still works. */
-export async function checkIntervals(directory: Pick<UserDirectory, 'intervalsAccessToken'>, athleteId: string): Promise<IntervalsCheck> {
+type TokenSource = Pick<UserDirectory, 'intervalsAccessToken'>;
+
+/**
+ * An Intervals.icu client with the athlete's own token, fresh (nothing
+ * memoized), or null when they have no usable token.
+ */
+export async function intervalsClientFor(directory: TokenSource, athleteId: string): Promise<IntervalsClient | null> {
   let accessToken: string | null;
   try {
     accessToken = await directory.intervalsAccessToken(athleteId);
   } catch (error) {
     // Better Auth throws when a token it had to refresh can't be.
     logWarn('Settings', `No usable Intervals.icu token for athlete ${athleteId}`, error);
-    return 'revoked';
+    return null;
   }
-  if (!accessToken) return 'revoked';
+  return accessToken ? new IntervalsClient({ athleteId, accessToken }) : null;
+}
 
-  const client = new IntervalsClient({ athleteId, accessToken });
+/** Reject when `promise` takes longer than {@link INTERVALS_TIMEOUT_MS}. */
+export async function withTimeout<T>(promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
-      client.getAthleteTimezoneStrict(),
+    return await Promise.race([
+      promise,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('timed out')), TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error('timed out')), INTERVALS_TIMEOUT_MS);
       }),
     ]);
-    return 'ok';
-  } catch (error) {
-    if (error instanceof IntervalsApiError && (error.statusCode === 401 || error.statusCode === 403)) return 'revoked';
-    logWarn('Settings', `Intervals.icu check failed: ${error instanceof Error ? error.message : String(error)}`);
-    return 'unreachable';
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Whether an error is Intervals.icu refusing the token (or its scope). */
+export function isAccessDenied(error: unknown): boolean {
+  return error instanceof IntervalsApiError && (error.statusCode === 401 || error.statusCode === 403);
+}
+
+/** Read the athlete's Intervals.icu profile with their token now, to show the access still works. */
+export async function checkIntervals(directory: TokenSource, athleteId: string): Promise<IntervalsCheck> {
+  const client = await intervalsClientFor(directory, athleteId);
+  if (!client) return 'revoked';
+  try {
+    await withTimeout(client.getAthleteTimezoneStrict());
+    return 'ok';
+  } catch (error) {
+    if (isAccessDenied(error)) return 'revoked';
+    logWarn('Settings', `Intervals.icu check failed: ${error instanceof Error ? error.message : String(error)}`);
+    return 'unreachable';
   }
 }

@@ -1267,6 +1267,27 @@ export class IntervalsClient {
   }
 
   /**
+   * Create a private custom field. Needs the `SETTINGS:WRITE` scope: a token
+   * without it gets a 403. Doesn't touch the memoized definitions, so build a
+   * new client (or registry) to see the field.
+   * @param kind - `wellness` (an INPUT_FIELD) or `activity` (an ACTIVITY_FIELD).
+   * @param field - Name, description, and `content` with at least the `code`.
+   * @throws IntervalsApiError when Intervals.icu refuses it.
+   */
+  async createCustomField(
+    kind: 'wellness' | 'activity',
+    field: { name: string; description: string; content: Record<string, unknown> }
+  ): Promise<void> {
+    await this.postJson('/custom-item', {
+      type: kind === 'wellness' ? 'INPUT_FIELD' : 'ACTIVITY_FIELD',
+      visibility: 'PRIVATE',
+      name: field.name,
+      description: field.description,
+      content: field.content,
+    }, { operation: 'create custom field', resource: String(field.content.code) });
+  }
+
+  /**
    * Get the athlete's custom activity fields (type ACTIVITY_FIELD) with the
    * code they're stored under on activities. Memoized; returns [] on error so
    * activity normalization never fails because of it.
