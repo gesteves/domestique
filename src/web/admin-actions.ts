@@ -1,10 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache.js';
+import { getConfig } from '../auth/middleware.js';
+import { normalizeAthleteId } from '../auth/allowlist.js';
 import { currentViewer, webServices } from './session.js';
 
 export interface InviteFormState {
   error: string | null;
+  /** After an invite: who, and where to send them. */
+  invited: { athleteId: string; signInUrl: string } | null;
 }
 
 /** The web services, if the current viewer is the owner; throws otherwise. */
@@ -20,12 +24,18 @@ export async function inviteAthlete(_prev: InviteFormState, form: FormData): Pro
   const web = await requireOwner();
   const athleteId = String(form.get('athleteId') ?? '');
   const note = String(form.get('note') ?? '');
-  const added = await web.directory.addInvite(athleteId, note);
-  if (!added) {
-    return { error: 'Enter an Intervals.icu athlete ID like i12345 (not your own).' };
-  }
+  const result = await web.directory.addInvite(athleteId, note);
+  if (result === 'invalid') return { error: 'Enter an athlete ID like i12345.', invited: null };
+  if (result === 'owner') return { error: "That's your own athlete ID. You don't need an invite.", invited: null };
   revalidatePath('/admin');
-  return { error: null };
+  return { error: null, invited: { athleteId: normalizeAthleteId(athleteId), signInUrl: getConfig().auth?.baseUrl ?? '' } };
+}
+
+/** Invite again an athlete whose invite was withdrawn (owner only). */
+export async function reinviteAthlete(form: FormData): Promise<void> {
+  const web = await requireOwner();
+  await web.directory.addInvite(String(form.get('athleteId') ?? ''));
+  revalidatePath('/admin');
 }
 
 /** Withdraw an invite and sign that athlete out (owner only). */

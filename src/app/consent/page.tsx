@@ -1,10 +1,12 @@
-import { headers } from 'next/headers.js';
+import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
-import { Card, Nav } from '../../components/card.js';
 import { ConsentButtons } from '../../components/consent-buttons.js';
+import { Nav, PageHeading } from '../../components/ui.js';
+import { oauthClientName, redirectHost } from '../../web/oauth-client.js';
 import { currentViewer, webServices } from '../../web/session.js';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = { title: 'Allow access' };
 
 /**
  * The OAuth server's `consentPage`: asks a signed-in athlete whether an MCP
@@ -17,31 +19,25 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
   const viewer = await currentViewer();
   if (!viewer) redirect('/login');
 
-  let clientName = 'An application';
-  if (params.client_id) {
-    try {
-      const client = await web.auth.api.getOAuthClientPublic({
-        query: { client_id: params.client_id },
-        headers: await headers(),
-      });
-      clientName = client.client_name || client.client_id;
-    } catch {
-      // Unknown client: the consent call itself will fail and say so.
-    }
-  }
+  const clientName = (await oauthClientName(web, params.client_id)) ?? 'This app';
+  const returnHost = redirectHost(params.redirect_uri);
 
   return (
     <>
-      <Nav name={viewer.name} isOwner={viewer.principal.isOwner} />
-      <Card title="Connect to Domestique">
-        <p className="mb-4 leading-relaxed">
-          <strong>{clientName}</strong> wants to use Domestique as <strong>{viewer.name}</strong>. It will be able
-          to read your training data from the services you've connected, and change your Intervals.icu
-          calendar, activities and wellness when you ask it to.
-        </p>
-        <p className="text-sm text-gray-500">Only allow apps you're setting up yourself.</p>
-        <ConsentButtons />
-      </Card>
+      <Nav />
+      <main className="max-w-prose">
+        <PageHeading title={`Allow ${clientName} to use Domestique?`}>
+          <p>
+            {clientName} will be able to read your training data from the services you've connected, and change your
+            Intervals.icu calendar, activities and wellness when you ask it to.
+          </p>
+        </PageHeading>
+        <div className="space-y-2 leading-relaxed text-muted">
+          <p>Only allow apps you set up yourself. You can disconnect it anytime in Settings.</p>
+          {returnHost && <p>Afterwards, you'll go back to {returnHost}.</p>}
+        </div>
+        <ConsentButtons clientName={clientName === 'This app' ? 'the app' : clientName} />
+      </main>
     </>
   );
 }

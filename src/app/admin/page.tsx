@@ -1,12 +1,71 @@
+import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
-import { Card, Nav } from '../../components/card.js';
+import { ConfirmButton } from '../../components/confirm-button.js';
 import { InviteForm } from '../../components/invite-form.js';
-import { withdrawInvite } from '../../web/admin-actions.js';
+import { LocalDate } from '../../components/local-date.js';
+import { Nav, PageHeading, Section, buttonClass } from '../../components/ui.js';
+import { reinviteAthlete, withdrawInvite } from '../../web/admin-actions.js';
+import { buildRoster, type RosterEntry } from '../../web/roster.js';
 import { currentViewer, webServices } from '../../web/session.js';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = { title: 'Athletes' };
 
-/** Owner only: invite athletes and see who has signed in. */
+function RosterStatusText({ entry }: { entry: RosterEntry }) {
+  const since = <LocalDate iso={entry.since.toISOString()} />;
+  switch (entry.status) {
+    case 'owner':
+      return <>Owner</>;
+    case 'joined':
+      return <>Joined {since}</>;
+    case 'invited':
+      return <>Invited {since}, hasn't signed in yet</>;
+    case 'no_access':
+      return <span className="text-warn">No access: invite removed</span>;
+  }
+}
+
+function RosterRow({ entry }: { entry: RosterEntry }) {
+  const name = entry.name ?? entry.athleteId;
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6">
+      <div className="min-w-0">
+        <p className="font-bold">
+          {name}
+          {entry.name && <span className="ml-2 font-normal text-muted tabular-nums">{entry.athleteId}</span>}
+        </p>
+        {entry.note && <p className="text-[0.9375rem] text-muted">{entry.note}</p>}
+        <p className="text-sm text-muted">
+          <RosterStatusText entry={entry} />
+        </p>
+      </div>
+      {(entry.status === 'joined' || entry.status === 'invited') && (
+        <ConfirmButton
+          action={withdrawInvite}
+          fields={{ athleteId: entry.athleteId }}
+          label="Remove"
+          variant="quiet"
+          question={`Remove ${name}?`}
+          detail={
+            entry.status === 'joined'
+              ? 'This signs them out and cuts off their connected apps right away. Their settings are kept in case you invite them again.'
+              : "They won't be able to sign in."
+          }
+        />
+      )}
+      {entry.status === 'no_access' && (
+        <form action={reinviteAthlete}>
+          <input type="hidden" name="athleteId" value={entry.athleteId} />
+          <button type="submit" className={buttonClass('secondary')}>
+            Invite again
+          </button>
+        </form>
+      )}
+    </li>
+  );
+}
+
+/** Owner only: invite athletes and see who has access. */
 export default async function AdminPage() {
   const web = webServices();
   if (!web) notFound();
@@ -15,51 +74,28 @@ export default async function AdminPage() {
   if (!viewer.principal.isOwner) notFound();
 
   const [invites, members] = await Promise.all([web.directory.listInvites(), web.directory.listMembers()]);
+  const roster = buildRoster(members, invites);
 
   return (
     <>
-      <Nav name={viewer.name} isOwner />
-      <Card title="Invites">
-        <p className="mb-4 text-sm text-gray-600">
-          Invited athletes can sign in with Intervals.icu. Their athlete ID is in their Intervals.icu settings.
-          Withdrawing an invite signs them out and stops their connectors at once.
-        </p>
-        <InviteForm />
-        {invites.length === 0 ? (
-          <p className="text-sm text-gray-500">No invites yet.</p>
-        ) : (
-          <ul className="divide-y divide-gray-200">
-            {invites.map((invite) => (
-              <li key={invite.athleteId} className="flex items-center justify-between py-2">
-                <span>
-                  <span className="font-mono">{invite.athleteId}</span>
-                  {invite.note && <span className="ml-2 text-gray-600">{invite.note}</span>}
-                  {invite.joined && <span className="ml-2 text-xs text-green-700">signed in</span>}
-                </span>
-                <form action={withdrawInvite}>
-                  <input type="hidden" name="athleteId" value={invite.athleteId} />
-                  <button type="submit" className="text-sm text-red-700 underline hover:text-red-900">
-                    Withdraw
-                  </button>
-                </form>
-              </li>
+      <Nav current="admin" signedIn isOwner />
+      <main>
+        <PageHeading title="Athletes">
+          <p>Invited athletes sign in with Intervals.icu and connect their own services.</p>
+        </PageHeading>
+
+        <Section id="invite" title="Invite an athlete">
+          <InviteForm />
+        </Section>
+
+        <Section id="roster" title="Roster">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+            {roster.map((entry) => (
+              <RosterRow key={entry.athleteId} entry={entry} />
             ))}
           </ul>
-        )}
-      </Card>
-      <Card title="Athletes">
-        <ul className="divide-y divide-gray-200">
-          {members.map((member) => (
-            <li key={member.userId} className="flex justify-between py-2">
-              <span>
-                {member.name} <span className="font-mono text-sm text-gray-500">{member.athleteId}</span>
-                {member.isOwner && <span className="ml-2 text-xs text-gray-500">owner</span>}
-              </span>
-              <span className="text-sm text-gray-500">{member.joinedAt.toISOString().slice(0, 10)}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
+        </Section>
+      </main>
     </>
   );
 }

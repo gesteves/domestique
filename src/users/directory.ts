@@ -132,17 +132,19 @@ export class UserDirectory {
   }
 
   /**
-   * Invite an athlete. Returns false for an invalid ID or the owner, who
-   * needs no invite.
+   * Invite an athlete, or update the note of one already invited.
+   * @returns `invalid` for something that isn't an athlete ID, `owner` for the
+   * owner, who needs no invite, else `ok`.
    */
-  async addInvite(athleteId: string, note?: string): Promise<boolean> {
+  async addInvite(athleteId: string, note?: string): Promise<'ok' | 'invalid' | 'owner'> {
     const id = normalizeAthleteId(athleteId);
-    if (!/^i\d+$/.test(id) || id === this.ownerAthleteId) return false;
+    if (!/^i\d+$/.test(id)) return 'invalid';
+    if (id === this.ownerAthleteId) return 'owner';
     await this.db
       .insert(invite)
       .values({ intervalsAthleteId: id, note: note?.trim() || null })
       .onConflictDoUpdate({ target: invite.intervalsAthleteId, set: { note: note?.trim() || null } });
-    return true;
+    return 'ok';
   }
 
   /**

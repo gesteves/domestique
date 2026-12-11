@@ -7,6 +7,7 @@ import {
 } from '../clients/workout-analysis-routine.js';
 import { findMatchingIntervalsActivity } from '../utils/activity-matcher.js';
 import { RedisRetryQueue, requireRedis, type RetryOutcome } from './redis-retry-queue.js';
+import { recordAnalysisRun } from './analysis-last-run.js';
 import { addDaysToYMD } from '../utils/tz.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import type { ActivityType } from '../types/index.js';
@@ -178,7 +179,7 @@ export class WorkoutAnalysisQueue {
       return 'drop';
     }
 
-    return this.fire(target, activityId, entry.member);
+    return this.fire(target, principalKey, activityId, entry.member);
   }
 
   /** The owner's Whoop workout: wait for scoring, match it to an Intervals.icu activity, then fire. */
@@ -222,11 +223,22 @@ export class WorkoutAnalysisQueue {
       return 'retry';
     }
 
-    return this.fire(target, match.id, whoopId, ` (Whoop workout ${whoopId})`);
+    return this.fire(target, OWNER_PRINCIPAL_KEY, match.id, whoopId, ` (Whoop workout ${whoopId})`);
   }
 
-  /** Claim the activity's once-only key and fire the routine. */
-  private async fire(target: AnalysisTarget, activityId: string, claimedBy: string, note = ''): Promise<RetryOutcome> {
+  /**
+   * Claim the activity's once-only key and fire the routine. The outcome, if
+   * final, is recorded for the athlete's settings page.
+   */
+  private async fire(
+    target: AnalysisTarget,
+    principalKey: string,
+    activityId: string,
+    claimedBy: string,
+    note = ''
+  ): Promise<RetryOutcome> {
+    // The owner's Redis keys have no namespace (see redisScope).
+    const scope = principalKey === OWNER_PRINCIPAL_KEY ? undefined : principalKey;
     const redis = await requireRedis();
     const key = firedKey(activityId);
     const claimed = await redis.set(key, claimedBy, {
@@ -247,12 +259,19 @@ export class WorkoutAnalysisQueue {
       if (isPermanentFireError(error)) {
         // logApiError already reported it; a retry can't fix a bad token or URL.
         logWarn(SCOPE, `Routine rejected activity ${activityId} — dropping`, error);
+        await recordAnalysisRun(scope, {
+          activityId,
+          at: new Date(this.now()).toISOString(),
+          outcome: 'rejected',
+          status: error.statusCode,
+        });
         return 'drop';
       }
       throw error;
     }
 
     logInfo(SCOPE, `Workout analysis started for activity ${activityId}${note}`);
+    await recordAnalysisRun(scope, { activityId, at: new Date(this.now()).toISOString(), outcome: 'started' });
     return 'done';
   }
 }

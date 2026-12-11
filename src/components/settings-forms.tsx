@@ -2,68 +2,84 @@
 
 import { useActionState } from 'react';
 import { saveAnalysisRoutine, saveTrainerRoadCalendar, type SettingsFormState } from '../web/settings-actions.js';
+import { Field, INPUT_CLASS, Notice, buttonClass } from './ui.js';
 
 const INITIAL: SettingsFormState = { error: null, saved: false };
-const INPUT = 'min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2';
-const BUTTON = 'rounded-md bg-red-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-red-700 disabled:opacity-60';
 
 function Status({ state, savedText }: { state: SettingsFormState; savedText: string }) {
-  if (state.error) return <p className="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-700">{state.error}</p>;
-  if (state.saved) return <p className="mb-3 rounded-md bg-green-50 p-3 text-sm text-green-800">{savedText}</p>;
+  if (state.error) return <Notice tone="error">{state.error}</Notice>;
+  if (state.saved) return <Notice tone="ok">{savedText}</Notice>;
   return null;
 }
 
-/** Paste (or replace) the TrainerRoad private calendar feed URL. */
+/** Connect TrainerRoad with its private calendar link, or replace the saved one. */
 export function TrainerRoadForm({ configured }: { configured: boolean }) {
   const [state, action, pending] = useActionState(saveTrainerRoadCalendar, INITIAL);
   return (
-    <form action={action} className="mb-3">
-      <Status state={state} savedText="TrainerRoad calendar saved." />
-      <div className="flex flex-wrap gap-2">
+    <form action={action} className="space-y-4">
+      <Status state={state} savedText={configured ? 'Calendar link updated.' : 'TrainerRoad connected.'} />
+      <Field
+        label={configured ? 'New calendar link' : 'Calendar link'}
+        htmlFor="calendarUrl"
+        hint="Your private calendar link, from the Connections page in TrainerRoad. It starts with https://www.trainerroad.com/."
+      >
         <input
+          id="calendarUrl"
           name="calendarUrl"
           type="url"
           required
           autoComplete="off"
-          placeholder={configured ? 'Paste a new feed URL to replace it' : 'https://www.trainerroad.com/…'}
-          className={INPUT}
+          spellCheck={false}
+          aria-describedby="calendarUrl-hint"
+          placeholder="https://www.trainerroad.com/…"
+          className={INPUT_CLASS}
         />
-        <button type="submit" disabled={pending} className={BUTTON}>
-          {pending ? 'Checking…' : 'Save'}
-        </button>
-      </div>
+      </Field>
+      <button type="submit" disabled={pending} className={buttonClass('primary')}>
+        {pending ? 'Checking the link…' : configured ? 'Save link' : 'Connect TrainerRoad'}
+      </button>
     </form>
   );
 }
 
-/** The Claude Code routine's fire URL and token. */
+/** Set up the Claude Code routine's URL and token, or change them. */
 export function AnalysisRoutineForm({ configured, url }: { configured: boolean; url: string | null }) {
   const [state, action, pending] = useActionState(saveAnalysisRoutine, INITIAL);
   return (
-    <form action={action} className="mb-3 space-y-2">
-      <Status state={state} savedText="Analysis routine saved." />
-      <input
-        name="routineUrl"
-        type="url"
-        required
-        autoComplete="off"
-        defaultValue={url ?? ''}
-        placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire"
-        className={`${INPUT} w-full`}
-      />
-      <div className="flex flex-wrap gap-2">
+    <form action={action} className="space-y-4">
+      <Status state={state} savedText={configured ? 'Routine updated.' : 'Routine connected.'} />
+      <Field label="Routine URL" htmlFor="routineUrl" hint="From the routine's API trigger in Claude Code. It ends in /fire.">
         <input
+          id="routineUrl"
+          name="routineUrl"
+          type="url"
+          required
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby="routineUrl-hint"
+          defaultValue={url ?? ''}
+          placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire"
+          className={INPUT_CLASS}
+        />
+      </Field>
+      <Field
+        label="Token"
+        htmlFor="routineToken"
+        hint={configured ? 'Leave blank to keep the saved token.' : "The trigger's token. It's stored encrypted."}
+      >
+        <input
+          id="routineToken"
           name="routineToken"
           type="password"
           required={!configured}
           autoComplete="off"
-          placeholder={configured ? 'Token saved; paste a new one to replace it' : 'Routine token'}
-          className={INPUT}
+          aria-describedby="routineToken-hint"
+          className={INPUT_CLASS}
         />
-        <button type="submit" disabled={pending} className={BUTTON}>
-          Save
-        </button>
-      </div>
+      </Field>
+      <button type="submit" disabled={pending} className={buttonClass('primary')}>
+        {pending ? 'Saving…' : configured ? 'Save changes' : 'Connect routine'}
+      </button>
     </form>
   );
 }

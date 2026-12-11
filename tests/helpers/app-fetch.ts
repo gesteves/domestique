@@ -10,7 +10,6 @@ export function createAppFetch(app: DomestiqueApp) {
   type Handler = (req: Request) => Response | Promise<Response>;
   const routes: Record<string, Partial<Record<string, Handler>>> = {
     '/health': { GET: () => app.health() },
-    '/privacy': { GET: () => app.privacy() },
     '/callback': { GET: (req) => app.callback(req) },
     '/mcp': { GET: (req) => app.mcp(req), POST: (req) => app.mcp(req), DELETE: (req) => app.mcp(req) },
     '/webhooks/whoop': { POST: (req) => app.whoopWebhook(req) },

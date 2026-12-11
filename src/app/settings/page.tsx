@@ -1,42 +1,322 @@
-import type { ReactNode } from 'react';
+import { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
 import { getConfig } from '../../auth/middleware.js';
-import { Card, Nav } from '../../components/card.js';
+import { ConfirmButton } from '../../components/confirm-button.js';
+import { CopyButton } from '../../components/copy-button.js';
+import { LocalDate } from '../../components/local-date.js';
 import { AnalysisRoutineForm, TrainerRoadForm } from '../../components/settings-forms.js';
-import { SignOutButton } from '../../components/sign-out-button.js';
-import { currentViewer, webServices } from '../../web/session.js';
-import { disconnectWhoop, removeAnalysisRoutine, removeTrainerRoadCalendar } from '../../web/settings-actions.js';
+import {
+  Actions,
+  Nav,
+  Notice,
+  PageHeading,
+  Reveal,
+  Section,
+  ServiceList,
+  ServiceRow,
+  buttonClass,
+} from '../../components/ui.js';
+import { redisScope } from '../../users/directory.js';
+import type { ConnectedApp } from '../../users/connected-apps.js';
+import { lastAnalysisRun, type AnalysisRun } from '../../webhooks/analysis-last-run.js';
+import { currentViewer, webServices, type Viewer } from '../../web/session.js';
+import {
+  disconnectApp,
+  disconnectWhoop,
+  removeAnalysisRoutine,
+  removeTrainerRoadCalendar,
+} from '../../web/settings-actions.js';
+import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
 import { mcpConnectorUrl } from '../../web/urls.js';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = { title: 'Settings' };
 
+/** Messages for `?whoop=` after connecting Whoop. */
 const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   connected: { text: 'Whoop connected.', ok: true },
-  denied: { text: 'Whoop access was not granted.', ok: false },
-  in_use: { text: 'That Whoop account is already connected to another Domestique athlete.', ok: false },
-  error: { text: 'Connecting Whoop failed. Please try again.', ok: false },
+  denied: { text: "You didn't allow access in Whoop, so it isn't connected.", ok: false },
+  in_use: { text: 'That Whoop account is already connected to another athlete here.', ok: false },
+  error: { text: "Couldn't connect Whoop. Try again.", ok: false },
 };
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** Whoop data and the Intervals.icu custom fields it's copied into. */
+const WHOOP_FIELDS = [
+  { field: 'WhoopStrain', holds: 'Day strain', kind: 'wellness' },
+  { field: 'WhoopSleepPerformance', holds: 'Sleep performance', kind: 'wellness' },
+  { field: 'WhoopRecovery', holds: 'Recovery', kind: 'wellness' },
+  { field: 'WhoopWorkoutStrain', holds: 'Workout strain', kind: 'activity' },
+];
+
+const activityUrl = (id: string) => `https://intervals.icu/activities/${encodeURIComponent(id)}`;
+
+/** The connector URL and a button to copy it. */
+function ConnectorUrl({ url }: { url: string }) {
   return (
-    <section className="mb-8">
-      <h2 className="mb-2 text-lg font-semibold text-gray-900">{title}</h2>
-      {children}
-    </section>
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:pl-5">
+      <p id="connector-url" className="text-lg font-semibold break-all select-all">
+        {url}
+      </p>
+      <div className="shrink-0">
+        <CopyButton value={url} selectId="connector-url" label="Copy URL" />
+      </div>
+    </div>
   );
 }
 
-function RemoveButton({ action, label }: { action: () => Promise<void>; label: string }) {
+function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
+  if (apps.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed border-ink/25 px-5 py-4 leading-relaxed text-muted">
+        No apps connected yet. Once you add the URL above in Claude or ChatGPT, it shows up here.
+      </p>
+    );
+  }
   return (
-    <form action={action}>
-      <button type="submit" className="text-sm text-gray-600 underline hover:text-gray-900">
-        {label}
-      </button>
-    </form>
+    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+      {apps.map((app) => (
+        <li key={app.clientId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6">
+          <div>
+            <p className="font-bold">{app.name}</p>
+            <p className="text-sm text-muted">
+              Connected <LocalDate iso={app.connectedAt.toISOString()} />
+            </p>
+          </div>
+          <ConfirmButton
+            action={disconnectApp}
+            fields={{ clientId: app.clientId }}
+            label="Disconnect"
+            variant="quiet"
+            question={`Disconnect ${app.name}?`}
+            detail={`${app.name} can't use Domestique after this, though access it already has lasts up to an hour. To use it again, add the connector again.`}
+          />
+        </li>
+      ))}
+    </ul>
   );
 }
 
-/** The signed-in athlete's connections and how to add Domestique to an AI assistant. */
+function IntervalsRow({ viewer }: { viewer: Viewer }) {
+  return (
+    <ServiceRow id="svc-intervals" name="Intervals.icu" status="connected">
+      <p>
+        Signed in as <strong>{viewer.name}</strong>, athlete <span className="tabular-nums">{viewer.principal.athleteId}</span>.
+      </p>
+    </ServiceRow>
+  );
+}
+
+function WhoopRow({ available, connectedAt, message }: { available: boolean; connectedAt: Date | null; message?: { text: string; ok: boolean } }) {
+  if (!available) {
+    return (
+      <ServiceRow id="svc-whoop" name="Whoop" status="unavailable">
+        <p className="text-muted">Whoop isn't set up on this server.</p>
+      </ServiceRow>
+    );
+  }
+  return (
+    <ServiceRow id="svc-whoop" name="Whoop" status={connectedAt ? 'connected' : 'off'}>
+      {message && <Notice tone={message.ok ? 'ok' : 'error'}>{message.text}</Notice>}
+      {connectedAt ? (
+        <p>
+          Since <LocalDate iso={connectedAt.toISOString()} />, your strain, sleep and recovery are copied into
+          Intervals.icu as they come in.
+        </p>
+      ) : (
+        <p className="text-muted">Adds your recovery, sleep, HRV and strain, and copies them into Intervals.icu.</p>
+      )}
+      <details className="text-[0.9375rem]">
+        <summary className="cursor-pointer text-muted hover:text-ink">Which Intervals.icu fields are filled in</summary>
+        <div className="mt-3 space-y-3">
+          <p className="text-muted">
+            Create the fields you want in Intervals.icu, under Settings, Custom Fields, with these exact codes. Missing
+            ones are skipped.
+          </p>
+          <ul className="divide-y divide-line text-sm">
+            {WHOOP_FIELDS.map((f) => (
+              <li key={f.field} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+                <span className="font-semibold select-all">{f.field}</span>
+                <span className="text-muted">
+                  {f.holds}, {f.kind} field
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
+      <Actions>
+        {connectedAt ? (
+          <>
+            <a href="/api/connect/whoop/start" className={buttonClass('secondary')}>
+              Reconnect
+            </a>
+            <ConfirmButton
+              action={disconnectWhoop}
+              label="Disconnect"
+              question="Disconnect Whoop?"
+              detail="Domestique stops reading your Whoop data and copying it into Intervals.icu. What's already copied stays."
+            />
+          </>
+        ) : (
+          <a href="/api/connect/whoop/start" className={buttonClass('primary')}>
+            Connect Whoop
+          </a>
+        )}
+      </Actions>
+    </ServiceRow>
+  );
+}
+
+/** TrainerRoad, once its calendar has been read. */
+async function TrainerRoadRow({ calendarUrl, scope }: { calendarUrl: string; scope: string | undefined }) {
+  const check = await checkTrainerRoad(calendarUrl, scope);
+  return (
+    <ServiceRow id="svc-trainerroad" name="TrainerRoad" status={check.ok ? 'connected' : 'attention'}>
+      {!check.ok ? (
+        <p>Couldn't read your calendar just now. If you reset your calendar link on TrainerRoad's Connections page, paste the new one.</p>
+      ) : check.next ? (
+        <p>
+          Next workout: <strong>{check.next.name}</strong>,{' '}
+          <LocalDate iso={check.next.scheduledFor} weekday allDay={check.next.allDay} />.
+        </p>
+      ) : (
+        <p>Your calendar is connected. It has no workouts in the next {LOOKAHEAD_DAYS} days.</p>
+      )}
+      <TrainerRoadActions configured open={!check.ok} />
+    </ServiceRow>
+  );
+}
+
+function TrainerRoadActions({ configured, open }: { configured: boolean; open?: boolean }) {
+  return (
+    <Actions>
+      <Reveal label="Replace link" open={open}>
+        <TrainerRoadForm configured={configured} />
+      </Reveal>
+      <ConfirmButton
+        action={removeTrainerRoadCalendar}
+        label="Disconnect"
+        question="Disconnect TrainerRoad?"
+        detail="Domestique stops reading your planned workouts, training phases and races from TrainerRoad."
+      />
+    </Actions>
+  );
+}
+
+function TrainerRoad({ calendarUrl, scope }: { calendarUrl: string | null; scope: string | undefined }) {
+  if (!calendarUrl) {
+    return (
+      <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="off">
+        <p className="text-muted">Adds your planned workouts, training phases and races.</p>
+        <TrainerRoadForm configured={false} />
+      </ServiceRow>
+    );
+  }
+  return (
+    <Suspense
+      fallback={
+        <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="checking">
+          <p className="text-muted">Reading your calendar…</p>
+          <TrainerRoadActions configured />
+        </ServiceRow>
+      }
+    >
+      <TrainerRoadRow calendarUrl={calendarUrl} scope={scope} />
+    </Suspense>
+  );
+}
+
+/** Why the last workout wasn't analyzed, from the routine's HTTP status. */
+function rejectionReason(status: number | undefined): string {
+  if (status === 401 || status === 403) return 'the routine rejected its token. Paste a new token below.';
+  if (status === 404) return "the routine wasn't found. Check the routine URL below.";
+  return `the routine refused it${status ? ` (HTTP ${status})` : ''}. Check the routine below.`;
+}
+
+function AnalysisRow({
+  available,
+  isOwner,
+  routineUrl,
+  lastRun,
+}: {
+  available: boolean;
+  isOwner: boolean;
+  routineUrl: string | null;
+  lastRun: AnalysisRun | null;
+}) {
+  const description = (
+    <p className="text-muted">
+      When you upload a swim, ride or run to Intervals.icu, Domestique starts your Claude Code routine to analyze it,
+      once per workout.
+    </p>
+  );
+
+  if (!available) {
+    return (
+      <ServiceRow id="svc-analysis" name="Workout analysis" status="unavailable">
+        <p className="text-muted">
+          Workout analysis isn't available on this server.
+          {isOwner && (
+            <>
+              {' '}
+              Set <code className="font-semibold">INTERVALS_WEBHOOK_SECRET</code> to turn it on.
+            </>
+          )}
+        </p>
+      </ServiceRow>
+    );
+  }
+
+  if (!routineUrl) {
+    return (
+      <ServiceRow id="svc-analysis" name="Workout analysis" status="off">
+        {description}
+        <AnalysisRoutineForm configured={false} url={null} />
+      </ServiceRow>
+    );
+  }
+
+  const rejected = lastRun?.outcome === 'rejected';
+  return (
+    <ServiceRow id="svc-analysis" name="Workout analysis" status={rejected ? 'attention' : 'connected'}>
+      {description}
+      {!lastRun ? (
+        <p>Waiting for your next swim, ride or run.</p>
+      ) : rejected ? (
+        <p>
+          Your last workout (activity{' '}
+          <a href={activityUrl(lastRun.activityId)} className="underline tabular-nums">
+            {lastRun.activityId}
+          </a>
+          ) wasn't analyzed:{' '}
+          {rejectionReason(lastRun.status)}
+        </p>
+      ) : (
+        <p>
+          Last analysis started <LocalDate iso={lastRun.at} time />, for activity{' '}
+          <a href={activityUrl(lastRun.activityId)} className="underline tabular-nums">
+            {lastRun.activityId}
+          </a>
+          .
+        </p>
+      )}
+      <Actions>
+        <Reveal label="Edit routine" open={rejected}>
+          <AnalysisRoutineForm configured url={routineUrl} />
+        </Reveal>
+        <ConfirmButton
+          action={removeAnalysisRoutine}
+          label="Disconnect"
+          question="Disconnect your routine?"
+          detail="New workouts won't be analyzed. The routine itself stays in Claude Code."
+        />
+      </Actions>
+    </ServiceRow>
+  );
+}
+
+/** The signed-in athlete's connector URL, connected apps and services. */
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const web = webServices();
   if (!web) notFound();
@@ -45,84 +325,48 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
   const config = getConfig();
   const { principal } = viewer;
-  const [settings, whoopUserId, params] = await Promise.all([
+  const scope = redisScope(principal);
+  const [settings, whoopConnectedAt, apps, lastRun, params] = await Promise.all([
     web.settings.get(viewer.userId),
-    web.settings.whoopUserId(viewer.userId),
+    web.settings.whoopConnectedAt(viewer.userId),
+    web.apps.list(viewer.userId),
+    lastAnalysisRun(scope),
     searchParams,
   ]);
   const whoopMessage = params.whoop ? WHOOP_MESSAGES[params.whoop] : undefined;
 
   return (
     <>
-      <Nav name={viewer.name} isOwner={principal.isOwner} />
-      <Card title="Settings">
-        <Section title="Intervals.icu">
-          <p>
-            Signed in as <strong>{viewer.name}</strong> (athlete {principal.athleteId}).
-          </p>
+      <Nav current="settings" signedIn isOwner={principal.isOwner} />
+      <main>
+        <PageHeading title="Settings" />
+
+        <Section
+          id="connector"
+          title="Add Domestique to Claude or ChatGPT"
+          description="Add this URL as a custom connector. You'll sign in with Intervals.icu and allow access."
+        >
+          <ConnectorUrl url={mcpConnectorUrl()} />
         </Section>
 
-        <Section title="Add Domestique to your AI assistant">
-          <p className="mb-2 leading-relaxed">
-            In Claude or ChatGPT, add a custom connector with this URL. You'll be asked to sign in and allow access.
-          </p>
-          <code className="block break-all rounded-md bg-gray-100 p-3 text-sm">{mcpConnectorUrl()}</code>
+        <Section id="apps" title="Connected apps">
+          <ConnectedApps apps={apps} />
         </Section>
 
-        <Section title="Whoop">
-          {whoopMessage && (
-            <p className={`mb-3 rounded-md p-3 text-sm ${whoopMessage.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>
-              {whoopMessage.text}
-            </p>
-          )}
-          {!web.whoopConnect ? (
-            <p className="text-gray-600">Whoop isn't set up on this server.</p>
-          ) : whoopUserId !== null ? (
-            <div className="flex flex-wrap items-center gap-4">
-              <p>Connected (Whoop user {whoopUserId}).</p>
-              <a href="/api/connect/whoop/start" className="text-sm text-gray-600 underline hover:text-gray-900">
-                Reconnect
-              </a>
-              <RemoveButton action={disconnectWhoop} label="Disconnect" />
-            </div>
-          ) : (
-            <a
-              href="/api/connect/whoop/start"
-              className="inline-block rounded-md bg-red-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-red-700"
-            >
-              Connect Whoop
-            </a>
-          )}
-          {web.whoopConnect && (
-            <p className="mt-3 text-sm leading-relaxed text-gray-600">
-              Whoop strain, sleep performance and recovery are copied into the Intervals.icu custom fields{' '}
-              <code>WhoopStrain</code>, <code>WhoopSleepPerformance</code>, <code>WhoopRecovery</code> (wellness) and{' '}
-              <code>WhoopWorkoutStrain</code> (activity), for each of them you create.
-            </p>
-          )}
+        <Section id="services" title="Services">
+          <ServiceList>
+            <IntervalsRow viewer={viewer} />
+            <WhoopRow available={web.whoopConnect !== null} connectedAt={whoopConnectedAt} message={whoopMessage} />
+            <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
+            <AnalysisRow
+              available={config.intervalsWebhookSecret !== null}
+              isOwner={principal.isOwner}
+              routineUrl={settings.analysisRoutine?.url ?? null}
+              lastRun={lastRun}
+            />
+          </ServiceList>
         </Section>
-
-        <Section title="TrainerRoad">
-          <p className="mb-3 leading-relaxed text-gray-700">
-            {settings.trainerroadCalendarUrl
-              ? 'Your calendar feed is connected.'
-              : 'Paste the private calendar feed URL from your TrainerRoad calendar settings.'}
-          </p>
-          <TrainerRoadForm configured={Boolean(settings.trainerroadCalendarUrl)} />
-          {settings.trainerroadCalendarUrl && <RemoveButton action={removeTrainerRoadCalendar} label="Remove calendar" />}
-        </Section>
-
-        <Section title="Workout analysis">
-          <p className="mb-3 leading-relaxed text-gray-700">
-            A Claude Code routine that analyzes each new swim, ride, or run.
-            {!config.intervalsWebhookSecret && ' Analyses start once the server receives Intervals.icu webhooks.'}
-          </p>
-          <AnalysisRoutineForm configured={Boolean(settings.analysisRoutine)} url={settings.analysisRoutine?.url ?? null} />
-          {settings.analysisRoutine && <RemoveButton action={removeAnalysisRoutine} label="Remove routine" />}
-        </Section>
-
-        <SignOutButton />
-      </Card>
+      </main>
     </>
   );
 }
