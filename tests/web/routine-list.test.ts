@@ -9,8 +9,9 @@ vi.mock('../../src/web/settings-actions.js', () => ({
   runRoutine: vi.fn(),
 }));
 
-import { RoutineList, type TriggerAvailability } from '../../src/components/routine-list.js';
-import type { SavedRoutine } from '../../src/users/routines.js';
+import { RoutineList, sportsPhrase, type TriggerAvailability } from '../../src/components/routine-list.js';
+import { INTERVALS_SPORTS } from '../../src/users/activity-types.js';
+import { DEFAULT_ROUTINE_SPORTS, type SavedRoutine } from '../../src/users/routines.js';
 import type { RoutineRun } from '../../src/webhooks/routine-last-run.js';
 
 const ALL: TriggerAvailability = { activity_uploaded: null, whoop_recovery: null, whoop_sleep: null };
@@ -19,7 +20,7 @@ const analysis: SavedRoutine = {
   id: 'r1',
   name: 'Workout analysis',
   trigger: 'activity_uploaded',
-  sports: ['Cycling', 'Running', 'Swimming'],
+  sports: [...DEFAULT_ROUTINE_SPORTS],
   url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
   token: 'secret-token',
 };
@@ -62,7 +63,7 @@ describe('RoutineList', () => {
 
   it('calls a task for every sport one for each activity', () => {
     const html = render({
-      routines: [{ ...analysis, sports: ['Cycling', 'Running', 'Swimming', 'Strength', 'Rowing', 'Hiking', 'Skiing', 'Other'] }],
+      routines: [{ ...analysis, sports: INTERVALS_SPORTS.map((s) => s.type) }],
     });
     expect(html).toContain('Runs once for each activity you upload to Intervals.icu.');
   });
@@ -99,5 +100,17 @@ describe('RoutineList', () => {
     const html = render({ routines: [], offered: false, isOwner: true });
     expect(html).toContain("Tasks aren't available on this server.");
     expect(html).toContain('INTERVALS_WEBHOOK_SECRET');
+  });
+});
+
+describe('sportsPhrase', () => {
+  it.each([
+    [['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide', 'EBikeRide', 'EMountainBikeRide', 'TrackRide', 'Cyclocross', 'Velomobile', 'Handcycle'], 'ride'],
+    [['VirtualRide', 'TrailRun'], 'virtual ride or trail run'],
+    [['Ride', 'GravelRide'], 'regular ride or gravel ride'],
+    [['Swim', 'OpenWaterSwim', 'Yoga'], 'swim or yoga session'],
+    [['Ride', 'VirtualRide', 'GravelRide', 'Run', 'Yoga', 'Golf'], 'regular ride, virtual ride, gravel ride or 3 other kinds of activity'],
+  ])('names %j as "%s"', (sports, phrase) => {
+    expect(sportsPhrase(sports)).toBe(phrase);
   });
 });

@@ -11,14 +11,14 @@ function form(fields: Record<string, string | string[]>): FormData {
   return data;
 }
 
-const valid = { name: ' Workout analysis ', trigger: 'activity_uploaded', sports: ['Running', 'Cycling'], url: URL_, token: ' tok ' };
+const valid = { name: ' Workout analysis ', trigger: 'activity_uploaded', sports: ['Run', 'VirtualRide', 'Ride'], url: URL_, token: ' tok ' };
 
 describe('readRoutineForm', () => {
   it('reads a valid form, with sports in their usual order', () => {
     expect(readRoutineForm(form(valid))).toEqual({
       name: 'Workout analysis',
       trigger: 'activity_uploaded',
-      sports: ['Cycling', 'Running'],
+      sports: ['Ride', 'VirtualRide', 'Run'],
       url: URL_,
       token: 'tok',
     });

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { SavedRoutine, RoutineTrigger } from '../users/routines.js';
-import { MAX_ROUTINES, ROUTINE_SPORTS } from '../users/routines.js';
+import { INTERVALS_SPORTS, SPORT_GROUPS } from '../users/activity-types.js';
+import { MAX_ROUTINES } from '../users/routines.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
-import type { ActivityType } from '../types/index.js';
 import { deleteRoutine } from '../web/settings-actions.js';
 import { ActivityLink } from './activity-link.js';
 import { ConfirmButton, FormDialog } from './confirm-button.js';
@@ -10,31 +10,36 @@ import { LocalDate } from './local-date.js';
 import { RoutineForm, RunRoutineForm } from './routine-forms.js';
 import { Actions, EmptyState, ServiceList, ServiceRow, type Status } from './ui.js';
 
-/** Each sport as one of "each ride, run or swim". */
-const SPORT_NOUNS: Record<ActivityType, string> = {
-  Cycling: 'ride',
-  Running: 'run',
-  Swimming: 'swim',
-  Strength: 'strength session',
-  Rowing: 'row',
-  Hiking: 'hike',
-  Skiing: 'ski',
-  Other: 'other activity',
-};
-
 /** "a", "a or b", "a, b or c". */
 function either(words: string[]): string {
   return words.length <= 1 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
 }
 
+/** The most kinds of activity the sentence names before it counts the rest. */
+const MAX_NAMED = 4;
+
+/**
+ * What an upload task runs for, as "each ___": a family's noun when it takes
+ * the whole family ("ride"), else each type's ("virtual ride").
+ */
+export function sportsPhrase(sports: readonly string[]): string {
+  const picked = new Set(sports);
+  if (INTERVALS_SPORTS.every((s) => picked.has(s.type))) return 'activity';
+  const words = SPORT_GROUPS.flatMap((group) => {
+    const types = group.sports.filter((s) => picked.has(s.type));
+    if (types.length === 0) return [];
+    return types.length === group.sports.length ? [group.noun] : types.map((s) => s.noun);
+  });
+  if (words.length <= MAX_NAMED) return either(words);
+  const rest = words.length - (MAX_NAMED - 1);
+  return either([...words.slice(0, MAX_NAMED - 1), `${rest} other kinds of activity`]);
+}
+
 /** When the task runs, in one sentence. */
 function triggerSentence(routine: SavedRoutine): string {
   switch (routine.trigger) {
-    case 'activity_uploaded': {
-      const all = ROUTINE_SPORTS.every((sport) => routine.sports.includes(sport));
-      const what = all ? 'activity' : either(ROUTINE_SPORTS.filter((s) => routine.sports.includes(s)).map((s) => SPORT_NOUNS[s]));
-      return `Runs once for each ${what} you upload to Intervals.icu.`;
-    }
+    case 'activity_uploaded':
+      return `Runs once for each ${sportsPhrase(routine.sports)} you upload to Intervals.icu.`;
     case 'whoop_recovery':
       return 'Runs once a day, when Whoop scores your recovery.';
     case 'whoop_sleep':

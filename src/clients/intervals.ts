@@ -982,6 +982,12 @@ export function estimatedFtpBySport(
   return rows.length > 0 ? rows : undefined;
 }
 
+/**
+ * An activity's summary, plus its Intervals.icu activity type as is (e.g.
+ * "VirtualRide"): `activity_type` is the broad sport ("Cycling").
+ */
+export type OwnActivitySummary = NormalizedWorkout & { intervalsType: string | null };
+
 export class IntervalsClient {
   private config: IntervalsConfig;
   private authHeader: string;
@@ -1779,7 +1785,7 @@ export class IntervalsClient {
    * with it, so a webhook naming another athlete's activity is refused.
    * @returns null when the activity belongs to another athlete.
    */
-  async getOwnActivitySummary(activityId: string): Promise<NormalizedWorkout | null> {
+  async getOwnActivitySummary(activityId: string): Promise<OwnActivitySummary | null> {
     const fetched = await this.fetchActivity<IntervalsActivity>(activityId, '');
     if (
       fetched.icu_athlete_id !== undefined &&
@@ -1788,7 +1794,8 @@ export class IntervalsClient {
       return null;
     }
     const activity = fetched.id ? fetched : { ...fetched, id: activityId };
-    return await this.normalizeActivity(activity, { skipExpensiveCalls: true });
+    const workout = await this.normalizeActivity(activity, { skipExpensiveCalls: true });
+    return { ...workout, intervalsType: activity.type || null };
   }
 
   /**

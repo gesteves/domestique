@@ -159,7 +159,7 @@ describe('per-athlete integrations', () => {
     it("builds a friend's tools from their own settings, with their own Redis scopes", async () => {
       const { userId } = await signInFriend();
       const settings = app.web.settings;
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/friend');
 
       await resolveTarget(userId);
@@ -178,7 +178,7 @@ describe('per-athlete integrations', () => {
 
     it("gives a friend none of the owner's TrainerRoad or Whoop", async () => {
       const { userId } = await signInFriend();
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: FRIEND_ROUTINE, token: 'friend-token' });
 
       await resolveTarget(userId);
 
@@ -192,7 +192,7 @@ describe('per-athlete integrations', () => {
 
     it("builds the owner's tools from their saved settings, under the original Redis keys", async () => {
       const { userId } = await signInOwner();
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: OWNER_ROUTINE, token: 'owner-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: OWNER_ROUTINE, token: 'owner-token' });
 
       await resolveTarget('owner');
       // Signed in but nothing saved: no TrainerRoad, and no Whoop until it's linked.
@@ -220,7 +220,7 @@ describe('per-athlete integrations', () => {
       const { userId } = await signInFriend();
       expect(await resolveTarget(userId)).toBeNull();
 
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: FRIEND_ROUTINE, token: 'friend-token' });
       const target = await resolveTarget(userId);
       expect(target?.intervals).toEqual({ athleteId: 'i2' });
       // No Whoop linked: nothing to wait for.
@@ -238,7 +238,7 @@ describe('per-athlete integrations', () => {
 
     it('drops an athlete whose invite was withdrawn', async () => {
       const { userId } = await signInFriend();
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await app.web.directory.removeInvite(ATHLETES.friend.id);
 
       expect(await resolveTarget(userId)).toBeNull();
@@ -247,7 +247,7 @@ describe('per-athlete integrations', () => {
 
     it("gives the analysis the athlete's Whoop, so it can wait for the score", async () => {
       const { userId } = await signInFriend();
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await app.web.settings.saveWhoopConnection(userId, 200);
       app.web.invalidate(userId);
 
@@ -256,7 +256,7 @@ describe('per-athlete integrations', () => {
 
     it("drops an athlete's cached tools when their app scope changes", async () => {
       const { userId } = await signInFriend();
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await resolveTarget(userId);
       const before = registryConfigs.length;
       const res = await appFetch(`${BASE}/webhooks/intervals`, {
@@ -302,9 +302,9 @@ describe('per-athlete integrations', () => {
       await deliver('i1', 'i099');
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
 
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: FRIEND_ROUTINE, token: 'friend-token' });
       const owner = await signInOwner();
-      await app.web.routines.create(owner.userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: OWNER_ROUTINE, token: 'owner-token' });
+      await app.web.routines.create(owner.userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: OWNER_ROUTINE, token: 'owner-token' });
       await deliver('i2', 'i201');
       await deliver('i1', 'i100');
       expect(queue.enqueueActivity.mock.calls).toEqual([

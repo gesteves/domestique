@@ -1,8 +1,9 @@
-import type { IntervalsClient } from '../clients/intervals.js';
+import type { IntervalsClient, OwnActivitySummary } from '../clients/intervals.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { IntervalsApiError } from '../errors/index.js';
 import { isPermanentFireError, RoutineApiError, type RoutineClient } from '../clients/routine.js';
 import type { RoutineTrigger } from '../users/routines.js';
+import { sportGroupOf } from '../users/activity-types.js';
 import { findMatchingIntervalsActivity, findMatchingWhoopActivity } from '../utils/activity-matcher.js';
 import { RedisRetryQueue, requireRedis, type RetryMeta, type RetryOutcome } from './redis-retry-queue.js';
 import { recordRoutineRun, type RoutineRun } from './routine-last-run.js';
@@ -65,8 +66,8 @@ export interface QueuedRoutine {
   /** Its name, for logs. */
   name: string;
   trigger: RoutineTrigger;
-  /** For `activity_uploaded`: the sports it runs for. */
-  sports: readonly ActivityType[];
+  /** For `activity_uploaded`: the Intervals.icu activity types it runs for (e.g. "VirtualRide"). */
+  sports: readonly string[];
   client: Pick<RoutineClient, 'fire'>;
 }
 
@@ -258,7 +259,7 @@ export class RoutineQueue {
     }
     const { target } = found;
 
-    let activity: NormalizedWorkout | null;
+    let activity: OwnActivitySummary | null;
     try {
       activity = await target.intervals.getOwnActivitySummary(activityId);
     } catch (error) {
@@ -282,7 +283,8 @@ export class RoutineQueue {
       logInfo(SCOPE, `Activity ${activityId} started ${activity.start_time}, too long ago — dropping`);
       return 'drop';
     }
-    const sport = activity.activity_type;
+    // Matched on Intervals.icu's own type, so a task can take Zwift rides but not gravel rides.
+    const sport = activity.intervalsType;
     const routines = sport ? found.routines.filter((r) => r.sports.includes(sport)) : [];
     if (routines.length === 0) {
       logInfo(SCOPE, `Activity ${activityId} is ${sport ?? 'unknown'}, a sport no routine runs for — dropping`);
@@ -381,7 +383,8 @@ export class RoutineQueue {
       logInfo(SCOPE, `Whoop workout ${whoopId} started ${workout.start_time}, too long ago — dropping`);
       return 'drop';
     }
-    const routines = found.routines.filter((r) => r.sports.includes(workout.activity_type));
+    // A Whoop workout has only a broad sport: the routine takes it if it takes any type of that family.
+    const routines = found.routines.filter((r) => r.sports.some((type) => sportGroupOf(type)?.category === workout.activity_type));
     if (routines.length === 0) {
       logInfo(SCOPE, `Whoop workout ${whoopId} is ${workout.activity_type}, a sport no routine runs for — dropping`);
       return 'drop';

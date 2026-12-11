@@ -19,6 +19,8 @@ import { RoutineApiError } from '../../src/clients/routine.js';
 import { routineRunKey, lastRoutineRuns } from '../../src/webhooks/routine-last-run.js';
 import { activityUploadedMessage, whoopRecoveryMessage, whoopSleepMessage } from '../../src/webhooks/routine-messages.js';
 import { IntervalsApiError } from '../../src/errors/index.js';
+import type { OwnActivitySummary } from '../../src/clients/intervals.js';
+import { DEFAULT_ROUTINE_SPORTS } from '../../src/users/routines.js';
 import type { StrainActivity, NormalizedWorkout } from '../../src/types/index.js';
 
 const MINUTE = 60_000;
@@ -39,14 +41,15 @@ function whoopWorkout(overrides: Partial<StrainActivity> = {}): StrainActivity {
   } as StrainActivity;
 }
 
-function icuActivity(overrides: Partial<NormalizedWorkout> = {}): NormalizedWorkout {
+function icuActivity(overrides: Partial<OwnActivitySummary> = {}): OwnActivitySummary {
   return {
     id: 'i100',
     start_time: '2026-07-09T08:01:00-06:00',
     activity_type: 'Cycling',
+    intervalsType: 'Ride',
     source: 'intervals.icu',
     ...overrides,
-  } as NormalizedWorkout;
+  } as OwnActivitySummary;
 }
 
 /** A queued routine around a fire spy; by default the owner's ride/run/swim routine `r1`. */
@@ -55,7 +58,7 @@ function queued(client: { fire: ReturnType<typeof vi.fn> }, overrides: Partial<Q
     id: 'r1',
     name: 'Workout analysis',
     trigger: 'activity_uploaded',
-    sports: ['Cycling', 'Running', 'Swimming'],
+    sports: DEFAULT_ROUTINE_SPORTS,
     client: client as any,
     ...overrides,
   };
@@ -454,7 +457,7 @@ describe('RoutineQueue', () => {
 
     it('drops an activity other than a swim, ride, or run', async () => {
       const t = setup();
-      t.intervals.getOwnActivitySummary.mockResolvedValue(icuActivity({ activity_type: 'Strength' as any }));
+      t.intervals.getOwnActivitySummary.mockResolvedValue(icuActivity({ activity_type: 'Strength', intervalsType: 'WeightTraining' }));
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
@@ -599,8 +602,8 @@ describe('RoutineQueue', () => {
       const everything = { fire: vi.fn().mockResolvedValue(undefined) };
       withRoutines(t, [
         queued(t.routine),
-        queued(strength, { id: 'r2', name: 'Strength notes', sports: ['Strength'] }),
-        queued(everything, { id: 'r3', name: 'Log everything', sports: ['Cycling', 'Strength'] }),
+        queued(strength, { id: 'r2', name: 'Strength notes', sports: ['WeightTraining'] }),
+        queued(everything, { id: 'r3', name: 'Log everything', sports: ['Ride', 'WeightTraining'] }),
       ]);
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
@@ -616,6 +619,17 @@ describe('RoutineQueue', () => {
       await t.queue.sweep();
       expect(t.routine.fire).toHaveBeenCalledOnce();
       expect(everything.fire).toHaveBeenCalledOnce();
+    });
+
+    it("matches Intervals.icu's own type, so an outdoor-ride task skips a Zwift ride", async () => {
+      const t = setup();
+      const outdoor = { fire: vi.fn().mockResolvedValue(undefined) };
+      withRoutines(t, [queued(outdoor, { id: 'r2', name: 'Outdoor rides', sports: ['Ride', 'GravelRide'] })]);
+      t.intervals.getOwnActivitySummary.mockResolvedValue(icuActivity({ intervalsType: 'VirtualRide' }));
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+      expect(outdoor.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, 'icu:owner:i100')).toBeNull();
     });
 
     it("ignores the athlete's Whoop routines for an upload", async () => {

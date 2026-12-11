@@ -18,14 +18,14 @@ declare module 'react' {
       'wa-button': Hydrated<'wa-button'>;
       'wa-callout': Hydrated<'wa-callout'>;
       'wa-card': Hydrated<'wa-card'>;
-      'wa-checkbox': Hydrated<'wa-checkbox'>;
-      'wa-checkbox-group': Hydrated<'wa-checkbox-group'>;
+      'wa-combobox': Hydrated<'wa-combobox'>;
       'wa-copy-button': Hydrated<'wa-copy-button'>;
       'wa-details': Hydrated<'wa-details'>;
       'wa-dialog': Hydrated<'wa-dialog'>;
       'wa-divider': Hydrated<'wa-divider'>;
       'wa-icon': Hydrated<'wa-icon'>;
       'wa-input': Hydrated<'wa-input'>;
+      'wa-option': Hydrated<'wa-option'>;
       'wa-radio': Hydrated<'wa-radio'>;
       'wa-radio-group': Hydrated<'wa-radio-group'>;
       'wa-spinner': Hydrated<'wa-spinner'>;
