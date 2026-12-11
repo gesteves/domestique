@@ -1,0 +1,214 @@
+import type { ReactNode } from 'react';
+import type { SavedRoutine, RoutineTrigger } from '../users/routines.js';
+import { MAX_ROUTINES, ROUTINE_SPORTS } from '../users/routines.js';
+import type { RoutineRun } from '../webhooks/routine-last-run.js';
+import type { ActivityType } from '../types/index.js';
+import { deleteRoutine } from '../web/settings-actions.js';
+import { ActivityLink } from './activity-link.js';
+import { ConfirmButton } from './confirm-button.js';
+import { LocalDate } from './local-date.js';
+import { RoutineForm, RunRoutineForm } from './routine-forms.js';
+import { Actions, EmptyState, Reveal, ServiceList, ServiceRow, type Status } from './ui.js';
+
+/** Each sport as one of "each ride, run or swim". */
+const SPORT_NOUNS: Record<ActivityType, string> = {
+  Cycling: 'ride',
+  Running: 'run',
+  Swimming: 'swim',
+  Strength: 'strength session',
+  Rowing: 'row',
+  Hiking: 'hike',
+  Skiing: 'ski',
+  Other: 'other activity',
+};
+
+/** "a", "a or b", "a, b or c". */
+function either(words: string[]): string {
+  return words.length <= 1 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
+}
+
+/** When the task runs, in one sentence. */
+function triggerSentence(routine: SavedRoutine): string {
+  switch (routine.trigger) {
+    case 'activity_uploaded': {
+      const all = ROUTINE_SPORTS.every((sport) => routine.sports.includes(sport));
+      const what = all ? 'activity' : either(ROUTINE_SPORTS.filter((s) => routine.sports.includes(s)).map((s) => SPORT_NOUNS[s]));
+      return `Runs once for each ${what} you upload to Intervals.icu.`;
+    }
+    case 'whoop_recovery':
+      return 'Runs once a day, when Whoop scores your recovery.';
+    case 'whoop_sleep':
+      return 'Runs once a day, when Whoop scores your main sleep.';
+  }
+}
+
+const WAITING: Record<RoutineTrigger, string> = {
+  activity_uploaded: 'Waiting for your next upload.',
+  whoop_recovery: 'Waiting for Whoop to score your recovery.',
+  whoop_sleep: 'Waiting for Whoop to score your sleep.',
+};
+
+/** What the run was for: an activity link, or a day. */
+function Subject({ run }: { run: RoutineRun }) {
+  if (run.activityId) {
+    return (
+      <>
+        activity <ActivityLink id={run.activityId} />
+      </>
+    );
+  }
+  return <LocalDate iso={run.date!} allDay />;
+}
+
+/** Why a run was refused, from the task's HTTP status. */
+function rejectionReason(status: number | undefined): string {
+  if (status === 401 || status === 403) return 'the task rejected its token. Paste a new token under Edit.';
+  if (status === 404) return "the task wasn't found. Check its trigger URL under Edit.";
+  return `the task refused it${status ? ` (HTTP ${status})` : ''}. Check it under Edit.`;
+}
+
+/** The latest run, in words. */
+function LastRun({ trigger, run, now }: { trigger: RoutineTrigger; run: RoutineRun | undefined; now: number }) {
+  if (!run) return <p>{WAITING[trigger]}</p>;
+  const httpStatus = run.status ? ` (HTTP ${run.status})` : '';
+  switch (run.outcome) {
+    case 'rejected':
+      return (
+        <p>
+          Didn't run for <Subject run={run} />: {rejectionReason(run.status)}
+        </p>
+      );
+    case 'failed':
+      return run.retryUntil && Date.parse(run.retryUntil) > now ? (
+        <p>
+          Didn't start for <Subject run={run} />
+          {httpStatus}. Domestique keeps trying until <LocalDate iso={run.retryUntil} time />.
+        </p>
+      ) : (
+        <p>
+          Didn't run for <Subject run={run} />: the task kept failing{httpStatus}, so Domestique stopped trying.
+        </p>
+      );
+    default:
+      return (
+        <p>
+          Last ran <LocalDate iso={run.at} time />, for <Subject run={run} />.
+        </p>
+      );
+  }
+}
+
+/** Why each trigger can't be picked here, or null when it can. */
+export type TriggerAvailability = Record<RoutineTrigger, string | null>;
+
+function RoutineRow({
+  routine,
+  run,
+  unavailable,
+  whoopLinked,
+}: {
+  routine: SavedRoutine;
+  run: RoutineRun | undefined;
+  unavailable: TriggerAvailability;
+  whoopLinked: boolean;
+}) {
+  const isWhoop = routine.trigger !== 'activity_uploaded';
+  let status: Status = 'active';
+  let problem: ReactNode = null;
+  if (isWhoop && !whoopLinked) {
+    status = 'attention';
+    problem = <p>Connect Whoop to run this task.</p>;
+  } else if (unavailable[routine.trigger]) {
+    status = 'unavailable';
+    problem = <p>This trigger isn't available on this server anymore, so the task won't run.</p>;
+  } else if (run?.outcome === 'rejected' || run?.outcome === 'failed') {
+    status = 'attention';
+  }
+  const headingId = `task-${routine.id}`;
+
+  return (
+    <ServiceRow id={headingId} name={routine.name} status={status}>
+      <p className="text-muted">{triggerSentence(routine)}</p>
+      {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
+      <Actions>
+        <Reveal label="Run now">
+          <RunRoutineForm routineId={routine.id} trigger={routine.trigger} />
+        </Reveal>
+        <Reveal label="Edit" open={run?.outcome === 'rejected'}>
+          <RoutineForm
+            routine={{ id: routine.id, name: routine.name, trigger: routine.trigger, sports: routine.sports, url: routine.url }}
+            unavailable={unavailable}
+          />
+        </Reveal>
+        <ConfirmButton
+          action={deleteRoutine}
+          fields={{ routineId: routine.id }}
+          label="Delete"
+          question={`Delete ${routine.name}?`}
+          detail="Domestique stops starting it. The task itself stays in Claude Code."
+        />
+      </Actions>
+    </ServiceRow>
+  );
+}
+
+/**
+ * The athlete's Claude Code tasks: one row each, with Run now, Edit and
+ * Delete, then the form to add another.
+ */
+export function RoutineList({
+  routines,
+  runs,
+  unavailable,
+  whoopLinked,
+  offered,
+  isOwner,
+}: {
+  routines: SavedRoutine[];
+  runs: Map<string, RoutineRun>;
+  unavailable: TriggerAvailability;
+  whoopLinked: boolean;
+  /** Whether this server offers any trigger at all. */
+  offered: boolean;
+  isOwner: boolean;
+}) {
+  const anyAvailable = Object.values(unavailable).some((reason) => reason === null);
+  if (routines.length === 0 && !offered) {
+    return (
+      <EmptyState>
+        Tasks aren't available on this server.
+        {isOwner && (
+          <>
+            {' '}
+            Set <code className="font-semibold text-ink">INTERVALS_WEBHOOK_SECRET</code> or connect a Whoop app to turn them on.
+          </>
+        )}
+      </EmptyState>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {routines.length === 0 ? (
+        <EmptyState>
+          No tasks yet. Add one to have Claude look at each workout you upload, or check in when Whoop scores your recovery.
+        </EmptyState>
+      ) : (
+        <ServiceList>
+          {routines.map((routine) => (
+            <RoutineRow key={routine.id} routine={routine} run={runs.get(routine.id)} unavailable={unavailable} whoopLinked={whoopLinked} />
+          ))}
+        </ServiceList>
+      )}
+      {routines.length >= MAX_ROUTINES ? (
+        <p className="text-muted">You have {MAX_ROUTINES} tasks, the most you can have. Delete one to add another.</p>
+      ) : (
+        anyAvailable && (
+          <Reveal label="Add task" open={routines.length === 0}>
+            <RoutineForm unavailable={unavailable} />
+          </Reveal>
+        )
+      )}
+    </div>
+  );
+}

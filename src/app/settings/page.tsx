@@ -6,10 +6,11 @@ import { ConfirmButton } from '../../components/confirm-button.js';
 import { CopyButton } from '../../components/copy-button.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { ActivityLink } from '../../components/activity-link.js';
-import { AddWhoopFieldsForm, AnalysisRoutineForm, RunAnalysisForm, TrainerRoadForm } from '../../components/settings-forms.js';
+import { AddWhoopFieldsForm, TrainerRoadForm } from '../../components/settings-forms.js';
+import { RoutineList, type TriggerAvailability } from '../../components/routine-list.js';
 import {
   Actions,
+  EmptyState,
   Nav,
   Notice,
   PageHeading,
@@ -21,12 +22,11 @@ import {
 } from '../../components/ui.js';
 import { redisScope, type UserDirectory } from '../../users/directory.js';
 import type { ConnectedApp } from '../../users/connected-apps.js';
-import { lastAnalysisRun, type AnalysisRun } from '../../webhooks/analysis-last-run.js';
+import { lastRoutineRuns } from '../../webhooks/routine-last-run.js';
 import { currentViewer, webServices, type Viewer } from '../../web/session.js';
 import {
   disconnectApp,
   disconnectWhoop,
-  removeAnalysisRoutine,
   removeTrainerRoadCalendar,
 } from '../../web/settings-actions.js';
 import { checkIntervals } from '../../web/intervals-check.js';
@@ -63,11 +63,7 @@ function ConnectorUrl({ url }: { url: string }) {
 
 function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
   if (apps.length === 0) {
-    return (
-      <p className="rounded-xl border border-dashed border-ink/25 px-5 py-4 leading-relaxed text-muted">
-        No apps connected yet. Once you add the URL above in Claude or ChatGPT, it shows up here.
-      </p>
-    );
+    return <EmptyState>No apps connected yet. Once you add the URL above in Claude or ChatGPT, it shows up here.</EmptyState>;
   }
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
@@ -318,112 +314,6 @@ function TrainerRoad({ calendarUrl, scope }: { calendarUrl: string | null; scope
   );
 }
 
-/** Why the last workout wasn't analyzed, from the routine's HTTP status. */
-function rejectionReason(status: number | undefined): string {
-  if (status === 401 || status === 403) return 'the routine rejected its token. Paste a new token below.';
-  if (status === 404) return "the routine wasn't found. Check the routine URL below.";
-  return `the routine refused it${status ? ` (HTTP ${status})` : ''}. Check the routine below.`;
-}
-
-/** The latest run's outcome, in words. */
-function LastRun({ run, now }: { run: AnalysisRun | null; now: number }) {
-  if (!run) return <p>Waiting for your next swim, ride or run.</p>;
-  const httpStatus = run.status ? ` (HTTP ${run.status})` : '';
-  switch (run.outcome) {
-    case 'rejected':
-      return (
-        <p>
-          Your last workout (activity <ActivityLink id={run.activityId} />) wasn't analyzed: {rejectionReason(run.status)}
-        </p>
-      );
-    case 'failed':
-      return run.retryUntil && Date.parse(run.retryUntil) > now ? (
-        <p>
-          Your routine didn't start for activity <ActivityLink id={run.activityId} />
-          {httpStatus}. Domestique keeps trying until <LocalDate iso={run.retryUntil} time />.
-        </p>
-      ) : (
-        <p>
-          Your last workout (activity <ActivityLink id={run.activityId} />) wasn't analyzed: the routine kept failing
-          {httpStatus}, so Domestique stopped trying.
-        </p>
-      );
-    default:
-      return (
-        <p>
-          Last analysis started <LocalDate iso={run.at} time />, for activity <ActivityLink id={run.activityId} />.
-        </p>
-      );
-  }
-}
-
-function AnalysisRow({
-  available,
-  isOwner,
-  routineUrl,
-  lastRun,
-}: {
-  available: boolean;
-  isOwner: boolean;
-  routineUrl: string | null;
-  lastRun: AnalysisRun | null;
-}) {
-  const description = (
-    <p className="text-muted">
-      When you upload a swim, ride or run to Intervals.icu, Domestique starts your Claude Code routine to analyze it,
-      once per workout.
-    </p>
-  );
-
-  if (!available) {
-    return (
-      <ServiceRow id="svc-analysis" name="Workout analysis" status="unavailable">
-        <p className="text-muted">
-          Workout analysis isn't available on this server.
-          {isOwner && (
-            <>
-              {' '}
-              Set <code className="font-semibold">INTERVALS_WEBHOOK_SECRET</code> to turn it on.
-            </>
-          )}
-        </p>
-      </ServiceRow>
-    );
-  }
-
-  if (!routineUrl) {
-    return (
-      <ServiceRow id="svc-analysis" name="Workout analysis" status="off">
-        {description}
-        <AnalysisRoutineForm configured={false} url={null} />
-      </ServiceRow>
-    );
-  }
-
-  const rejected = lastRun?.outcome === 'rejected';
-  const failing = rejected || lastRun?.outcome === 'failed';
-  return (
-    <ServiceRow id="svc-analysis" name="Workout analysis" status={failing ? 'attention' : 'connected'}>
-      {description}
-      <LastRun run={lastRun} now={Date.now()} />
-      <Actions>
-        <Reveal label="Run now">
-          <RunAnalysisForm />
-        </Reveal>
-        <Reveal label="Edit routine" open={rejected}>
-          <AnalysisRoutineForm configured url={routineUrl} />
-        </Reveal>
-        <ConfirmButton
-          action={removeAnalysisRoutine}
-          label="Disconnect"
-          question="Disconnect your routine?"
-          detail="New workouts won't be analyzed. The routine itself stays in Claude Code."
-        />
-      </Actions>
-    </ServiceRow>
-  );
-}
-
 /** The signed-in athlete's connector URL, connected apps and services. */
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const web = webServices();
@@ -434,14 +324,23 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const config = getConfig();
   const { principal } = viewer;
   const scope = redisScope(principal);
-  const [settings, whoopConnectedAt, apps, lastRun, params] = await Promise.all([
+  const [settings, whoopConnectedAt, apps, routines, params] = await Promise.all([
     web.settings.get(viewer.userId),
     web.settings.whoopConnectedAt(viewer.userId),
     web.apps.list(viewer.userId),
-    lastAnalysisRun(scope),
+    web.routines.list(viewer.userId),
     searchParams,
   ]);
+  const runs = await lastRoutineRuns(routines.map((r) => r.id));
   const whoopMessage = params.whoop ? WHOOP_MESSAGES[params.whoop] : undefined;
+  const whoopLinked = whoopConnectedAt !== null;
+  const offline = 'Not available on this server.';
+  const whoopUnavailable = web.whoopConnect === null ? offline : whoopLinked ? null : 'Connect Whoop first.';
+  const unavailable: TriggerAvailability = {
+    activity_uploaded: config.intervalsWebhookSecret ? null : offline,
+    whoop_recovery: whoopUnavailable,
+    whoop_sleep: whoopUnavailable,
+  };
 
   return (
     <>
@@ -472,13 +371,22 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               athleteId={principal.athleteId}
             />
             <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
-            <AnalysisRow
-              available={config.intervalsWebhookSecret !== null}
-              isOwner={principal.isOwner}
-              routineUrl={settings.analysisRoutine?.url ?? null}
-              lastRun={lastRun}
-            />
           </ServiceList>
+        </Section>
+
+        <Section
+          id="tasks"
+          title="Claude tasks"
+          description="Start a Claude Code task when something happens in Intervals.icu or Whoop."
+        >
+          <RoutineList
+            routines={routines}
+            runs={runs}
+            unavailable={unavailable}
+            whoopLinked={whoopLinked}
+            offered={config.intervalsWebhookSecret !== null || web.whoopConnect !== null}
+            isOwner={principal.isOwner}
+          />
         </Section>
       </main>
     </>

@@ -11,7 +11,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Fitness trends (CTL/ATL/TSB) and detailed workout analysis with intervals, notes, and weather
 - Heat strain and heat adaptation score from a [CORE Body Temperature](https://corebodytemp.com/) sensor
 - Weather, AQI, and pollen forecasts up to 9 days out for Intervals.icu weather locations or any geocoded place
-- Starts a Claude Code workout analysis routine once for each new swim, ride, or run, from Intervals.icu or Whoop webhooks
+- Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 
@@ -73,7 +73,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 Domestique runs in one of two modes:
 
 - **Single-user mode** (the default): for you alone. `/mcp` takes a secret token, Intervals.icu uses your API key, and everything else comes from environment variables. No OAuth app needed: this is the quickest way to run your own fork.
-- **Sign-in mode** (once `INTERVALS_CLIENT_ID` is set): the owner and invited athletes sign in with Intervals.icu, connectors authorize through OAuth, and each athlete sets up Whoop, TrainerRoad and their analysis routine on `/settings`. Needs an approved Intervals.icu OAuth app.
+- **Sign-in mode** (once `INTERVALS_CLIENT_ID` is set): the owner and invited athletes sign in with Intervals.icu, connectors authorize through OAuth, and each athlete sets up Whoop, TrainerRoad and their Claude Code tasks on `/settings`. Needs an approved Intervals.icu OAuth app.
 
 The modes don't mix: in sign-in mode, the single-user variables are ignored.
 
@@ -120,11 +120,11 @@ For TrainerRoad (single-user mode; in sign-in mode, each athlete saves theirs on
 - `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL.
 
 For the workout analysis routine (single-user mode; needs Whoop and Redis; in sign-in mode, each athlete saves theirs on `/settings`):
-- `WORKOUT_ANALYSIS_ROUTINE_URL` - The fire URL of the Claude Code routine that analyzes a completed workout.
+- `WORKOUT_ANALYSIS_ROUTINE_URL` - The fire URL of the Claude Code routine that analyzes a completed workout. Each run starts with a message like `Intervals.icu activity i123 was uploaded.`, followed by the activity's ID, name, sport and start time as JSON.
 - `WORKOUT_ANALYSIS_ROUTINE_TOKEN` - The routine's bearer token.
 
 For the Intervals.icu webhook (sign-in mode only; needs Redis):
-- `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's workout analysis routine (for athletes with Whoop, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access.
+- `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's tasks for uploads (for athletes with Whoop, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access.
 
 For weather forecasts (optional):
 - `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.
@@ -142,13 +142,21 @@ For error reporting (optional):
 
 Everyone signs in with Intervals.icu, the owner included, and MCP connectors authorize through OAuth.
 
-1. In the Intervals.icu app settings, register the redirect URL `https://{HOST}/api/auth/callback/intervals` and, for the workout analysis, the webhook URL `https://{HOST}/webhooks/intervals` (event types `ACTIVITY_UPLOADED` and `APP_SCOPE_CHANGED`).
+1. In the Intervals.icu app settings, register the redirect URL `https://{HOST}/api/auth/callback/intervals` and, for tasks that run on uploads, the webhook URL `https://{HOST}/webhooks/intervals` (event types `ACTIVITY_UPLOADED` and `APP_SCOPE_CHANGED`).
 2. Set the sign-in variables above, and create the database volume on Fly once: `fly volumes create domestique_data --region iad --size 1`.
 3. Sign in at `https://{HOST}` with the Intervals.icu account in `INTERVALS_ATHLETE_ID`.
 
 The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
 
-On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets their own workout analysis routine (its fire URL and token), which they can also run on any activity to try out changes. Each service shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when the routine last ran or why it didn't. The feed URL and routine token are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
+On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
+
+| Trigger | Runs |
+|---|---|
+| An activity uploaded to Intervals.icu | Once per activity, for the sports the task picks, within two days of the activity; for athletes with Whoop, once Whoop has scored the workout, or after an hour |
+| Whoop scores a recovery | Once a day |
+| Whoop scores a main sleep | Once a day (naps don't count) |
+
+Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can also be run now, on any activity or the latest sleep, to try out changes. Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when each task last ran or why it didn't. The feed URL and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
 
 ### Whoop
 
@@ -172,7 +180,7 @@ Each event copies Whoop's numbers into that athlete's Intervals.icu custom field
 
 Create the fields you want under Settings → Custom Fields in Intervals.icu, with these exact codes; missing ones are skipped. In sign-in mode, `/settings` lists the missing ones and can create them for you.
 
-In single-user mode, a `workout.updated` event for a scored swim, ride, or run from the last two days is also matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity. (In sign-in mode, the Intervals.icu webhook starts the analysis instead.)
+In single-user mode, a `workout.updated` event for a scored swim, ride, or run from the last two days is also matched to its Intervals.icu activity, and the workout analysis routine is fired once for that activity. (In sign-in mode, the Intervals.icu webhook starts tasks for uploads instead, and recovery and sleep events start tasks for those.)
 
 ## Local Development
 

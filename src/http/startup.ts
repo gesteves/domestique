@@ -4,7 +4,7 @@ import { getApp } from './app.js';
 
 /**
  * Process startup: error reporting, environment validation, a summary of the
- * configured integrations, and the workout analysis and Whoop sync queue
+ * configured integrations, and the routine and Whoop sync queue
  * sweeps. Exits the process when the environment is invalid, so a
  * misconfigured deploy fails its health check instead of serving errors.
  */
@@ -35,10 +35,10 @@ export async function startServer(): Promise<void> {
     const app = getApp();
     await app.ready();
 
-    const queue = app.workoutAnalysisQueue;
+    const queue = app.routineQueue;
     if (queue) {
       queue.start();
-      logInfo('Server', 'Workout analysis queue started');
+      logInfo('Server', 'Routine queue started');
     }
     if (app.whoopSyncQueue) {
       app.whoopSyncQueue.start();

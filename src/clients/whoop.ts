@@ -1280,6 +1280,19 @@ export class WhoopClient {
   }
 
   /**
+   * Get the athlete's latest scored main sleep (not a nap), from Whoop's
+   * most recent sleeps.
+   * @returns The sleep, or null when none of them is scored.
+   * @throws WhoopApiError on any failure.
+   */
+  async getLatestMainSleep(): Promise<WhoopSleep | null> {
+    const { records } = await this.fetch<{ records: WhoopSleep[] }>('/activity/sleep', { limit: '10' }, {
+      operation: 'fetch latest sleep',
+    });
+    return records.find((s) => s.score_state === 'SCORED' && !s.nap) ?? null;
+  }
+
+  /**
    * Get the recovery of a cycle. Whoop v2 has no lookup by recovery ID.
    * @param cycleId - The Whoop cycle ID.
    * @returns The recovery, or null on a 404 or until Whoop has scored it.

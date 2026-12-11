@@ -2,15 +2,13 @@ import { eq } from 'drizzle-orm';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Database } from '../db/index.js';
 import { userSettings, whoopConnection } from '../db/schema.js';
-import type { WorkoutAnalysisRoutineConfig } from '../clients/workout-analysis-routine.js';
 
 /** An athlete's own integrations, decrypted. */
 export interface UserSettings {
   trainerroadCalendarUrl: string | null;
-  analysisRoutine: WorkoutAnalysisRoutineConfig | null;
 }
 
-const EMPTY: UserSettings = { trainerroadCalendarUrl: null, analysisRoutine: null };
+const EMPTY: UserSettings = { trainerroadCalendarUrl: null };
 
 /**
  * Per-athlete settings and Whoop links, in the database. Secrets are
@@ -26,36 +24,12 @@ export class UserSettingsStore {
   async get(userId: string): Promise<UserSettings> {
     const [row] = await this.db.select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
     if (!row) return EMPTY;
-    const token = await this.decrypt(row.analysisRoutineToken);
-    return {
-      trainerroadCalendarUrl: await this.decrypt(row.trainerroadCalendarUrl),
-      analysisRoutine: row.analysisRoutineUrl && token ? { url: row.analysisRoutineUrl, token } : null,
-    };
+    return { trainerroadCalendarUrl: await this.decrypt(row.trainerroadCalendarUrl) };
   }
 
   /** Save or (with null) remove the TrainerRoad calendar feed URL. */
   async setTrainerRoadCalendarUrl(userId: string, url: string | null): Promise<void> {
     await this.upsert(userId, { trainerroadCalendarUrl: await this.encrypt(url) });
-  }
-
-  /**
-   * Save or (with null) remove the analysis routine. Without a token, the
-   * stored one is kept, so the form never has to show it.
-   * @returns false when there's no token to keep.
-   */
-  async setAnalysisRoutine(userId: string, routine: { url: string; token?: string } | null): Promise<boolean> {
-    if (!routine) {
-      await this.upsert(userId, { analysisRoutineUrl: null, analysisRoutineToken: null });
-      return true;
-    }
-    if (!routine.token) {
-      const current = await this.get(userId);
-      if (!current.analysisRoutine) return false;
-      await this.upsert(userId, { analysisRoutineUrl: routine.url });
-      return true;
-    }
-    await this.upsert(userId, { analysisRoutineUrl: routine.url, analysisRoutineToken: await this.encrypt(routine.token) });
-    return true;
   }
 
   /** The Whoop user ID the athlete linked, or null. */
@@ -133,21 +107,5 @@ export function parseTrainerRoadCalendarUrl(raw: string): string | null {
     return null;
   }
   if (url.protocol !== 'https:' || !TRAINERROAD_HOSTS.has(url.hostname) || url.username || url.password) return null;
-  return url.toString();
-}
-
-/**
- * Validate a Claude Code routine fire URL. Only the Anthropic API is
- * accepted, since the server POSTs the routine's token to it.
- * @returns the normalized URL, or null when it isn't one.
- */
-export function parseRoutineUrl(raw: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'https:' || url.hostname !== 'api.anthropic.com' || !url.pathname.endsWith('/fire')) return null;
   return url.toString();
 }

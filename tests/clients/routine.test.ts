@@ -1,13 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import {
-  WorkoutAnalysisRoutineClient,
-  WorkoutAnalysisApiError,
-  isPermanentFireError,
-} from '../../src/clients/workout-analysis-routine.js';
+import { RoutineClient, RoutineApiError, isPermanentFireError } from '../../src/clients/routine.js';
 
-describe('WorkoutAnalysisRoutineClient', () => {
+describe('RoutineClient', () => {
   const mockFetch = vi.fn();
-  const client = new WorkoutAnalysisRoutineClient({
+  const client = new RoutineClient({
     url: 'https://routine.invalid/v1/claude_code/routines/trig_1/fire',
     token: 'secret-token',
   });
@@ -21,10 +17,10 @@ describe('WorkoutAnalysisRoutineClient', () => {
     vi.unstubAllGlobals();
   });
 
-  it('POSTs the activity ID to the fire URL with the routine headers', async () => {
+  it('POSTs the message to the fire URL with the routine headers', async () => {
     mockFetch.mockResolvedValueOnce({ ok: true, status: 200, text: () => Promise.resolve('{}') });
 
-    await client.fire('i12345');
+    await client.fire('Intervals.icu activity i12345 was uploaded.', 'activity i12345');
 
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toBe('https://routine.invalid/v1/claude_code/routines/trig_1/fire');
@@ -35,7 +31,7 @@ describe('WorkoutAnalysisRoutineClient', () => {
       'anthropic-beta': 'experimental-cc-routine-2026-04-01',
       'Content-Type': 'application/json',
     });
-    expect(JSON.parse(init.body)).toEqual({ text: 'Analyze Intervals.icu activity i12345.' });
+    expect(JSON.parse(init.body)).toEqual({ text: 'Intervals.icu activity i12345 was uploaded.' });
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -43,7 +39,7 @@ describe('WorkoutAnalysisRoutineClient', () => {
     mockFetch.mockResolvedValueOnce({ ok: false, status, text: () => Promise.resolve('nope') });
 
     const error = await client.fire('i1').catch((e) => e);
-    expect(error).toBeInstanceOf(WorkoutAnalysisApiError);
+    expect(error).toBeInstanceOf(RoutineApiError);
     expect(error.statusCode).toBe(status);
     expect(isPermanentFireError(error)).toBe(true);
   });
@@ -60,7 +56,7 @@ describe('WorkoutAnalysisRoutineClient', () => {
     mockFetch.mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'TimeoutError' }));
 
     const error = await client.fire('i1').catch((e) => e);
-    expect(error).toBeInstanceOf(WorkoutAnalysisApiError);
+    expect(error).toBeInstanceOf(RoutineApiError);
     expect(error.message).toContain('timed out after 15s');
     expect(isPermanentFireError(error)).toBe(false);
   });

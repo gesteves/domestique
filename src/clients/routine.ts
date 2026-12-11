@@ -6,8 +6,8 @@ const API_VERSION = '2023-06-01';
 const BETA = 'experimental-cc-routine-2026-04-01';
 const TIMEOUT_MS = 15_000;
 
-/** Configuration for {@link WorkoutAnalysisRoutineClient}. */
-export interface WorkoutAnalysisRoutineConfig {
+/** Configuration for {@link RoutineClient}. */
+export interface RoutineConfig {
   /** The routine's fire URL, from the Claude dashboard. */
   url: string;
   /** The routine's bearer token. */
@@ -18,13 +18,13 @@ export interface WorkoutAnalysisRoutineConfig {
  * Error from the routine's fire endpoint. `statusCode` is unset for a
  * network failure or timeout.
  */
-export class WorkoutAnalysisApiError extends ApiError {
-  public override readonly name = 'WorkoutAnalysisApiError';
+export class RoutineApiError extends ApiError {
+  public override readonly name = 'RoutineApiError';
 
   constructor(message: string, category: ErrorCategory, isRetryable: boolean, context: ErrorContext, statusCode?: number) {
-    super(message, category, isRetryable, context, 'workout-analysis', statusCode);
+    super(message, category, isRetryable, context, 'routine', statusCode);
     if (Error.captureStackTrace) {
-      Error.captureStackTrace(this, WorkoutAnalysisApiError);
+      Error.captureStackTrace(this, RoutineApiError);
     }
   }
 }
@@ -41,31 +41,32 @@ export function isPermanentFireStatus(status: number): boolean {
 }
 
 /** True when the error means retrying the fire won't help. */
-export function isPermanentFireError(error: unknown): error is WorkoutAnalysisApiError & { statusCode: number } {
-  return error instanceof WorkoutAnalysisApiError &&
+export function isPermanentFireError(error: unknown): error is RoutineApiError & { statusCode: number } {
+  return error instanceof RoutineApiError &&
     error.statusCode !== undefined &&
     isPermanentFireStatus(error.statusCode);
 }
 
 /**
- * Starts the Claude Code routine that analyzes a completed workout. The
- * routine gets only the Intervals.icu activity ID and reads everything else
- * itself, through Domestique.
+ * Starts a Claude Code routine: an athlete's task on the settings page. The
+ * routine gets one message saying what happened (see `routine-messages.ts`)
+ * and reads everything else itself, through Domestique.
  */
-export class WorkoutAnalysisRoutineClient {
-  constructor(private readonly config: WorkoutAnalysisRoutineConfig) {}
+export class RoutineClient {
+  constructor(private readonly config: RoutineConfig) {}
 
   /**
    * Fire one run of the routine.
-   * @param activityId - The Intervals.icu activity ID to analyze.
-   * @throws WorkoutAnalysisApiError on a non-2xx response, a network failure, or a timeout.
+   * @param text - The message the run starts with.
+   * @param resource - What it's for, for error reports (e.g. `activity i123`).
+   * @throws RoutineApiError on a non-2xx response, a network failure, or a timeout.
    */
-  async fire(activityId: string): Promise<void> {
-    logApiCall('WorkoutAnalysis', 'fire', 'POST');
+  async fire(text: string, resource = 'routine'): Promise<void> {
+    logApiCall('Routine', 'fire', 'POST');
     await httpRequestVoid({
       url: this.config.url,
       // The fire URL names the routine; keep it out of logs.
-      logUrl: 'workout analysis routine fire URL',
+      logUrl: 'routine fire URL',
       method: 'POST',
       timeoutMs: TIMEOUT_MS,
       headers: {
@@ -74,8 +75,8 @@ export class WorkoutAnalysisRoutineClient {
         'anthropic-beta': BETA,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ text: `Analyze Intervals.icu activity ${activityId}.` }),
-      context: { operation: 'fire workout analysis routine', resource: `activity ${activityId}` },
+      body: JSON.stringify({ text }),
+      context: { operation: 'fire routine', resource },
       toHttpError: (status, context, body) => {
         const permanent = isPermanentFireStatus(status);
         const category: ErrorCategory =
@@ -86,8 +87,8 @@ export class WorkoutAnalysisRoutineClient {
           permanent ? 'validation' :
           'service_unavailable';
         const detail = body ? `: ${body.slice(0, 500)}` : '';
-        return new WorkoutAnalysisApiError(
-          `Workout analysis routine returned HTTP ${status}${detail}`,
+        return new RoutineApiError(
+          `Routine returned HTTP ${status}${detail}`,
           category,
           !permanent,
           context,
@@ -95,8 +96,8 @@ export class WorkoutAnalysisRoutineClient {
         );
       },
       toNetworkError: (context, original) =>
-        new WorkoutAnalysisApiError(
-          `Workout analysis routine request failed: ${original?.message ?? 'network error'}`,
+        new RoutineApiError(
+          `Routine request failed: ${original?.message ?? 'network error'}`,
           'network',
           true,
           context

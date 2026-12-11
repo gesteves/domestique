@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createHmac } from 'crypto';
 import { createApp, type DomestiqueApp } from '../../src/http/app.js';
 import { createDatabase } from '../../src/db/index.js';
-import type { AnalysisTarget, WorkoutAnalysisQueueDeps } from '../../src/webhooks/workout-analysis-queue.js';
+import type { RoutineTarget, RoutineQueueDeps } from '../../src/webhooks/routine-queue.js';
 import type { WhoopSyncQueueDeps } from '../../src/webhooks/whoop-sync-queue.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, TEST_BASE_URL as BASE, browser, signIn, stubFetch, type Browser } from '../helpers/browser.js';
@@ -23,21 +23,23 @@ vi.mock('../../src/tools/index.js', () => ({
 
 // The queue is Redis-backed: capture its dependencies and what's enqueued.
 const queue = vi.hoisted(() => ({
-  deps: null as WorkoutAnalysisQueueDeps | null,
+  deps: null as RoutineQueueDeps | null,
   enqueue: vi.fn(),
   enqueueActivity: vi.fn(),
+  enqueueWhoop: vi.fn(),
   nudgeAthlete: vi.fn(),
   kick: vi.fn(),
 }));
-vi.mock('../../src/webhooks/workout-analysis-queue.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/webhooks/workout-analysis-queue.js')>();
+vi.mock('../../src/webhooks/routine-queue.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/webhooks/routine-queue.js')>();
   return {
     ...actual,
-    WorkoutAnalysisQueue: vi.fn().mockImplementation(function (deps: WorkoutAnalysisQueueDeps) {
+    RoutineQueue: vi.fn().mockImplementation(function (deps: RoutineQueueDeps) {
       queue.deps = deps;
       return {
         enqueue: queue.enqueue,
         enqueueActivity: queue.enqueueActivity,
+        enqueueWhoop: queue.enqueueWhoop,
         nudgeAthlete: queue.nudgeAthlete,
         kick: queue.kick,
         start: vi.fn(),
@@ -151,13 +153,13 @@ describe('per-athlete integrations', () => {
     return { b, userId: principal!.userId };
   }
 
-  const resolveTarget = (key: string) => queue.deps!.resolveTarget(key) as Promise<AnalysisTarget | null>;
+  const resolveTarget = (key: string) => queue.deps!.resolveTarget(key) as Promise<RoutineTarget | null>;
 
   describe('tools', () => {
     it("builds a friend's tools from their own settings, with their own Redis scopes", async () => {
       const { userId } = await signInFriend();
       const settings = app.web.settings;
-      await settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/friend');
 
       await resolveTarget(userId);
@@ -176,7 +178,7 @@ describe('per-athlete integrations', () => {
 
     it("gives a friend none of the owner's TrainerRoad or Whoop", async () => {
       const { userId } = await signInFriend();
-      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
 
       await resolveTarget(userId);
 
@@ -190,7 +192,7 @@ describe('per-athlete integrations', () => {
 
     it("builds the owner's tools from their saved settings, under the original Redis keys", async () => {
       const { userId } = await signInOwner();
-      await app.web.settings.setAnalysisRoutine(userId, { url: OWNER_ROUTINE, token: 'owner-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: OWNER_ROUTINE, token: 'owner-token' });
 
       await resolveTarget('owner');
       // Signed in but nothing saved: no TrainerRoad, and no Whoop until it's linked.
@@ -209,7 +211,7 @@ describe('per-athlete integrations', () => {
         trainerroad: { calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/saved', cacheScope: undefined },
         whoop: { clientId: 'whoop-client', tokenScope: undefined },
       });
-      expect(target?.routine).toBeDefined();
+      expect(target?.routines).toHaveLength(1);
     });
   });
 
@@ -218,7 +220,7 @@ describe('per-athlete integrations', () => {
       const { userId } = await signInFriend();
       expect(await resolveTarget(userId)).toBeNull();
 
-      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
       const target = await resolveTarget(userId);
       expect(target?.intervals).toEqual({ athleteId: 'i2' });
       // No Whoop linked: nothing to wait for.
@@ -228,7 +230,7 @@ describe('per-athlete integrations', () => {
 
       // The routine fires at the friend's URL with the friend's token.
       fetchStub.mockImplementationOnce(async () => new Response(null, { status: 200 }));
-      await target!.routine.fire('i100');
+      await target!.routines[0].client.fire('Intervals.icu activity i100 was uploaded.');
       const [url, init] = fetchStub.mock.calls.at(-1)!;
       expect(String(url)).toBe(FRIEND_ROUTINE);
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer friend-token');
@@ -236,7 +238,7 @@ describe('per-athlete integrations', () => {
 
     it('drops an athlete whose invite was withdrawn', async () => {
       const { userId } = await signInFriend();
-      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await app.web.directory.removeInvite(ATHLETES.friend.id);
 
       expect(await resolveTarget(userId)).toBeNull();
@@ -245,7 +247,7 @@ describe('per-athlete integrations', () => {
 
     it("gives the analysis the athlete's Whoop, so it can wait for the score", async () => {
       const { userId } = await signInFriend();
-      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await app.web.settings.saveWhoopConnection(userId, 200);
       app.web.invalidate(userId);
 
@@ -254,7 +256,7 @@ describe('per-athlete integrations', () => {
 
     it("drops an athlete's cached tools when their app scope changes", async () => {
       const { userId } = await signInFriend();
-      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
       await resolveTarget(userId);
       const before = registryConfigs.length;
       const res = await appFetch(`${BASE}/webhooks/intervals`, {
@@ -267,6 +269,23 @@ describe('per-athlete integrations', () => {
       // Built afresh on the next use.
       await resolveTarget(userId);
       expect(registryConfigs.length).toBe(before + 1);
+    });
+
+    it("doesn't queue uploads for an athlete whose only routines are Whoop's", async () => {
+      const { userId } = await signInFriend();
+      await app.web.routines.create(userId, {
+        name: 'Morning check-in',
+        trigger: 'whoop_recovery',
+        sports: [],
+        url: FRIEND_ROUTINE,
+        token: 'friend-token',
+      });
+      await appFetch(`${BASE}/webhooks/intervals`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type: 'ACTIVITY_UPLOADED', activity: { id: 'i200' } }] }),
+      });
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
     });
 
     it('queues uploads from athletes who have a routine', async () => {
@@ -283,9 +302,9 @@ describe('per-athlete integrations', () => {
       await deliver('i1', 'i099');
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
 
-      await app.web.settings.setAnalysisRoutine(userId, { url: FRIEND_ROUTINE, token: 'friend-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: FRIEND_ROUTINE, token: 'friend-token' });
       const owner = await signInOwner();
-      await app.web.settings.setAnalysisRoutine(owner.userId, { url: OWNER_ROUTINE, token: 'owner-token' });
+      await app.web.routines.create(owner.userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Cycling'], url: OWNER_ROUTINE, token: 'owner-token' });
       await deliver('i2', 'i201');
       await deliver('i1', 'i100');
       expect(queue.enqueueActivity.mock.calls).toEqual([
@@ -327,6 +346,28 @@ describe('per-athlete integrations', () => {
       expect(queue.enqueue).not.toHaveBeenCalled();
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
       expect(queue.nudgeAthlete).toHaveBeenCalledExactlyOnceWith(userId);
+    });
+
+    it('queues scored recoveries and sleeps only for athletes with a routine for them', async () => {
+      const { userId } = await signInFriend();
+      await app.web.settings.saveWhoopConnection(userId, 200);
+
+      expect((await deliver(200, 'recovery.updated', 'sleep-1')).status).toBe(200);
+      expect(queue.enqueueWhoop).not.toHaveBeenCalled();
+
+      await app.web.routines.create(userId, {
+        name: 'Morning check-in',
+        trigger: 'whoop_recovery',
+        sports: [],
+        url: FRIEND_ROUTINE,
+        token: 'friend-token',
+      });
+      await deliver(200, 'recovery.updated', 'sleep-2');
+      await deliver(200, 'sleep.updated', 'sleep-2');
+      expect(queue.enqueueWhoop.mock.calls).toEqual([[userId, 'recovery', 'sleep-2']]);
+      expect(queue.kick).toHaveBeenCalled();
+      // The sync still gets every event.
+      expect(syncQueue.enqueue).toHaveBeenCalledTimes(3);
     });
 
     it('still answers 200 when nudging the analysis fails', async () => {

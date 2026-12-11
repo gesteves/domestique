@@ -1,0 +1,93 @@
+import { describe, it, expect, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+// The server actions need a Next.js request; the list only passes them along.
+vi.mock('../../src/web/settings-actions.js', () => ({
+  deleteRoutine: vi.fn(),
+  saveRoutine: vi.fn(),
+  runRoutine: vi.fn(),
+}));
+
+import { RoutineList, type TriggerAvailability } from '../../src/components/routine-list.js';
+import type { SavedRoutine } from '../../src/users/routines.js';
+import type { RoutineRun } from '../../src/webhooks/routine-last-run.js';
+
+const ALL: TriggerAvailability = { activity_uploaded: null, whoop_recovery: null, whoop_sleep: null };
+
+const analysis: SavedRoutine = {
+  id: 'r1',
+  name: 'Workout analysis',
+  trigger: 'activity_uploaded',
+  sports: ['Cycling', 'Running', 'Swimming'],
+  url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
+  token: 'secret-token',
+};
+const morning: SavedRoutine = { ...analysis, id: 'r2', name: 'Morning check-in', trigger: 'whoop_recovery', sports: [] };
+
+function render(props: Partial<Parameters<typeof RoutineList>[0]> = {}): string {
+  const html = renderToStaticMarkup(
+    createElement(RoutineList, {
+      routines: [analysis, morning],
+      runs: new Map(),
+      unavailable: ALL,
+      whoopLinked: true,
+      offered: true,
+      isOwner: false,
+      ...props,
+    })
+  );
+  // Plain text, apostrophes included, for readable assertions.
+  return html.replace(/&#x27;/g, "'");
+}
+
+describe('RoutineList', () => {
+  it('says when each task runs and what it is waiting for, without its token', () => {
+    const html = render();
+    expect(html).toContain('Runs once for each ride, run or swim you upload to Intervals.icu.');
+    expect(html).toContain('Runs once a day, when Whoop scores your recovery.');
+    expect(html).toContain('Waiting for your next upload.');
+    expect(html).toContain('Waiting for Whoop to score your recovery.');
+    expect(html).toContain('Delete');
+    expect(html).toContain('Add task');
+    expect(html).not.toContain('secret-token');
+  });
+
+  it('calls a task for every sport one for each activity', () => {
+    const html = render({
+      routines: [{ ...analysis, sports: ['Cycling', 'Running', 'Swimming', 'Strength', 'Rowing', 'Hiking', 'Skiing', 'Other'] }],
+    });
+    expect(html).toContain('Runs once for each activity you upload to Intervals.icu.');
+  });
+
+  it('flags a rejected task and opens its form', () => {
+    const runs = new Map<string, RoutineRun>([['r1', { activityId: 'i100', at: '2026-12-11T14:00:00Z', outcome: 'rejected', status: 401 }]]);
+    const html = render({ runs });
+    expect(html).toContain('Needs attention');
+    expect(html).toContain('the task rejected its token. Paste a new token under Edit.');
+    expect(html).toMatch(/<details open=""[^>]*>\s*<summary[^>]*>Edit</);
+  });
+
+  it('asks to connect Whoop for a Whoop task without it', () => {
+    const html = render({ whoopLinked: false, unavailable: { ...ALL, whoop_recovery: 'Connect Whoop first.', whoop_sleep: 'Connect Whoop first.' } });
+    expect(html).toContain('Connect Whoop to run this task.');
+  });
+
+  it('invites a first task, with the form open', () => {
+    const html = render({ routines: [] });
+    expect(html).toContain('No tasks yet.');
+    expect(html).toMatch(/<details open=""[^>]*>\s*<summary[^>]*>Add task</);
+  });
+
+  it('stops offering to add tasks at the limit', () => {
+    const html = render({ routines: Array.from({ length: 10 }, (_, i) => ({ ...analysis, id: `r${i}` })) });
+    expect(html).toContain('You have 10 tasks, the most you can have.');
+    expect(html).not.toContain('Add task');
+  });
+
+  it("says when the server offers no triggers, and tells the owner how to turn them on", () => {
+    const html = render({ routines: [], offered: false, isOwner: true });
+    expect(html).toContain("Tasks aren't available on this server.");
+    expect(html).toContain('INTERVALS_WEBHOOK_SECRET');
+  });
+});
