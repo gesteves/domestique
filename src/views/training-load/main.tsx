@@ -65,17 +65,38 @@ function TrainingLoadView() {
   // own, slightly different dates.
   const loaded = useRef(new Map<Range, Output>());
 
+  const fetchingDaily = useRef(false);
+
   useEffect(() => {
     if (!view.output) return;
-    // The chart is always daily: when Claude asked for weekly rows, the server
-    // sends the daily ones alongside, out of the model's sight.
+    // The chart is always daily. When Claude asked for weekly rows, the server
+    // sends the daily ones alongside, out of the model's sight; a host that
+    // doesn't pass them on gets them fetched for the same dates instead.
     const daily = view.viewData?.daily as Row[] | undefined;
+    const weekly = !daily && !view.output.data && !!view.output.weeks;
     const output = daily ? { ...view.output, data: daily, weeks: undefined } : view.output;
     const initial = matchRange(output);
-    if (!loaded.current.has(initial)) loaded.current.set(initial, output);
-    setData(output);
     setRange((current) => current ?? initial);
-  }, [view.output, view.viewData]);
+    if (!weekly) {
+      if (!loaded.current.has(initial)) loaded.current.set(initial, output);
+      setData(output);
+      return;
+    }
+    if (!view.app || fetchingDaily.current) return;
+    fetchingDaily.current = true;
+    const { start_date, end_date } = view.output.period;
+    callTool<Output>(view.app, 'get_training_load_trends', { oldest: start_date, newest: end_date })
+      .then(({ output: dailyOutput }) => {
+        if (!loaded.current.has(initial)) loaded.current.set(initial, dailyOutput);
+        setData(dailyOutput);
+      })
+      .catch((e: Error) => {
+        // Better weekly points than no chart.
+        loaded.current.set(initial, output);
+        setData(output);
+        setError(e.message);
+      });
+  }, [view.output, view.viewData, view.app]);
 
   const load = (next: Range) => {
     if (!view.app) return;
