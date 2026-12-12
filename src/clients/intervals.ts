@@ -308,7 +308,7 @@ export interface AthleteCurveInfo {
   pace_models: NonNullable<IntervalsAthleteCurve['paceModels']>;
 }
 
-interface IntervalsSportSettings {
+export interface IntervalsSportSettings {
   id: number;
   athlete_id: string;
   types: string[];
@@ -925,6 +925,48 @@ const PACE_UNIT_DISTANCES: Record<string, { meters: number; suffix: string; seco
   SECS_500M: { meters: 500, suffix: '/500m', seconds: true },
 };
 
+/** Activity types whose sport settings stand for each sport. */
+const SPORT_SETTINGS_TYPES: Record<'cycling' | 'running' | 'swimming', string[]> = {
+  cycling: ['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide'],
+  running: ['Run', 'VirtualRun', 'TrailRun'],
+  swimming: ['Swim', 'OpenWaterSwim'],
+};
+
+/** Sport settings fields Domestique can change. */
+export interface SportSettingsUpdate {
+  ftp?: number;
+  indoor_ftp?: number;
+  lthr?: number;
+  max_hr?: number;
+  /** Speed in m/s, as Intervals.icu stores threshold pace */
+  threshold_pace?: number;
+}
+
+const PACE_SUFFIX_METERS: Record<string, number> = {
+  km: 1000,
+  mi: 1609.344,
+  '100m': 100,
+  '100yd': 91.44,
+  '100y': 91.44,
+};
+
+/**
+ * Parse a threshold pace ("4:15/km", "6:50/mi", "1:45/100m", "1:36/100yd",
+ * "95s/100m", or a bare "4:15" or "95" read in `paceUnits`) into a speed in
+ * m/s, as Intervals.icu stores it.
+ * @returns null when it doesn't parse or the units aren't a pace
+ */
+export function parseThresholdPace(input: string, paceUnits: string | undefined): number | null {
+  const match = input.trim().toLowerCase().match(/^(?:(\d{1,2}):)?(\d{1,2}(?:\.\d+)?)\s*s?\s*(?:\/\s*(km|mi|100m|100yd|100y))?$/);
+  if (!match) return null;
+  const [, minutes, seconds, suffix] = match;
+  if (minutes !== undefined && Number(seconds) >= 60) return null;
+  const totalSeconds = Number(minutes ?? 0) * 60 + Number(seconds);
+  const meters = suffix ? PACE_SUFFIX_METERS[suffix] : PACE_UNIT_DISTANCES[paceUnits ?? '']?.meters;
+  if (!meters || !(totalSeconds > 0)) return null;
+  return meters / totalSeconds;
+}
+
 /**
  * Format a speed (m/s, as Intervals.icu stores threshold pace) in the given
  * `pace_units`. For `NONE` or an unrecognized unit, the speed is shown as a
@@ -1006,10 +1048,13 @@ export class IntervalsClient {
       return profile.athlete.timezone ?? 'UTC';
     }, ATHLETE_SETTINGS_TTL_MS);
   }
-  private fetchSportSettingsCached = memoize(() =>
-    this.fetch<IntervalsSportSettings[]>('/sport-settings'),
-    ATHLETE_SETTINGS_TTL_MS
-  );
+  private fetchSportSettingsCached = this.buildSportSettingsCache();
+  private buildSportSettingsCache() {
+    return memoize(() =>
+      this.fetch<IntervalsSportSettings[]>('/sport-settings'),
+      ATHLETE_SETTINGS_TTL_MS
+    );
+  }
   private fetchUnitPreferencesCached = memoize(async () => {
     const athlete = await this.fetch<IntervalsAthleteData>('');
     return this.computeUnitPreferences(
@@ -1331,39 +1376,47 @@ export class IntervalsClient {
   }
 
   /**
+   * The raw sport settings entry Intervals.icu applies to a sport (the first
+   * one covering any of its activity types), with its numeric ID.
+   * @returns null when the athlete has none for that sport
+   */
+  async getRawSportSettingsForSport(sport: 'cycling' | 'running' | 'swimming'): Promise<IntervalsSportSettings | null> {
+    const activityTypes = SPORT_SETTINGS_TYPES[sport];
+    if (!activityTypes) return null;
+    const sportSettings = await this.getSportSettings();
+    return sportSettings.find((settings) => settings.types.some((t) => activityTypes.includes(t))) ?? null;
+  }
+
+  /**
    * Get sport settings for a specific sport.
    * @param sport - "cycling", "running", or "swimming"
    * @returns Sport settings, or null if not found
    */
   async getSportSettingsForSport(sport: 'cycling' | 'running' | 'swimming'): Promise<SportSettingsResponse | null> {
-    // Map sport names to Intervals.icu activity types
-    const sportTypeMap: Record<string, string[]> = {
-      cycling: ['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide'],
-      running: ['Run', 'VirtualRun', 'TrailRun'],
-      swimming: ['Swim', 'OpenWaterSwim'],
-    };
+    const settings = await this.getRawSportSettingsForSport(sport);
+    if (!settings) return null;
+    return { sport, types: settings.types, settings: this.normalizeSportSettings(settings) };
+  }
 
-    const activityTypes = sportTypeMap[sport];
-    if (!activityTypes) {
-      return null;
-    }
-
-    const sportSettings = await this.getSportSettings();
-
-    // Find the first sport settings that matches any of the activity types
-    for (const settings of sportSettings) {
-      if (settings.types.some(t => activityTypes.includes(t))) {
-        const normalized = this.normalizeSportSettings(settings);
-
-        return {
-          sport,
-          types: settings.types,
-          settings: normalized,
-        };
-      }
-    }
-
-    return null;
+  /**
+   * Change fields of one sport settings entry. Only the fields given are
+   * sent. With `recalcHrZones`, Intervals.icu recomputes the HR zone
+   * boundaries from the new LTHR or max HR. Past activities are not
+   * re-applied: they keep the FTP and zones they were analyzed with.
+   * Resets the cached settings, so later reads and zone lookups see the change.
+   */
+  async updateSportSettings(
+    settingsId: number,
+    changes: SportSettingsUpdate,
+    recalcHrZones: boolean
+  ): Promise<{ raw: IntervalsSportSettings; settings: SportSettings }> {
+    const raw = await this.putJson<IntervalsSportSettings>(
+      `/sport-settings/${encodeURIComponent(String(settingsId))}?recalcHrZones=${recalcHrZones}`,
+      changes,
+      { operation: 'update sport settings', resource: `sport settings ${settingsId}` }
+    );
+    this.fetchSportSettingsCached = this.buildSportSettingsCache();
+    return { raw, settings: this.normalizeSportSettings(raw) };
   }
 
   /**

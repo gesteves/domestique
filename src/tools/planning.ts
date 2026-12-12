@@ -1,9 +1,9 @@
 import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
-import { IntervalsClient } from '../clients/intervals.js';
+import { IntervalsClient, formatPaceFromSpeed, parseThresholdPace, type IntervalsSportSettings, type SportSettingsUpdate } from '../clients/intervals.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { addDaysToYMD, getTodayInTimezone, parseDateStringInTimezone, buildPeriod, type Period } from '../utils/tz.js';
-import { formatDistance, formatDuration, formatPercent } from '../utils/format-units.js';
+import { formatDistance, formatDuration, formatHR, formatPercent, formatPower } from '../utils/format-units.js';
 import {
   LOG_ACTIVITY_SPORT_TYPES,
   parseBloodPressure,
@@ -31,6 +31,7 @@ import {
   type RacePriority,
 } from '../utils/calendar-events.js';
 import type {
+  UpdateSportsSettingsResponse,
   PlannedWorkout,
   Annotation,
   Race,
@@ -48,7 +49,7 @@ import type {
   WeeklyTarget,
   PlanDayWeather,
 } from '../types/index.js';
-import type { GetUpcomingActivitiesInput } from './types.js';
+import type { GetUpcomingActivitiesInput, UpdateSportsSettingsInput } from './types.js';
 
 /**
  * Response type for upcoming activities — planned workouts, races, and annotations.
@@ -223,6 +224,27 @@ function sportFromIntervalsType(type: string): 'cycling' | 'running' | 'swimming
   if (/Run/i.test(type)) return 'running';
   if (/Ride|Cyclocross/i.test(type)) return 'cycling';
   return null;
+}
+
+const SPORT_SETTINGS_FIELDS = ['ftp', 'indoor_ftp', 'lthr', 'max_hr', 'threshold_pace'] as const;
+
+/** A sport setting's value as the athlete reads it. */
+function formatSportSetting(
+  field: (typeof SPORT_SETTINGS_FIELDS)[number],
+  value: number | undefined,
+  settings: IntervalsSportSettings
+): string | undefined {
+  if (value == null) return undefined;
+  switch (field) {
+    case 'ftp':
+    case 'indoor_ftp':
+      return formatPower(value);
+    case 'lthr':
+    case 'max_hr':
+      return formatHR(value);
+    case 'threshold_pace':
+      return formatPaceFromSpeed(value, settings.pace_units ?? 'MINS_KM');
+  }
 }
 
 export class PlanningTools {
@@ -892,6 +914,99 @@ export class PlanningTools {
     }
 
     return changes;
+  }
+
+  /**
+   * Change FTP, indoor FTP, LTHR, max HR or threshold pace for one sport.
+   * Only values that differ from the current ones are sent. Indoor FTP
+   * follows FTP when it was set to the same value; HR zones are recalculated
+   * when LTHR or max HR changes. Past activities aren't re-applied.
+   */
+  async updateSportsSettings(input: UpdateSportsSettingsInput): Promise<UpdateSportsSettingsResponse> {
+    const { sport } = input;
+    if (SPORT_SETTINGS_FIELDS.every((field) => input[field] === undefined)) {
+      throw new ToolInputError('Give at least one of ftp, indoor_ftp, lthr, max_hr or threshold_pace to change.');
+    }
+
+    const current = await this.intervals.getRawSportSettingsForSport(sport);
+    if (!current) {
+      throw new ToolInputError(
+        `There are no ${sport} settings in Intervals.icu to change. Add them under Settings → Sports in Intervals.icu first.`
+      );
+    }
+
+    const requested: SportSettingsUpdate = {
+      ftp: input.ftp,
+      indoor_ftp: input.indoor_ftp,
+      lthr: input.lthr,
+      max_hr: input.max_hr,
+    };
+    if (input.threshold_pace !== undefined) {
+      const speed = parseThresholdPace(input.threshold_pace, current.pace_units);
+      if (speed === null) {
+        throw new ToolInputError(
+          `Couldn't read threshold_pace "${input.threshold_pace}". Give it as m:ss with a unit, e.g. "4:15/km", "6:50/mi", "1:45/100m" or "1:36/100yd".`
+        );
+      }
+      requested.threshold_pace = speed;
+    }
+    // An indoor FTP set to the same value as FTP was tracking it; keep it
+    // tracking, or it's left behind at the old FTP.
+    if (
+      requested.ftp !== undefined &&
+      input.indoor_ftp === undefined &&
+      current.indoor_ftp != null &&
+      current.indoor_ftp === current.ftp
+    ) {
+      requested.indoor_ftp = requested.ftp;
+    }
+
+    const changes: SportSettingsUpdate = {};
+    for (const field of SPORT_SETTINGS_FIELDS) {
+      const value = requested[field];
+      if (value === undefined) continue;
+      const before = current[field];
+      const same = field === 'threshold_pace'
+        ? before != null && Math.abs(before - value) < 0.0005
+        : before === value;
+      if (!same) changes[field] = value;
+    }
+
+    const lthr = changes.lthr ?? current.lthr;
+    const maxHr = changes.max_hr ?? current.max_hr;
+    if (lthr != null && maxHr != null && maxHr < lthr) {
+      throw new ToolInputError(
+        `Max HR (${maxHr} bpm) can't be below LTHR (${lthr} bpm). Change both together if both moved.`
+      );
+    }
+
+    const changedFields = SPORT_SETTINGS_FIELDS.filter((field) => changes[field] !== undefined);
+    if (changedFields.length === 0) {
+      const unchanged = await this.intervals.getSportSettingsForSport(sport);
+      return {
+        sport,
+        changed: [],
+        hr_zones_recalculated: false,
+        settings: unchanged!.settings,
+        note: 'Nothing changed: the values given are the ones Intervals.icu already has.',
+      };
+    }
+
+    const recalcHrZones = changes.lthr !== undefined || changes.max_hr !== undefined;
+    const updated = await this.intervals.updateSportSettings(current.id, changes, recalcHrZones);
+
+    return {
+      sport,
+      changed: changedFields.map((field) => ({
+        field,
+        before: formatSportSetting(field, current[field], current),
+        after: formatSportSetting(field, updated.raw[field] ?? changes[field], updated.raw)!,
+      })),
+      hr_zones_recalculated: recalcHrZones,
+      settings: updated.settings,
+      note:
+        'Activities from now on use these settings. Past activities keep the FTP, thresholds and zones they were analyzed with, so their load and zones don\'t change.',
+    };
   }
 
   /**

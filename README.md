@@ -26,6 +26,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 ### Profile & Settings
 - `get_athlete_profile` - Athlete profile, unit preferences, age, location, seasons, gear, custom wellness fields, and Whoop body measurements.
 - `get_sports_settings` - FTP, zones, and thresholds per sport.
+- `update_sports_settings` - Change FTP, LTHR, max HR, or threshold pace for a sport, for activities from now on.
 
 ### Historical/Trends
 - `get_strain_history` - Whoop strain, steps, and activities over a date range.

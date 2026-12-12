@@ -27,7 +27,7 @@ export const powerCurveProgressHint: HintGenerator<PowerCurvesResponse> = (data)
   if (improvements.length > 0) {
     return (
       `Significant power improvements detected. Use get_sports_settings with sports=['cycling'] to check ` +
-      `if FTP and power zones should be updated based on these improvements.`
+      `if FTP should go up; if so, confirm the new value with the athlete, then set it with update_sports_settings.`
     );
   }
 
@@ -55,7 +55,7 @@ export const paceCurveProgressHint: HintGenerator<PaceCurvesResponse> = (data) =
     const sport = data.sport === 'swimming' ? 'swimming' : 'running';
     return (
       `Significant pace improvements detected. Use get_sports_settings with sports=['${sport}'] to check ` +
-      `if pace zones should be updated based on these improvements.`
+      `if threshold pace should be faster; if so, confirm the new value with the athlete, then set it with update_sports_settings.`
     );
   }
 

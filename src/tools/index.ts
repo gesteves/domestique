@@ -76,7 +76,7 @@ const STRAVA_LIMITATION_NOTE =
 const SCHEDULED_ORDERING_NOTE =
   'Scheduled workouts may not necessarily be in the order the user intends to do them; ask them for clarification if necessary.';
 import { HistoricalTools } from './historical.js';
-import type { CompareWorkoutsInput, GetActivityStreamsInput, GetEfficiencyTrendsInput, GetWorkoutDetailsInput } from './types.js';
+import type { CompareWorkoutsInput, GetActivityStreamsInput, GetEfficiencyTrendsInput, GetWorkoutDetailsInput, UpdateSportsSettingsInput } from './types.js';
 import { COMPARE_DEFAULT_LIMIT, COMPARE_DEFAULT_LOOKBACK_DAYS, COMPARE_MAX_LIMIT } from '../utils/workout-comparison.js';
 import { STREAM_CHANNELS, DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS } from '../utils/streams.js';
 import {
@@ -788,6 +788,23 @@ Options for other categories are refused. Only enter values the athlete gave. En
         }>;
         replace_existing_intervals?: boolean;
       }) => this.planningTools.setWorkoutIntervals(args),
+    });
+
+    register({
+      name: 'update_sports_settings',
+      title: 'Update Sport Settings',
+      description: `Change the athlete's FTP, indoor FTP, LTHR, max HR or threshold pace for cycling, running or swimming in Intervals.icu, after an FTP test, a TrainerRoad AI FTP Detection, a threshold test, or when the athlete gives a new value. **Confirm the new values with the athlete before calling.** Only values that differ from the current ones change. Power and pace zones follow FTP and threshold pace on their own; HR zones are recalculated when LTHR or max HR changes; indoor FTP follows FTP when it was set to the same value. Activities from now on use the new settings; past activities keep the ones they were analyzed with. Returns each change (before and after) and the updated settings with zones.`,
+      inputSchema: {
+        sport: z.enum(['cycling', 'running', 'swimming']).describe('Sport whose settings to change'),
+        ftp: z.number().int().min(50).max(600).optional().describe('New FTP, in watts'),
+        indoor_ftp: z.number().int().min(50).max(600).optional().describe('New indoor FTP, in watts, when it differs from FTP'),
+        lthr: z.number().int().min(80).max(220).optional().describe('New lactate threshold heart rate, in bpm'),
+        max_hr: z.number().int().min(100).max(230).optional().describe('New max heart rate, in bpm'),
+        threshold_pace: z.string().optional().describe('New threshold pace as m:ss with a unit, e.g. "4:15/km", "6:50/mi", "1:45/100m" or "1:36/100yd"; without a unit, it is read in the sport\'s own pace units'),
+      },
+      outputSchema: schemas.updateSportsSettingsOutputSchema,
+      annotations: MODIFIES_EXTERNAL,
+      handler: async (args: UpdateSportsSettingsInput) => this.planningTools.updateSportsSettings(args),
     });
 
     register({

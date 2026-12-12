@@ -100,3 +100,12 @@ export interface CompareWorkoutsInput {
   limit?: number;
   include_variants?: boolean;
 }
+
+export interface UpdateSportsSettingsInput {
+  sport: 'cycling' | 'running' | 'swimming';
+  ftp?: number;
+  indoor_ftp?: number;
+  lthr?: number;
+  max_hr?: number;
+  threshold_pace?: string;
+}

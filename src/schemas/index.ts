@@ -911,6 +911,18 @@ export const sportSettingsOutputSchema = {
   swimming: PerSportSettingsZ.nullable().optional().describe('Swimming settings. Present when "swimming" was requested (or when no sports filter was supplied); null if the athlete has no swimming settings configured'),
 } as const;
 
+export const updateSportsSettingsOutputSchema = {
+  sport: z.enum(['cycling', 'running', 'swimming']).describe('Sport whose settings were changed'),
+  changed: z.array(z.object({
+    field: z.enum(['ftp', 'indoor_ftp', 'lthr', 'max_hr', 'threshold_pace']).describe('Setting changed'),
+    before: z.string().optional().describe('Value before the change (absent when it was unset)'),
+    after: z.string().describe('Value after the change'),
+  }).passthrough()).describe('Settings that changed; empty when the values given were already set'),
+  hr_zones_recalculated: z.boolean().describe('Whether Intervals.icu recalculated the HR zones from the new LTHR or max HR'),
+  settings: SportSettingsZ.describe('The sport settings after the change, including zones'),
+  note: z.string().describe('What the change does and does not affect'),
+} as const;
+
 export const strainHistoryOutputSchema = {
   period: periodField,
   strain: z.array(StrainDataZ).describe('Daily Whoop strain for the requested date range, including activities logged in the Whoop app. Sorted oldest to newest'),

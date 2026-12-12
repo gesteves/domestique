@@ -2265,3 +2265,17 @@ export interface CompareWorkoutsResponse {
   };
   whoop_unavailable?: boolean;
 }
+
+export interface SportSettingsChange {
+  field: 'ftp' | 'indoor_ftp' | 'lthr' | 'max_hr' | 'threshold_pace';
+  before?: string;
+  after: string;
+}
+
+export interface UpdateSportsSettingsResponse {
+  sport: 'cycling' | 'running' | 'swimming';
+  changed: SportSettingsChange[];
+  hr_zones_recalculated: boolean;
+  settings: SportSettings;
+  note: string;
+}
