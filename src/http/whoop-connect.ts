@@ -93,12 +93,18 @@ export function createWhoopConnect(deps: WhoopConnectDeps) {
         const whoopUserId = await fetchWhoopUserId(tokens.accessToken);
         const linkedTo = await deps.settings.userForWhoopUser(whoopUserId);
         if (linkedTo && linkedTo !== principal.userId) {
-          await revokeWhoopAccess(tokens.accessToken);
+          // Just drop the new tokens: revoking them would end the app's
+          // access for that Whoop account, the other athlete's link included.
           return settingsRedirect('in_use');
         }
-        const stored = await storeWhoopTokens(tokens, redisScope(principal));
-        if (!stored.success) throw new Error('Whoop tokens could not be saved to Redis');
+        // The link first: its unique Whoop user ID settles a race with another
+        // athlete linking the same account before any tokens are written.
         await deps.settings.saveWhoopConnection(principal.userId, whoopUserId);
+        const stored = await storeWhoopTokens(tokens, redisScope(principal));
+        if (!stored.success) {
+          await deps.settings.removeWhoopConnection(principal.userId);
+          throw new Error('Whoop tokens could not be saved to Redis');
+        }
         deps.onChanged(principal.key);
         logInfo('WhoopConnect', `Whoop connected for ${principal.isOwner ? 'the owner' : `athlete ${principal.athleteId}`}`);
         return settingsRedirect('connected');

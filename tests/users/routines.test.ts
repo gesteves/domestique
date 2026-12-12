@@ -68,6 +68,13 @@ describe('RoutineStore', () => {
     expect((await store.create('u2', analysis)).status).toBe('created');
   });
 
+  it(`never goes past ${MAX_ROUTINES}, even with several adds at once`, async () => {
+    for (let i = 0; i < MAX_ROUTINES - 1; i++) await store.create('u1', analysis);
+    const results = await Promise.all([1, 2, 3].map(() => store.create('u1', analysis)));
+    expect(results.filter((r) => r.status === 'created')).toHaveLength(1);
+    expect(await store.list('u1')).toHaveLength(MAX_ROUTINES);
+  });
+
   it('updates a routine, keeping the saved token when none is given', async () => {
     const created = await store.create('u1', analysis);
     if (created.status !== 'created') throw new Error('not created');

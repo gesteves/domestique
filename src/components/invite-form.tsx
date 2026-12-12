@@ -31,7 +31,7 @@ export function InviteForm() {
             spellcheck={false}
             placeholder="i12345"
           ></wa-input>
-          <wa-input suppressHydrationWarning label="Note (optional)" hint="Only you see it." name="note" autocomplete="off"></wa-input>
+          <wa-input suppressHydrationWarning label="Note (optional)" hint="Only you see it." name="note" maxlength={200} autocomplete="off"></wa-input>
         </form>
         <FormButtons formId={formId} label="Invite" icon="user-plus" pending={pending} />
       </div>

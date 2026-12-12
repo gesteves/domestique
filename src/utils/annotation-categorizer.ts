@@ -16,7 +16,7 @@ import { logWarn, logApiCall } from './logger.js';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import type { AnnotationCategory } from '../types/index.js';
-import { getClassifierModel } from './classifier-model.js';
+import { getClassifierModel, CLASSIFIER_REQUEST_OPTIONS } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
 import { redisGetJson, redisSetJson } from './redis.js';
 
@@ -92,7 +92,7 @@ export async function categorizeAnnotation(
       output_config: {
         format: zodOutputFormat(CategorySchema),
       },
-    });
+    }, CLASSIFIER_REQUEST_OPTIONS);
     category = message.parsed_output?.category ?? null;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

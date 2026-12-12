@@ -87,7 +87,12 @@ export class RoutineStore {
     return saved ?? null;
   }
 
-  /** Add a routine, unless the athlete already has {@link MAX_ROUTINES}. */
+  /**
+   * Add a routine, unless the athlete already has {@link MAX_ROUTINES}. Two
+   * adds at once can both pass the first count, so the new row is checked
+   * again once it's in: it stays only if it's among the athlete's first
+   * {@link MAX_ROUTINES} by rowid, which settles a race the same way for both.
+   */
   async create(userId: string, input: RoutineInput): Promise<CreateRoutineResult> {
     if (!input.token) return { status: 'no_token' };
     const [{ total }] = await this.db.select({ total: count() }).from(routine).where(eq(routine.userId, userId));
@@ -104,7 +109,15 @@ export class RoutineStore {
         url: input.url,
         token,
       })
-      .returning({ id: routine.id });
+      .returning({ id: routine.id, rowid: sql<number>`rowid` });
+    const [{ upTo }] = await this.db
+      .select({ upTo: count() })
+      .from(routine)
+      .where(and(eq(routine.userId, userId), sql`rowid <= ${row.rowid}`));
+    if (upTo > MAX_ROUTINES) {
+      await this.db.delete(routine).where(eq(routine.id, row.id));
+      return { status: 'limit' };
+    }
     return { status: 'created', id: row.id };
   }
 

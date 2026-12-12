@@ -13,6 +13,7 @@ describe('PlanningTools activity writes', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2024-12-15T12:00:00Z'));
     intervals = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
+    vi.mocked(intervals.isOwnActivity).mockResolvedValue(true);
     vi.mocked(intervals.getAthleteTimezone).mockResolvedValue('UTC');
     vi.mocked(intervals.getAthleteTimezoneStrict).mockResolvedValue('UTC');
     tools = new PlanningTools(intervals, null);
@@ -20,6 +21,22 @@ describe('PlanningTools activity writes', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  describe("another athlete's activity", () => {
+    it('is refused by every activity write tool, before anything is written', async () => {
+      vi.mocked(intervals.isOwnActivity).mockResolvedValue(false);
+
+      await expect(tools.addActivityComment({ activity_id: 'i9', comment: 'Nice' })).rejects.toThrow('belongs to another athlete');
+      await expect(tools.updateActivity({ activity_id: 'i9', name: 'Mine now' })).rejects.toThrow('belongs to another athlete');
+      await expect(
+        tools.setWorkoutIntervals({ activity_id: 'i9', intervals: [{ start_time: 0, end_time: 60, type: 'WORK' }] })
+      ).rejects.toThrow('belongs to another athlete');
+
+      expect(intervals.addActivityComment).not.toHaveBeenCalled();
+      expect(intervals.updateActivity).not.toHaveBeenCalled();
+      expect(intervals.updateActivityIntervals).not.toHaveBeenCalled();
+    });
   });
 
   describe('addActivityComment', () => {

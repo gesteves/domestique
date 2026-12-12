@@ -32,6 +32,14 @@ function isNumericSeries(arr: unknown[]): boolean {
   return hasNumber;
 }
 
+/** The key of a stream channel's samples (see utils/streams.ts). */
+const SERIES_KEY = 'values';
+
+/** Whether a value is a non-empty array of nothing but nulls. */
+function isAllNull(value: unknown): value is null[] {
+  return Array.isArray(value) && value.length > 0 && value.every((item) => item === null);
+}
+
 /**
  * Recursively removes null and undefined values from an object or array.
  * This reduces token usage and lets schemas mark fields optional rather than
@@ -56,7 +64,9 @@ export function removeNullFields<T>(obj: T): T {
     const cleaned: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj)) {
       if (value !== null && value !== undefined) {
-        cleaned[key] = removeNullFields(value);
+        // A stream channel's `values` keep their length even when the
+        // window recorded nothing: they line up index by index with the others.
+        cleaned[key] = key === SERIES_KEY && isAllNull(value) ? value : removeNullFields(value);
       }
     }
     return cleaned as T;

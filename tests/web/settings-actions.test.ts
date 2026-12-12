@@ -74,3 +74,22 @@ describe('settings actions', () => {
     expect(result.started).toBeNull();
   });
 });
+
+describe('admin actions', () => {
+  it("drops a withdrawn athlete's cached tools", async () => {
+    const { withdrawInvite } = await import('../../src/web/admin-actions.js');
+    const invited = new Set(['i2']);
+    const directory = {
+      principalForAthlete: vi.fn(async (id: string) => (invited.has(id) ? { key: 'user-2', athleteId: id, isOwner: false } : null)),
+      removeInvite: vi.fn(async (id: string) => void invited.delete(id)),
+    };
+    const invalidate = vi.fn();
+    session.web = { directory, invalidate };
+    session.viewer = { userId: 'owner', name: 'Owner', principal: { key: 'owner', athleteId: 'i1', isOwner: true } };
+
+    await withdrawInvite(form({ athleteId: 'i2' }));
+
+    expect(directory.removeInvite).toHaveBeenCalledWith('i2');
+    expect(invalidate).toHaveBeenCalledWith('user-2');
+  });
+});

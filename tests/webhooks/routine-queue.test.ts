@@ -141,10 +141,33 @@ describe('RoutineQueue', () => {
       skipExpensiveCalls: true,
     });
     expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
-    expect(await redis.get(firedKey('r1', 'i100'))).toBe('w1');
+    expect(await redis.get(firedKey('r1', 'i100'))).toBe('done:w1');
     expect(redis.ttls.get(firedKey('r1', 'i100'))).toBe(30 * 24 * 60 * 60);
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
     expect(await redis.get(metaKey('w1'))).toBeNull();
+  });
+
+  it('starts a routine again when its fired key was left pending by an attempt that died', async () => {
+    const t = setup();
+    // Set long before "now", and never marked done.
+    await redis.set(firedKey('r1', 'i100'), 'pending:0:w1');
+    await t.queue.enqueue('w1');
+    await t.queue.sweep();
+
+    expect(t.routine.fire).toHaveBeenCalledOnce();
+    expect(await redis.get(firedKey('r1', 'i100'))).toBe('done:w1');
+  });
+
+  it("doesn't start a routine whose fired key is done, recently pending, or in the old bare format", async () => {
+    for (const value of ['done:w0', `pending:${START + HOUR - 60_000}:w0`, 'w0']) {
+      redis.strings.clear();
+      redis.zsets.clear();
+      const t = setup();
+      await redis.set(firedKey('r1', 'i100'), value);
+      await t.queue.enqueue('w1');
+      await t.queue.sweep();
+      expect(t.routine.fire).not.toHaveBeenCalled();
+    }
   });
 
   it('drops a Whoop workout when the target has no Whoop client, as in sign-in mode', async () => {
@@ -294,7 +317,7 @@ describe('RoutineQueue', () => {
 
     await sweepWhenDue(t);
     expect(t.routine.fire).toHaveBeenCalledTimes(2);
-    expect(await redis.get(firedKey('r1', 'i100'))).toBe('w1');
+    expect(await redis.get(firedKey('r1', 'i100'))).toBe('done:w1');
   });
 
   it.each([401, 403, 404])('releases the fired key and drops the workout on a %i', async (status) => {
@@ -347,8 +370,8 @@ describe('RoutineQueue', () => {
 
       expect(t.routine.fire).toHaveBeenCalledOnce();
       // The env routine keeps the fired key it always had.
-      expect(await redis.get(firedKey(null, 'i100'))).toBe('w1');
-      expect(await redis.get('workout_analysis:fired:i100')).toBe('w1');
+      expect(await redis.get(firedKey(null, 'i100'))).toBe('done:w1');
+      expect(await redis.get('workout_analysis:fired:i100')).toBe('done:w1');
       expect([...redis.strings.keys()].filter((k) => k.startsWith('routine:last:'))).toEqual([]);
     });
 
@@ -430,7 +453,7 @@ describe('RoutineQueue', () => {
       expect(t.intervals.getOwnActivitySummary).toHaveBeenCalledWith('i100');
       expect(t.whoop.getWorkoutById).not.toHaveBeenCalled();
       expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
-      expect(await redis.get(firedKey('r1', 'i100'))).toBe(member);
+      expect(await redis.get(firedKey('r1', 'i100'))).toBe(`done:${member}`);
       expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
       expect(await redis.get(metaKey(member))).toBeNull();
     });
@@ -772,7 +795,7 @@ describe('RoutineQueue', () => {
       expect(morning.fire).toHaveBeenCalledExactlyOnceWith(whoopRecoveryMessage(SCORED), '2026-07-08');
       expect(sleepy.fire).not.toHaveBeenCalled();
       expect(t.routine.fire).not.toHaveBeenCalled();
-      expect(await redis.get(firedKey('m1', '2026-07-08'))).toBe(recoveryMember);
+      expect(await redis.get(firedKey('m1', '2026-07-08'))).toBe(`done:${recoveryMember}`);
       expect(await lastRun('m1')).toMatchObject({ date: '2026-07-08', outcome: 'started' });
 
       // Whoop sends the event again, or for an edited sleep: once a day.

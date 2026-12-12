@@ -1110,8 +1110,22 @@ describe('PlanningTools sync operations', () => {
       expect(result.runs_to_sync[0].tr_description).toBe('30min Easy RPE4');
     });
 
-    it('should handle errors during orphan deletion', async () => {
+    it('keeps synced runs when TrainerRoad returns no workouts at all', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
+        { id: 101, uid: 'uid-101', name: 'Easy Run', external_id: 'tr-1', tags: ['domestique'] },
+      ]);
+
+      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+      expect(result.orphans_deleted).toBe(0);
+      expect(result.errors[0]).toContain('TrainerRoad returned no workouts at all');
+    });
+
+    it('should handle errors during orphan deletion', async () => {
+      // A ride keeps the feed from looking empty.
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([{ ...trRuns[0], id: 'tr-ride', sport: 'Cycling' }]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
           id: 101,

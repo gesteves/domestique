@@ -662,7 +662,7 @@ describe('IntervalsClient', () => {
       });
 
       await expect(client.getActivities('2024-12-14', '2024-12-15'))
-        .rejects.toThrow('Authentication failed with Intervals.icu');
+        .rejects.toThrow("Intervals.icu didn't accept Domestique's access");
     });
 
     it('should handle empty response', async () => {
@@ -730,6 +730,19 @@ describe('IntervalsClient', () => {
       expect(result[0].distance).toBeUndefined();
       expect(result[0].average_power).toBeUndefined();
       expect(result[0].average_heart_rate).toBeUndefined();
+    });
+  });
+
+  describe('isOwnActivity', () => {
+    const respond = (body: object) => mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(body) });
+
+    it("is true for the athlete's own activity, in either ID form, and false for another's", async () => {
+      respond({ id: 'i200', icu_athlete_id: 'i12345' });
+      expect(await client.isOwnActivity('i200')).toBe(true);
+      respond({ id: 'i200', icu_athlete_id: '12345' });
+      expect(await client.isOwnActivity('i200')).toBe(true);
+      respond({ id: 'i200', icu_athlete_id: 'i999' });
+      expect(await client.isOwnActivity('i200')).toBe(false);
     });
   });
 

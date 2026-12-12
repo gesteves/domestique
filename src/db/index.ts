@@ -14,6 +14,9 @@ export type Database = LibSQLDatabase<typeof schema> & { $client: Client };
  * `src/db/migrations/` under the project root; `next.config.ts` adds that
  * folder to the standalone output), and in scripts compiled to `dist/`.
  */
+/** How long a write waits out another connection's lock before failing. */
+const BUSY_TIMEOUT_MS = 5000;
+
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
 
 /**
@@ -21,7 +24,9 @@ const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations
  * in production, `:memory:` in tests.
  */
 export function createDatabase(url: string): Database {
-  const client = createClient({ url });
+  // The client pools connections, and a PRAGMA only reaches the one that
+  // ran it: the busy timeout has to be a client option to cover them all.
+  const client = createClient({ url, timeout: BUSY_TIMEOUT_MS });
   return drizzle(client, { schema }) as Database;
 }
 
@@ -40,10 +45,10 @@ export function openDatabaseFile(path: string): Database {
  * run on every boot.
  */
 export async function migrateDatabase(db: Database): Promise<void> {
-  // WAL lets reads proceed during a write; the busy timeout waits out a
-  // concurrent writer instead of failing.
+  // WAL lets reads proceed during a write, and is a property of the file, so
+  // setting it once covers every connection. (The busy timeout is a client
+  // option, above; libsql turns foreign keys on for each connection.)
   await db.$client.execute('PRAGMA journal_mode = WAL');
-  await db.$client.execute('PRAGMA busy_timeout = 5000');
   await db.$client.execute('PRAGMA foreign_keys = ON');
   await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
 }
