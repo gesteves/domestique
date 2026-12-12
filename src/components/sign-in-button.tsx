@@ -29,7 +29,8 @@ export function SignInButton({
     const { error } = await authClient.signIn.social({
       provider: 'intervals',
       callbackURL: resumesAuthorization ? `/api/auth/oauth2/authorize${search}` : callbackURL,
-      errorCallbackURL: '/login',
+      // An error comes back to the login page, still on its way to the same place.
+      errorCallbackURL: callbackURL === '/settings' ? '/login' : `/login?next=${encodeURIComponent(callbackURL)}`,
     });
     if (error) setPending(false);
   };

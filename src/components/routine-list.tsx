@@ -3,12 +3,15 @@ import type { SavedRoutine, RoutineTrigger } from '../users/routines.js';
 import { INTERVALS_SPORTS, SPORT_GROUPS } from '../users/activity-types.js';
 import { MAX_ROUTINES } from '../users/routines.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
+import type { TriggerAvailability } from '../web/task-availability.js';
 import { deleteRoutine, setRoutinePaused } from '../web/settings-actions.js';
 import { ActivityLink } from './activity-link.js';
 import { ActionButton, ConfirmButton, FormDialog } from './confirm-button.js';
 import { LocalDate } from './local-date.js';
-import { RoutineForm, RunRoutineForm } from './routine-forms.js';
+import { RoutineForm, RunRoutineForm, type RoutineFormValues } from './routine-forms.js';
 import { Actions, EmptyState, ServiceList, ServiceRow, type Status } from './ui.js';
+
+export type { TriggerAvailability };
 
 /** "a", "a or b", "a, b or c". */
 function either(words: string[]): string {
@@ -107,8 +110,20 @@ function LastRun({ trigger, run, now }: { trigger: RoutineTrigger; run: RoutineR
   }
 }
 
-/** Why each trigger can't be picked here, or null when it can. */
-export type TriggerAvailability = Record<RoutineTrigger, string | null>;
+/** What the edit form starts with: everything but the token. */
+export function routineFormValues(routine: SavedRoutine): RoutineFormValues {
+  return {
+    id: routine.id,
+    name: routine.name,
+    trigger: routine.trigger,
+    sports: routine.sports,
+    waitForWhoop: routine.waitForWhoop,
+    url: routine.url ?? '',
+    hasToken: !routine.needsSetup && !routine.tokenUnreadable,
+  };
+}
+
+
 
 function RoutineRow({
   routine,
@@ -127,6 +142,9 @@ function RoutineRow({
   if (routine.paused) {
     status = 'paused';
     problem = <p>Paused. Domestique won't start it until you resume it.</p>;
+  } else if (routine.needsSetup) {
+    status = 'attention';
+    problem = <p>Claude added this task. Add its trigger URL and token under Edit to finish setting it up.</p>;
   } else if (routine.tokenUnreadable) {
     status = 'attention';
     problem = <p>Domestique can't read this task's saved token, so the task won't run. Paste a new token under Edit.</p>;
@@ -146,23 +164,18 @@ function RoutineRow({
       <p className="text-muted">{triggerSentence(routine, whoopLinked)}</p>
       {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
       <Actions>
-        <FormDialog trigger={{ label: 'Run now', icon: 'play' }} label={`Run ${routine.name}`}>
-          <RunRoutineForm routineId={routine.id} trigger={routine.trigger} />
-        </FormDialog>
+        {!routine.needsSetup && (
+          <FormDialog trigger={{ label: 'Run now', icon: 'play' }} label={`Run ${routine.name}`}>
+            <RunRoutineForm routineId={routine.id} trigger={routine.trigger} />
+          </FormDialog>
+        )}
         <FormDialog
           // A refused run is fixed under Edit, so it's the button to press (unless Resume is).
-          trigger={{ label: 'Edit', icon: 'pen', variant: !routine.paused && (routine.tokenUnreadable || run?.outcome === 'rejected') ? 'brand' : 'neutral' }}
+          trigger={{ label: 'Edit', icon: 'pen', variant: !routine.paused && (routine.needsSetup || routine.tokenUnreadable || run?.outcome === 'rejected') ? 'brand' : 'neutral' }}
           label={`Edit ${routine.name}`}
         >
           <RoutineForm
-            routine={{
-              id: routine.id,
-              name: routine.name,
-              trigger: routine.trigger,
-              sports: routine.sports,
-              waitForWhoop: routine.waitForWhoop,
-              url: routine.url,
-            }}
+            routine={routineFormValues(routine)}
             unavailable={unavailable}
             whoopLinked={whoopLinked}
           />

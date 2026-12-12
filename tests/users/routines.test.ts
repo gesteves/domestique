@@ -55,7 +55,7 @@ describe('RoutineStore', () => {
     ]);
 
     const rows = await db.select().from(routine);
-    expect(rows.every((row) => !row.token.includes('tok-'))).toBe(true);
+    expect(rows.every((row) => !row.token!.includes('tok-'))).toBe(true);
   });
 
   it('needs a token for a new routine', async () => {
@@ -87,6 +87,33 @@ describe('RoutineStore', () => {
 
     await store.update('u1', created.id, { ...analysis, waitForWhoop: false });
     expect((await store.get('u1', created.id))?.waitForWhoop).toBe(false);
+  });
+
+  it('adds a draft with no URL or token, which no trigger starts until it has both', async () => {
+    const { url: _url, token: _token, ...fields } = analysis;
+    const created = await store.create('u1', fields);
+    if (created.status !== 'created') throw new Error('not created');
+
+    expect(await store.get('u1', created.id)).toMatchObject({ url: null, token: '', needsSetup: true, tokenUnreadable: false });
+    expect(await store.active('u1')).toEqual([]);
+    const [row] = await db.select().from(routine);
+    expect([row.url, row.token]).toEqual([null, null]);
+
+    // A change without them keeps it a draft; the athlete's URL and token finish it.
+    await store.update('u1', created.id, { ...fields, name: 'Ride notes' });
+    expect(await store.get('u1', created.id)).toMatchObject({ name: 'Ride notes', needsSetup: true });
+    await store.update('u1', created.id, { ...fields, url: URL_1, token: 'tok-1' });
+    expect(await store.get('u1', created.id)).toMatchObject({ url: URL_1, token: 'tok-1', needsSetup: false });
+    expect((await store.active('u1')).map((r) => r.id)).toEqual([created.id]);
+  });
+
+  it('keeps the saved URL and token when a change leaves them out', async () => {
+    const created = await store.create('u1', analysis);
+    if (created.status !== 'created') throw new Error('not created');
+    const { url: _url, token: _token, ...fields } = analysis;
+
+    await store.update('u1', created.id, { ...fields, trigger: 'whoop_sleep' });
+    expect(await store.get('u1', created.id)).toMatchObject({ trigger: 'whoop_sleep', url: URL_1, token: 'tok-1', needsSetup: false });
   });
 
   it('pauses and resumes a routine, leaving it out of its trigger while paused', async () => {

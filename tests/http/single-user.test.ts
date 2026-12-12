@@ -119,6 +119,8 @@ describe('single-user mode', () => {
           trainerroad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
         })
       );
+      // No database, so no routine or settings tools.
+      expect(vi.mocked(ToolRegistry).mock.calls[0][0]).not.toHaveProperty('settings');
     });
   });
 

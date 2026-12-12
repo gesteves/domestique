@@ -15,18 +15,43 @@ const MAX_TOKEN_LENGTH = 1000;
  */
 export const SAVED_TOKEN_MASK = '\u2022'.repeat(12);
 
+/** A task's fields other than its trigger URL and token, before they're checked. */
+export interface RoutineFields {
+  name: string;
+  trigger: string;
+  sports: readonly string[];
+  waitForWhoop: boolean;
+}
+
+/**
+ * A task's name, trigger and sports, checked: the rules the form and the MCP
+ * tools share. Sports that aren't Intervals.icu types are dropped.
+ * @returns the fields to save, or what to fix, in words.
+ */
+export function validateRoutineFields(fields: RoutineFields): Omit<RoutineInput, 'url' | 'token'> | string {
+  const name = fields.name.trim();
+  if (!name) return 'Give the task a name.';
+  if (name.length > MAX_NAME_LENGTH) return `Keep the name under ${MAX_NAME_LENGTH} characters.`;
+  if (!(ROUTINE_TRIGGERS as readonly string[]).includes(fields.trigger)) return 'Choose what starts the task.';
+  const trigger = fields.trigger as RoutineTrigger;
+  const sports = sortSports(fields.sports);
+  if (trigger === 'activity_uploaded' && sports.length === 0) return 'Pick at least one sport.';
+  return { name, trigger, sports, waitForWhoop: trigger === 'activity_uploaded' && fields.waitForWhoop };
+}
+
 /**
  * The task form's fields, checked.
  * @returns the routine to save, or what to fix, in words.
  */
 export function readRoutineForm(form: FormData): RoutineInput | string {
-  const name = String(form.get('name') ?? '').trim();
-  if (!name) return 'Give the task a name.';
-  if (name.length > MAX_NAME_LENGTH) return `Keep the name under ${MAX_NAME_LENGTH} characters.`;
-  const trigger = String(form.get('trigger') ?? '');
-  if (!(ROUTINE_TRIGGERS as readonly string[]).includes(trigger)) return 'Choose what starts the task.';
-  const sports = sortSports(form.getAll('sports').map(String));
-  if (trigger === 'activity_uploaded' && sports.length === 0) return 'Pick at least one sport.';
+  const fields = validateRoutineFields({
+    name: String(form.get('name') ?? ''),
+    trigger: String(form.get('trigger') ?? ''),
+    sports: form.getAll('sports').map(String),
+    // A checked box sends its value; an unchecked one sends nothing.
+    waitForWhoop: form.has('waitForWhoop'),
+  });
+  if (typeof fields === 'string') return fields;
   const rawUrl = String(form.get('url') ?? '');
   const url = rawUrl.length <= MAX_URL_LENGTH ? parseRoutineUrl(rawUrl) : null;
   if (!url) return "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code; it ends in /fire.";
@@ -36,7 +61,5 @@ export function readRoutineForm(form: FormData): RoutineInput | string {
   if (token.includes('\u2022') || token.length > MAX_TOKEN_LENGTH) {
     return "That isn't a token. Clear the field and paste the trigger's token from Claude Code, or leave it as it was to keep the saved one.";
   }
-  // A checked box sends its value; an unchecked one sends nothing.
-  const waitForWhoop = trigger === 'activity_uploaded' && form.has('waitForWhoop');
-  return { name, trigger: trigger as RoutineTrigger, sports, waitForWhoop, url, token: token || undefined };
+  return { ...fields, url, token: token || undefined };
 }

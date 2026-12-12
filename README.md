@@ -54,6 +54,15 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `update_calendar_event` - Update a Domestique-created calendar entry.
 - `delete_calendar_event` - Delete a Domestique-created calendar entry.
 
+### Routines & Settings (sign-in mode)
+- `list_routines` - Your Claude Code tasks, with their trigger, sports, status, and last run.
+- `create_routine` - Add a task, then finish it by pasting its trigger URL and token on the page it links to (tools never see them).
+- `update_routine` - Change a task's name, trigger, sports, or whether it waits for Whoop Strain.
+- `pause_routine` / `resume_routine` - Stop a task from running, or let it run again.
+- `delete_routine` - Delete a task (it stays in Claude Code).
+- `run_routine` - Run a task now on an activity or the latest sleep, to try out changes.
+- `set_trainerroad_calendar` / `remove_trainerroad_calendar` - Save or remove your TrainerRoad calendar feed.
+
 ### Analysis
 - `get_training_load_trends` - CTL, ATL, TSB, ramp rate, ACWR, and estimated FTP by sport over time, daily or weekly, projected forward from planned workouts.
 - `get_workout_details` - All details for one workout: intervals, notes, weather, zones, and matched Whoop strain, plus stats for any section of it and power vs. heart rate.
@@ -156,6 +165,8 @@ On `/settings`, each athlete copies the connector URL, sees and disconnects the 
 | An activity uploaded to Intervals.icu | Once per activity, for the sports the task picks, within two days of the activity: as soon as it's uploaded, or, with **Wait for Whoop Strain** (for athletes with Whoop), once Whoop has scored the workout, or after an hour |
 | Whoop scores a recovery | Once a day |
 | Whoop scores a main sleep | Once a day (naps don't count) |
+
+Claude can manage tasks too, through the routine tools above. A task Claude adds has no trigger URL or token, since tools never see them: Claude gives you a link to the task's page (`/settings/tasks/<id>`), and the task doesn't run until you paste them there.
 
 Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when each task last ran or why it didn't. The feed URL and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
 

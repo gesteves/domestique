@@ -31,6 +31,7 @@ const saved: SavedRoutine = {
   paused: false,
   url: URL_,
   token: '',
+  needsSetup: false,
   tokenUnreadable: true,
 };
 
@@ -65,6 +66,22 @@ describe('settings actions', () => {
     );
     expect(result).toEqual({ saved: false, error: "Domestique can't read the saved token. Paste the trigger's token again." });
     expect(routines.update).not.toHaveBeenCalled();
+  });
+
+  it('asks for the token when finishing a task Claude added', async () => {
+    routines.get.mockResolvedValue({ ...saved, url: null, needsSetup: true, tokenUnreadable: false });
+    const result = await saveRoutine(
+      { saved: false, error: null },
+      form({ routineId: 'r1', name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: URL_, token: '' })
+    );
+    expect(result).toEqual({ saved: false, error: "Add the trigger's token." });
+    expect(routines.update).not.toHaveBeenCalled();
+  });
+
+  it("won't run a task Claude added until it has its URL and token", async () => {
+    routines.get.mockResolvedValue({ ...saved, url: null, needsSetup: true, tokenUnreadable: false });
+    const result = await runRoutine({ error: null, needsPermission: false, started: null }, form({ routineId: 'r1', activityId: '' }));
+    expect(result.error).toBe("This task doesn't have its trigger URL and token yet. Add them under Edit.");
   });
 
   it("won't run a task whose saved token can't be read", async () => {

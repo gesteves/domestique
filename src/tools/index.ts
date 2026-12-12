@@ -12,6 +12,9 @@ import {
   GoogleTimezoneClient,
 } from '../clients/index.js';
 import { CurrentTools } from './current.js';
+import { SettingsTools, type CreateRoutineArgs, type SettingsToolsConfig, type UpdateRoutineArgs } from './settings.js';
+import { ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routine-fields.js';
+import { INTERVALS_SPORTS } from '../users/activity-types.js';
 
 // Common annotation presets for tool categories. All four hints are set
 // explicitly on every preset so MCP clients (e.g. MCP Inspector) don't fall
@@ -42,12 +45,29 @@ const MODIFIES_EXTERNAL: ToolAnnotations = {
   openWorldHint: true,
 };
 
+// The same, for Domestique's own data (routines, settings): no outside
+// service is involved, so the world is closed.
+const LOCAL_READ_ONLY: ToolAnnotations = { ...READ_ONLY, openWorldHint: false };
+const LOCAL_CREATES: ToolAnnotations = { ...CREATES_EXTERNAL, openWorldHint: false };
+const LOCAL_MODIFIES: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const LOCAL_DESTRUCTIVE: ToolAnnotations = { ...DESTRUCTIVE, openWorldHint: false };
+// Starting a routine starts a Claude Code session, every time.
+const STARTS_ROUTINE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+
 // IDs from the model are interpolated into Intervals.icu URL paths. Restrict
 // them to plain identifier characters so a crafted value (e.g.
 // "../athlete/i123") can't redirect a write to a different endpoint.
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const ACTIVITY_ID = z.string().regex(ID_PATTERN, 'Activity ID must contain only letters, digits, "-" or "_"');
 const EVENT_ID = z.string().regex(ID_PATTERN, 'Event ID must contain only letters, digits, "-" or "_"');
+const ROUTINE_ID = z.string().regex(/^[0-9a-f-]{32,36}$/i, 'Routine ID must be an ID from list_routines').describe('Routine ID, from list_routines');
+const ROUTINE_TRIGGER = z.enum(ROUTINE_TRIGGERS as [RoutineTrigger, ...RoutineTrigger[]]);
+const ROUTINE_SPORTS = z
+  .array(z.enum(INTERVALS_SPORTS.map((s) => s.type) as [string, ...string[]]))
+  .min(1)
+  .describe(
+    'For activity_uploaded: the Intervals.icu activity types it runs for. Each kind is separate (Ride, VirtualRide, GravelRide, MountainBikeRide, Run, VirtualRun, TrailRun, Swim, OpenWaterSwim, …). Defaults to every kind of ride, run and swim'
+  );
 
 // Boilerplate inlined into tool descriptions. Centralized so wording stays
 // consistent across the four tools that surface this caveat.
@@ -245,12 +265,15 @@ export interface ToolsConfig {
   googleElevation?: { apiKey: string } | null;
   googleGeocoding?: { apiKey: string } | null;
   googleTimezone?: { apiKey: string } | null;
+  /** The athlete's routines and settings, in sign-in mode; their tools are left out without it. */
+  settings?: SettingsToolsConfig | null;
 }
 
 export class ToolRegistry {
   private currentTools: CurrentTools;
   private historicalTools: HistoricalTools;
   private planningTools: PlanningTools;
+  private settingsTools: SettingsTools | null;
   private intervalsClient: IntervalsClient;
   private whoopClient: WhoopClient | null;
   // Track optional client presence so registerTools can skip tools whose data
@@ -308,6 +331,7 @@ export class ToolRegistry {
     );
     this.historicalTools = new HistoricalTools(intervalsClient, whoopClient, trainerroadClient);
     this.planningTools = new PlanningTools(intervalsClient, trainerroadClient);
+    this.settingsTools = config.settings ? new SettingsTools(config.settings, whoopClient) : null;
   }
 
   /**
@@ -951,6 +975,125 @@ Options for other categories are refused. Only enter values the athlete gave. En
       annotations: READ_ONLY,
       handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; sport?: 'cycling' | 'running' | 'swimming'; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getHRCurve(args),
+    });
+
+    if (this.settingsTools) this.registerSettingsTools(register, this.settingsTools);
+  }
+
+  /**
+   * The athlete's Claude Code routines and TrainerRoad feed, in sign-in mode.
+   * No tool takes or returns a routine's trigger URL or token.
+   */
+  private registerSettingsTools(register: <TArgs, TResult>(def: ToolDef<TArgs, TResult>) => void, tools: SettingsTools): void {
+    const ABOUT_ROUTINES =
+      'Routines are Claude Code routines (shown as "tasks" on the Domestique settings page) that Domestique starts when something happens: activity_uploaded (an activity is uploaded to Intervals.icu; once per activity, for the sports picked), whoop_recovery (Whoop scores the morning recovery; once a day) or whoop_sleep (Whoop scores the main sleep; once a day).';
+
+    register({
+      name: 'list_routines',
+      title: 'List Routines',
+      description: `${ABOUT_ROUTINES} Lists the athlete's routines with their trigger, sports, status and latest run, plus each one's settings page.`,
+      inputSchema: {},
+      outputSchema: schemas.listRoutinesOutputSchema,
+      annotations: LOCAL_READ_ONLY,
+      handler: async () => tools.listRoutines(),
+    });
+
+    register({
+      name: 'create_routine',
+      title: 'Create Routine',
+      description: `${ABOUT_ROUTINES} Adds a routine. The routine itself must already exist in Claude Code with an API trigger. This tool never takes its trigger URL or token: the new routine doesn't run until the athlete pastes them on the page at \`setup_url\`, so always give them that link.`,
+      inputSchema: {
+        name: z.string().describe('Name for the routine, so the athlete can tell it apart (up to 60 characters)'),
+        trigger: ROUTINE_TRIGGER.describe('What starts it'),
+        sports: ROUTINE_SPORTS.optional(),
+        wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: wait for Whoop to score the workout (up to an hour) so the routine sees its strain. Defaults to true'),
+      },
+      outputSchema: schemas.createRoutineOutputSchema,
+      annotations: LOCAL_CREATES,
+      handler: async (args: CreateRoutineArgs) => tools.createRoutine(args),
+    });
+
+    register({
+      name: 'update_routine',
+      title: 'Update Routine',
+      description: `${ABOUT_ROUTINES} Changes a routine's name, trigger, sports or waiting for Whoop; anything left out stays as it is. Its trigger URL and token can only be changed on its settings page.`,
+      inputSchema: {
+        id: ROUTINE_ID,
+        name: z.string().optional().describe('New name (up to 60 characters)'),
+        trigger: ROUTINE_TRIGGER.optional().describe('New trigger'),
+        sports: ROUTINE_SPORTS.optional(),
+        wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: wait for Whoop to score the workout (up to an hour) before running'),
+      },
+      outputSchema: schemas.routineOutputSchema,
+      annotations: LOCAL_MODIFIES,
+      handler: async (args: UpdateRoutineArgs) => tools.updateRoutine(args),
+    });
+
+    register({
+      name: 'pause_routine',
+      title: 'Pause Routine',
+      description: "Pauses one of the athlete's routines: nothing starts it until it's resumed. Everything else about it stays.",
+      inputSchema: { id: ROUTINE_ID },
+      outputSchema: schemas.routineOutputSchema,
+      annotations: LOCAL_MODIFIES,
+      handler: async (args: { id: string }) => tools.setRoutinePaused(args.id, true),
+    });
+
+    register({
+      name: 'resume_routine',
+      title: 'Resume Routine',
+      description: "Resumes one of the athlete's paused routines, so its trigger starts it again.",
+      inputSchema: { id: ROUTINE_ID },
+      outputSchema: schemas.routineOutputSchema,
+      annotations: LOCAL_MODIFIES,
+      handler: async (args: { id: string }) => tools.setRoutinePaused(args.id, false),
+    });
+
+    register({
+      name: 'delete_routine',
+      title: 'Delete Routine',
+      description: "Deletes one of the athlete's routines from Domestique, so nothing starts it anymore. The routine itself stays in Claude Code. Confirm with the athlete first.",
+      inputSchema: { id: ROUTINE_ID },
+      outputSchema: schemas.deleteRoutineOutputSchema,
+      annotations: LOCAL_DESTRUCTIVE,
+      handler: async (args: { id: string }) => tools.deleteRoutine(args.id),
+    });
+
+    register({
+      name: 'run_routine',
+      title: 'Run Routine Now',
+      description:
+        "Starts one of the athlete's routines now, even if it already ran for that activity or day, to try out changes. An activity_uploaded routine runs for `activity_id`, or the latest activity when it's left out; a Whoop routine runs for the latest scored sleep (or its recovery). Each call starts a new Claude Code session.",
+      inputSchema: {
+        id: ROUTINE_ID,
+        activity_id: z.string().optional().describe('For activity_uploaded: the Intervals.icu activity ID (e.g. "i12345678") or its intervals.icu link. Defaults to the latest activity'),
+      },
+      outputSchema: schemas.runRoutineOutputSchema,
+      annotations: STARTS_ROUTINE,
+      handler: async (args: { id: string; activity_id?: string }) => tools.runRoutine(args),
+    });
+
+    register({
+      name: 'set_trainerroad_calendar',
+      title: 'Set TrainerRoad Calendar',
+      description:
+        "Saves the athlete's private TrainerRoad calendar feed URL (from the Connections page in TrainerRoad, starting with https://www.trainerroad.com/), so Domestique reads their planned TrainerRoad workouts. Replaces any saved one. The feed is checked first.",
+      inputSchema: {
+        url: z.string().describe("The TrainerRoad calendar feed URL"),
+      },
+      outputSchema: schemas.setTrainerRoadCalendarOutputSchema,
+      annotations: { ...MODIFIES_EXTERNAL, destructiveHint: false },
+      handler: async (args: { url: string }) => tools.setTrainerRoadCalendar(args.url),
+    });
+
+    register({
+      name: 'remove_trainerroad_calendar',
+      title: 'Remove TrainerRoad Calendar',
+      description: "Removes the athlete's TrainerRoad calendar feed, so Domestique stops reading their TrainerRoad workouts. Confirm with the athlete first.",
+      inputSchema: {},
+      outputSchema: schemas.removeTrainerRoadCalendarOutputSchema,
+      annotations: LOCAL_DESTRUCTIVE,
+      handler: async () => tools.removeTrainerRoadCalendar(),
     });
   }
 }

@@ -25,10 +25,16 @@ export interface SavedRoutine {
   waitForWhoop: boolean;
   /** Whether the athlete paused it: no trigger starts it until they resume it. Run now still does. */
   paused: boolean;
-  /** The fire URL. */
-  url: string;
-  /** The routine's token; empty when {@link tokenUnreadable}. */
+  /** The fire URL; null until the athlete adds it ({@link needsSetup}). */
+  url: string | null;
+  /** The routine's token; empty when there's none or it's {@link tokenUnreadable}. */
   token: string;
+  /**
+   * Claude added the routine through an MCP tool, which never sees the fire
+   * URL or token, and the athlete hasn't pasted them on its page yet. No
+   * trigger starts it until they do.
+   */
+  needsSetup: boolean;
   /**
    * The saved token couldn't be decrypted (BETTER_AUTH_SECRET changed, or the
    * row is damaged). No trigger starts the routine until the athlete pastes a
@@ -37,7 +43,16 @@ export interface SavedRoutine {
   tokenUnreadable: boolean;
 }
 
+/** A routine that triggers can start: set up, with a token that could be read, and not paused. */
+export type ActiveRoutine = SavedRoutine & { url: string };
+
 export type CreateRoutineResult = { status: 'created'; id: string } | { status: 'limit' } | { status: 'no_token' };
+
+/**
+ * A routine's fields for a change. A blank or missing token keeps the saved
+ * one, and a missing URL keeps the saved URL.
+ */
+export type RoutineChanges = Omit<RoutineInput, 'url'> & { url?: string };
 
 function isTrigger(value: string): value is RoutineTrigger {
   return (ROUTINE_TRIGGERS as readonly string[]).includes(value);
@@ -71,16 +86,18 @@ export class RoutineStore {
   }
 
   /**
-   * The athlete's routines that triggers start: not paused, and with a token
-   * that could be read. The rest are skipped as if they weren't there
+   * The athlete's routines that triggers start: set up, not paused, and with
+   * a token that could be read. The rest are skipped as if they weren't there
    * (/settings tells the athlete why).
    */
-  async active(userId: string): Promise<SavedRoutine[]> {
-    return (await this.list(userId)).filter((r) => !r.paused && !r.tokenUnreadable);
+  async active(userId: string): Promise<ActiveRoutine[]> {
+    return (await this.list(userId)).filter(
+      (r): r is ActiveRoutine => r.url !== null && !r.needsSetup && !r.paused && !r.tokenUnreadable
+    );
   }
 
   /** The {@link active} routines with one trigger. */
-  async withTrigger(userId: string, trigger: RoutineTrigger): Promise<SavedRoutine[]> {
+  async withTrigger(userId: string, trigger: RoutineTrigger): Promise<ActiveRoutine[]> {
     return (await this.active(userId)).filter((r) => r.trigger === trigger);
   }
 
@@ -101,12 +118,15 @@ export class RoutineStore {
    * adds at once can both pass the first count, so the new row is checked
    * again once it's in: it stays only if it's among the athlete's first
    * {@link MAX_ROUTINES} by rowid, which settles a race the same way for both.
+   *
+   * With no URL, it's a draft ({@link SavedRoutine.needsSetup}): the athlete
+   * adds the URL and token on its page. A URL needs its token.
    */
-  async create(userId: string, input: RoutineInput): Promise<CreateRoutineResult> {
-    if (!input.token) return { status: 'no_token' };
+  async create(userId: string, input: RoutineChanges): Promise<CreateRoutineResult> {
+    if (input.url && !input.token) return { status: 'no_token' };
     const [{ total }] = await this.db.select({ total: count() }).from(routine).where(eq(routine.userId, userId));
     if (total >= MAX_ROUTINES) return { status: 'limit' };
-    const token = await symmetricEncrypt({ key: this.secret, data: input.token });
+    const token = input.url && input.token ? await symmetricEncrypt({ key: this.secret, data: input.token }) : null;
     const [row] = await this.db
       .insert(routine)
       .values({
@@ -115,7 +135,7 @@ export class RoutineStore {
         trigger: input.trigger,
         sports: this.sportsColumn(input),
         waitForWhoop: this.waitColumn(input),
-        url: input.url,
+        url: token ? input.url : null,
         token,
       })
       .returning({ id: routine.id, rowid: sql<number>`rowid` });
@@ -131,17 +151,18 @@ export class RoutineStore {
   }
 
   /**
-   * Change one of the athlete's routines. A blank token keeps the saved one.
+   * Change one of the athlete's routines. A blank token keeps the saved one,
+   * and a missing URL the saved URL.
    * @returns false when they have no routine with that ID.
    */
-  async update(userId: string, id: string, input: RoutineInput): Promise<boolean> {
+  async update(userId: string, id: string, input: RoutineChanges): Promise<boolean> {
     const values: Partial<typeof routine.$inferInsert> = {
       name: input.name,
       trigger: input.trigger,
       sports: this.sportsColumn(input),
       waitForWhoop: this.waitColumn(input),
-      url: input.url,
     };
+    if (input.url) values.url = input.url;
     if (input.token) values.token = await symmetricEncrypt({ key: this.secret, data: input.token });
     const updated = await this.db
       .update(routine)
@@ -177,11 +198,11 @@ export class RoutineStore {
     return deleted.length > 0;
   }
 
-  private sportsColumn(input: RoutineInput): string | null {
+  private sportsColumn(input: RoutineChanges): string | null {
     return input.trigger === 'activity_uploaded' ? JSON.stringify(input.sports) : null;
   }
 
-  private waitColumn(input: RoutineInput): boolean {
+  private waitColumn(input: RoutineChanges): boolean {
     return input.trigger === 'activity_uploaded' && input.waitForWhoop;
   }
 
@@ -189,7 +210,7 @@ export class RoutineStore {
     const saved: SavedRoutine[] = [];
     for (const row of rows) {
       if (!isTrigger(row.trigger)) continue;
-      const token = await this.decryptToken(row.id, row.token);
+      const token = row.token === null ? '' : await this.decryptToken(row.id, row.token);
       saved.push({
         id: row.id,
         name: row.name,
@@ -199,6 +220,7 @@ export class RoutineStore {
         paused: row.paused,
         url: row.url,
         token: token ?? '',
+        needsSetup: row.url === null || row.token === null,
         tokenUnreadable: token === null,
       });
     }
