@@ -1,5 +1,7 @@
 import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
+import { withViewData } from '../utils/response-builder.js';
+import { curveViewSeries, paceUnit, type CurveViewData } from '../utils/curve-view.js';
 import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from '../clients/intervals.js';
 import { WhoopClient } from '../clients/whoop.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
@@ -683,7 +685,7 @@ export class HistoricalTools {
     // Calculate summary for key durations
     const summary = this.calculatePowerSummary(activities, apiDurations);
 
-    const modelCurve = curve ?? (await this.fetchCurveModels('power', startDate, endDate, 'Ride'));
+    const modelCurve = curve ?? (await this.fetchAthleteCurve('power', startDate, endDate, 'Ride'));
     const models = (modelCurve?.power_models ?? [])
       .filter((m) => m.criticalPower != null || m.ftp != null)
       .map((m) => ({
@@ -710,13 +712,10 @@ export class HistoricalTools {
       const compareStart = parseDateStringInTimezone(params.compare_to_oldest, timezone, 'compare_to_oldest');
       const compareEnd = parseDateStringInTimezone(params.compare_to_newest, timezone, 'compare_to_newest');
 
-      const { durations: compareDurations, activities: compareActivities } =
-        await this.intervals.getPowerCurves(
-          compareStart,
-          compareEnd,
-          'Ride',
-          durations
-        );
+      const [{ durations: compareDurations, activities: compareActivities }, compareCurve] = await Promise.all([
+        this.intervals.getPowerCurves(compareStart, compareEnd, 'Ride', durations),
+        this.fetchAthleteCurve('power', compareStart, compareEnd, 'Ride'),
+      ]);
 
       const compareSummary = this.calculatePowerSummary(compareActivities, compareDurations);
 
@@ -725,9 +724,21 @@ export class HistoricalTools {
         previous_activity_count: compareActivities.length,
         changes: this.calculatePowerComparison(summary, compareSummary, apiDurations),
       };
+      return withViewData(
+        response,
+        this.curveViewData(
+          'power',
+          { curve: modelCurve, start: startDate, end: endDate },
+          { curve: compareCurve, start: compareStart, end: compareEnd },
+          durations
+        )
+      );
     }
 
-    return response;
+    return withViewData(
+      response,
+      this.curveViewData('power', { curve: modelCurve, start: startDate, end: endDate }, null, durations)
+    );
   }
 
   /**
@@ -743,7 +754,7 @@ export class HistoricalTools {
     gap?: boolean
   ): Promise<{ startDate: string; endDate: string; curve?: AthleteCurveInfo }> {
     if (params.season) {
-      const curve = await this.intervals.getAthleteCurve(kind, params.season === 'current' ? 's0' : 's1', type, { gap });
+      const curve = await this.intervals.getAthleteCurve(kind, params.season === 'current' ? 's0' : 's1', type, { gap, points: true });
       if (!curve?.start_date || !curve.end_date) {
         throw new ToolInputError(
           `Intervals.icu has no ${params.season} season for this athlete. Pass oldest/newest instead.`
@@ -763,22 +774,52 @@ export class HistoricalTools {
   }
 
   /**
-   * Fetch the models Intervals.icu fits to the athlete's best-effort curve
-   * over a date range. Best-effort: logs and returns null on failure.
+   * Fetch the athlete's best-effort curve over a date range: the models
+   * Intervals.icu fits to it, and its points for the curve view.
+   * Best-effort: logs and returns null on failure.
    */
-  private async fetchCurveModels(
-    kind: 'power' | 'pace',
+  private async fetchAthleteCurve(
+    kind: 'power' | 'pace' | 'hr',
     startDate: string,
     endDate: string,
     type: string,
     gap?: boolean
   ): Promise<AthleteCurveInfo | null> {
     try {
-      return await this.intervals.getAthleteCurve(kind, `r.${startDate}.${endDate}`, type, { gap });
+      return await this.intervals.getAthleteCurve(kind, `r.${startDate}.${endDate}`, type, { gap, points: true });
     } catch (error) {
-      logWarn('HistoricalTools', `Couldn't fetch the ${kind} curve model fit`, error);
+      logWarn('HistoricalTools', `Couldn't fetch the ${kind} curve`, error);
       return null;
     }
+  }
+
+  /** The curve view's data, when the current period's points came back. */
+  private curveViewData(
+    kind: CurveViewData['kind'],
+    current: { curve: AthleteCurveInfo | null | undefined; start: string; end: string },
+    comparison: { curve: AthleteCurveInfo | null | undefined; start: string; end: string } | null,
+    keep: number[],
+    isSwim = false
+  ): CurveViewData | undefined {
+    if (!current.curve?.points) return undefined;
+    const unit = kind === 'power' ? 'W' : kind === 'hr' ? 'bpm' : paceUnit(isSwim);
+    return {
+      kind,
+      x_unit: kind === 'pace' ? 'm' : 's',
+      unit,
+      current: curveViewSeries(kind, current.curve.points, { start_date: current.start, end_date: current.end }, keep, isSwim),
+      ...(comparison?.curve?.points
+        ? {
+            comparison: curveViewSeries(
+              kind,
+              comparison.curve.points,
+              { start_date: comparison.start, end_date: comparison.end },
+              keep,
+              isSwim
+            ),
+          }
+        : {}),
+    };
   }
 
   /**
@@ -936,7 +977,7 @@ export class HistoricalTools {
     // Calculate summary for key distances
     const summary = this.calculatePaceSummary(activities, apiDistances, isSwimming);
 
-    const modelCurve = curve ?? (await this.fetchCurveModels('pace', startDate, endDate, type, params.gap));
+    const modelCurve = curve ?? (await this.fetchAthleteCurve('pace', startDate, endDate, type, params.gap));
     const models = (modelCurve?.pace_models ?? [])
       .filter((m) => m.criticalSpeed != null && m.criticalSpeed > 0)
       .map((m) => ({
@@ -963,14 +1004,10 @@ export class HistoricalTools {
       const compareStart = parseDateStringInTimezone(params.compare_to_oldest, timezone, 'compare_to_oldest');
       const compareEnd = parseDateStringInTimezone(params.compare_to_newest, timezone, 'compare_to_newest');
 
-      const { distances: compareDistances, activities: compareActivities } =
-        await this.intervals.getPaceCurves(
-          compareStart,
-          compareEnd,
-          type,
-          distances,
-          params.gap
-        );
+      const [{ distances: compareDistances, activities: compareActivities }, compareCurve] = await Promise.all([
+        this.intervals.getPaceCurves(compareStart, compareEnd, type, distances, params.gap),
+        this.fetchAthleteCurve('pace', compareStart, compareEnd, type, params.gap),
+      ]);
 
       const compareSummary = this.calculatePaceSummary(
         compareActivities,
@@ -983,9 +1020,22 @@ export class HistoricalTools {
         previous_activity_count: compareActivities.length,
         changes: this.calculatePaceComparison(summary, compareSummary, isSwimming),
       };
+      return withViewData(
+        response,
+        this.curveViewData(
+          'pace',
+          { curve: modelCurve, start: startDate, end: endDate },
+          { curve: compareCurve, start: compareStart, end: compareEnd },
+          distances,
+          isSwimming
+        )
+      );
     }
 
-    return response;
+    return withViewData(
+      response,
+      this.curveViewData('pace', { curve: modelCurve, start: startDate, end: endDate }, null, distances, isSwimming)
+    );
   }
 
   /**
@@ -1115,7 +1165,7 @@ export class HistoricalTools {
   }): Promise<HRCurvesResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
     const seasonType = params.sport === 'running' ? 'Run' : params.sport === 'swimming' ? 'Swim' : 'Ride';
-    const { startDate, endDate } = await this.resolveCurveRange(params, timezone, 'hr', seasonType);
+    const { startDate, endDate, curve } = await this.resolveCurveRange(params, timezone, 'hr', seasonType);
 
     const durations = params.durations || this.DEFAULT_HR_DURATIONS;
 
@@ -1125,13 +1175,11 @@ export class HistoricalTools {
     else if (params.sport === 'running') type = 'Run';
     else if (params.sport === 'swimming') type = 'Swim';
 
-    // Fetch current period data
-    const { durations: apiDurations, activities } = await this.intervals.getHRCurves(
-      startDate,
-      endDate,
-      type,
-      durations
-    );
+    // Fetch current period data, and (for one sport) the full curve for the view
+    const [{ durations: apiDurations, activities }, hrCurve] = await Promise.all([
+      this.intervals.getHRCurves(startDate, endDate, type, durations),
+      curve ?? (type ? this.fetchAthleteCurve('hr', startDate, endDate, type) : Promise.resolve(null)),
+    ]);
 
     // Calculate summary for key durations
     const summary = this.calculateHRSummary(activities, apiDurations);
@@ -1151,8 +1199,10 @@ export class HistoricalTools {
       const compareStart = parseDateStringInTimezone(params.compare_to_oldest, timezone, 'compare_to_oldest');
       const compareEnd = parseDateStringInTimezone(params.compare_to_newest, timezone, 'compare_to_newest');
 
-      const { durations: compareDurations, activities: compareActivities } =
-        await this.intervals.getHRCurves(compareStart, compareEnd, type, durations);
+      const [{ durations: compareDurations, activities: compareActivities }, compareCurve] = await Promise.all([
+        this.intervals.getHRCurves(compareStart, compareEnd, type, durations),
+        hrCurve && type ? this.fetchAthleteCurve('hr', compareStart, compareEnd, type) : Promise.resolve(null),
+      ]);
 
       const compareSummary = this.calculateHRSummary(compareActivities, compareDurations);
 
@@ -1161,9 +1211,21 @@ export class HistoricalTools {
         previous_activity_count: compareActivities.length,
         changes: this.calculateHRComparison(summary, compareSummary),
       };
+      return withViewData(
+        response,
+        this.curveViewData(
+          'hr',
+          { curve: hrCurve, start: startDate, end: endDate },
+          { curve: compareCurve, start: compareStart, end: compareEnd },
+          durations
+        )
+      );
     }
 
-    return response;
+    return withViewData(
+      response,
+      this.curveViewData('hr', { curve: hrCurve, start: startDate, end: endDate }, null, durations)
+    );
   }
 
   /**

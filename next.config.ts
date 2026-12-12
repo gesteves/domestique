@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
   // migrations (src/db/index.ts) are read from disk at runtime, so the file
   // tracer can't see them.
   outputFileTracingIncludes: {
-    '/**': ['./src/prompts/**/*', './src/db/migrations/**/*'],
+    '/**': ['./src/prompts/**/*', './src/db/migrations/**/*', './src/views/dist/**/*'],
   },
   // @bugsnag/js is loaded with createRequire at runtime (src/utils/logger.ts);
   // libsql loads a native binary per platform. Keep both out of the bundle.

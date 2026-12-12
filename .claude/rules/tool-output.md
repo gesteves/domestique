@@ -19,6 +19,7 @@ Tool responses use **unit-in-value** strings.
 - Field descriptions in `.describe()` don't name units: describe the metric (`'Average heart rate'`). Formatters follow athlete prefs via `runWithUnitPreferences` (`src/utils/unit-context.ts`), so unit-named descriptions go stale.
 - Bare numerics only for unitless scores (TSS, CTL/ATL/TSB, IF, RPE, 1–4 wellness scales) and counts (`activities`, `lengths`, `steps`).
 - **Exception: streams.** Per-sample arrays (`get_activity_streams`) are `{ name, unit, values: number[] }` per channel, values converted to the athlete's units. Gaps are `null` and keep their position: `removeNullFields` leaves nulls inside numeric arrays. Helpers in `src/utils/streams.ts`.
+- **Exception: view data.** Extra data an MCP Apps view needs (e.g. the full power curve) rides in the result's `_meta["domestique/view"]`, never in `structuredContent`, so the model doesn't see it: return `withViewData(result, data)` from the handler (`src/utils/response-builder.ts`). Like streams, it's bare numbers in the athlete's units.
 
 ## outputSchema
 

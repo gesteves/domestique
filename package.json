@@ -4,7 +4,7 @@
   "description": "Fitness MCP server integrating Intervals.icu, Whoop, and TrainerRoad",
   "type": "module",
   "scripts": {
-    "build": "npm run build:css && next build && npm run build:scripts",
+    "build": "npm run build:css && npm run build:views && next build && npm run build:scripts",
     "build:scripts": "rm -rf dist && tsc -p tsconfig.scripts.json && cp -r src/prompts dist/prompts",
     "start": "node .next/standalone/server.js",
     "predev": "npm run build:css",
@@ -17,7 +17,8 @@
     "whoop:auth:dev": "tsx src/scripts/whoop-oauth.ts",
     "test:clients": "node dist/scripts/test-clients.js",
     "db:generate": "auth generate --config scripts/better-auth-schema.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate",
-    "build:css": "node scripts/build-web-awesome-css.mjs"
+    "build:css": "node scripts/build-web-awesome-css.mjs",
+    "build:views": "node src/views/build.mjs"
   },
   "keywords": [
     "mcp",
@@ -34,9 +35,14 @@
     "@better-auth/oauth-provider": "^1.7.30",
     "@bugsnag/js": "^9.1.0",
     "@libsql/client": "^0.18.0",
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@modelcontextprotocol/server": "^2.5.0",
     "better-auth": "^1.7.30",
     "chrono-node": "^2.10.3",
+    "d3-array": "^3.2.5",
+    "d3-scale": "^4.0.3",
+    "d3-shape": "^3.2.1",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "drizzle-orm": "^0.45.4",
@@ -50,9 +56,13 @@
   "devDependencies": {
     "@fortawesome/pro-regular-svg-icons": "7.3.1",
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/d3-array": "^3.2.2",
+    "@types/d3-scale": "^4.0.9",
+    "@types/d3-shape": "^3.2.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "@web.awesome.me/webawesome-pro": "3.16.0",
     "auth": "^1.7.30",
@@ -60,6 +70,8 @@
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   },
   "engines": {

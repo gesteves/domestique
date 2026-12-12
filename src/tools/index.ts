@@ -89,7 +89,9 @@ import { CALENDAR_EVENT_KINDS, CALENDAR_EVENT_SPORT_TYPES } from '../utils/calen
 
 const CALENDAR_SPORTS = Object.keys(CALENDAR_EVENT_SPORT_TYPES) as [keyof typeof CALENDAR_EVENT_SPORT_TYPES, ...Array<keyof typeof CALENDAR_EVENT_SPORT_TYPES>];
 import * as schemas from '../schemas/index.js';
-import { buildToolResponse, type ToolResponse } from '../utils/response-builder.js';
+import { buildToolResponse, getViewData, type ToolResponse } from '../utils/response-builder.js';
+import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
+import { viewUri, type ViewName } from './views.js';
 import { formatResponseDates } from '../utils/date-formatting.js';
 import { type HintGenerator, generateHints } from '../utils/hints.js';
 import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.js';
@@ -106,8 +108,6 @@ import { ApiError, DateParseError } from '../errors/index.js';
 import { logUnexpectedError, logToolCall, logWarn } from '../utils/logger.js';
 
 interface ResponseOptions<TResult = unknown> {
-  /** Optional metadata for ChatGPT widgets (surfaced via _meta, not visible to the model). */
-  widgetMeta?: Record<string, unknown>;
   /** Optional hint generators to provide actionable next steps. */
   hints?: HintGenerator<TResult>[];
 }
@@ -125,6 +125,12 @@ interface ToolDef<TArgs, TResult> extends ResponseOptions<TResult> {
   inputSchema: z.ZodRawShape;
   outputSchema: z.ZodRawShape;
   annotations: ToolAnnotations;
+  /**
+   * The MCP Apps view hosts render for this tool's results (src/tools/views.ts).
+   * Any data the view needs beyond structuredContent, the handler attaches
+   * with `withViewData`.
+   */
+  view?: ViewName;
   handler: (args: TArgs) => Promise<TResult>;
 }
 
@@ -235,6 +241,7 @@ function withToolResponse<TArgs, TResult>(
     return runWithUnitPreferences(prefs, async () => {
       try {
         const data = await handler(args);
+        const viewData = getViewData(data);
 
         // Format all date fields to human-readable strings
         const timezone = getTimezone ? await getTimezone() : null;
@@ -245,7 +252,7 @@ function withToolResponse<TArgs, TResult>(
 
         return await buildToolResponse({
           data: formattedData as Record<string, unknown>,
-          widgetMeta: options.widgetMeta,
+          viewData,
           hints,
         });
       } catch (error) {
@@ -348,29 +355,29 @@ export class ToolRegistry {
     const wrapped = withToolResponse(
       def.name,
       def.handler,
-      {
-        hints: def.hints,
-        widgetMeta: def.widgetMeta,
-      },
+      { hints: def.hints },
       getTimezone,
       getUnitPreferences
     );
-    server.registerTool(
-      def.name,
-      {
-        title: def.title,
-        description: def.description,
-        // SDK v2 only accepts raw Zod shapes through deprecated overloads;
-        // wrap them here so every ToolDef can keep declaring plain shapes.
-        inputSchema: z.object(def.inputSchema),
-        outputSchema: z.object(def.outputSchema),
-        annotations: def.annotations,
-      },
-      // The SDK expects args typed as the Zod shape's inferred output, but our
-      // generic TArgs comes from the handler's explicit annotation. The runtime
-      // shapes match by construction; TS can't prove it at this boundary.
-      wrapped as Parameters<typeof server.registerTool>[2]
-    );
+    const config = {
+      title: def.title,
+      description: def.description,
+      // SDK v2 only accepts raw Zod shapes through deprecated overloads;
+      // wrap them here so every ToolDef can keep declaring plain shapes.
+      inputSchema: z.object(def.inputSchema),
+      outputSchema: z.object(def.outputSchema),
+      annotations: def.annotations,
+    };
+    // The SDK expects args typed as the Zod shape's inferred output, but our
+    // generic TArgs comes from the handler's explicit annotation. The runtime
+    // shapes match by construction; TS can't prove it at this boundary.
+    const callback = wrapped as Parameters<typeof server.registerTool>[2];
+    if (def.view) {
+      // registerAppTool also sets the legacy `ui/resourceUri` key older hosts read.
+      registerAppTool(server, def.name, { ...config, _meta: { ui: { resourceUri: viewUri(def.view) } } }, callback as never);
+    } else {
+      server.registerTool(def.name, config, callback);
+    }
   }
 
   /** The shared Intervals.icu client, for code outside the tools (the webhook). */
@@ -384,7 +391,8 @@ export class ToolRegistry {
   }
 
   /**
-   * Register all tools with the MCP server
+   * Register all tools with the MCP server. The MCP Apps views some of them
+   * name are registered separately, with registerViewResources (views.ts).
    */
   registerTools(server: McpServer): void {
     const getTimezone = () => this.intervalsClient.getAthleteTimezone();
@@ -399,6 +407,7 @@ export class ToolRegistry {
       inputSchema: {},
       outputSchema: schemas.todaysSummaryOutputSchema,
       annotations: READ_ONLY,
+      view: 'today',
       handler: async () => this.currentTools.getTodaysSummary(),
       hints: dailySummaryHints,
     });
@@ -502,6 +511,7 @@ export class ToolRegistry {
       },
       outputSchema: schemas.workoutDetailsOutputSchema,
       annotations: READ_ONLY,
+      view: 'workout',
       handler: async (args: GetWorkoutDetailsInput) => this.historicalTools.getWorkoutDetailsResponse(args),
     });
 
@@ -910,6 +920,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
       },
       outputSchema: schemas.trainingLoadTrendsOutputSchema,
       annotations: READ_ONLY,
+      view: 'training-load',
       handler: async (args: { oldest: string; newest?: string; granularity?: 'day' | 'week' }) =>
         this.historicalTools.getTrainingLoadTrends(args),
     });
@@ -932,6 +943,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
       },
       outputSchema: schemas.powerCurveOutputSchema,
       annotations: READ_ONLY,
+      view: 'curve',
       handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getPowerCurve(args),
       hints: [powerCurveProgressHint],
@@ -953,6 +965,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
       },
       outputSchema: schemas.paceCurveOutputSchema,
       annotations: READ_ONLY,
+      view: 'curve',
       handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; sport: 'running' | 'swimming'; distances?: number[]; gap?: boolean; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getPaceCurve(args),
       hints: [paceCurveProgressHint],
@@ -973,6 +986,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
       },
       outputSchema: schemas.hrCurveOutputSchema,
       annotations: READ_ONLY,
+      view: 'curve',
       handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; sport?: 'cycling' | 'running' | 'swimming'; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getHRCurve(args),
     });

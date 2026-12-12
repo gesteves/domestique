@@ -948,7 +948,7 @@ describe('HistoricalTools', () => {
 
       const result = await tools.getPowerCurve({ oldest: '2024-12-01', newest: '2024-12-15' });
 
-      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('power', 'r.2024-12-01.2024-12-15', 'Ride', { gap: undefined });
+      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('power', 'r.2024-12-01.2024-12-15', 'Ride', { gap: undefined, points: true });
       expect(result.models).toEqual([
         { model: 'Morton (3-parameter)', critical_power: '281 W', w_prime: '18 kJ', pmax: '1010 W', ftp: '270 W' },
       ]);
@@ -975,7 +975,7 @@ describe('HistoricalTools', () => {
       const result = await tools.getPowerCurve({ season: 'current' });
 
       expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledTimes(1);
-      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('power', 's0', 'Ride', { gap: undefined });
+      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('power', 's0', 'Ride', { gap: undefined, points: true });
       expect(mockIntervalsClient.getPowerCurves).toHaveBeenCalledWith('2024-11-04', '2024-12-15', 'Ride', expect.any(Array));
       expect(result.season).toBe('current');
       expect(result.period.start_date).toBe('2024-11-04');
@@ -1121,7 +1121,7 @@ describe('HistoricalTools', () => {
 
       const result = await tools.getPaceCurve({ oldest: '2024-12-01', newest: '2024-12-15', sport: 'running', gap: true });
 
-      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('pace', 'r.2024-12-01.2024-12-15', 'Run', { gap: true });
+      expect(mockIntervalsClient.getAthleteCurve).toHaveBeenCalledWith('pace', 'r.2024-12-01.2024-12-15', 'Run', { gap: true, points: true });
       // 4 m/s = 250 s/km
       expect(result.models).toEqual([{ model: 'Critical speed', critical_pace: '4:10/km', d_prime: '180 m', fit_r2: 0.991 }]);
     });

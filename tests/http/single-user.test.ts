@@ -28,6 +28,7 @@ vi.mock('../../src/tools/index.js', () => ({
 }));
 
 import { createApp } from '../../src/http/app.js';
+import { claudeViewDomain } from '../../src/tools/views.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ToolRegistry } from '../../src/tools/index.js';
 import { PENDING_KEY } from '../../src/webhooks/routine-queue.js';
@@ -100,6 +101,21 @@ describe('single-user mode', () => {
     it('accepts MCP_AUTH_TOKEN in the query, for connectors that only take a URL', async () => {
       const response = await appFetch(...ping({ query: TOKEN }));
       expect(response.status).toBe(200);
+    });
+
+    it('serves the MCP Apps views, with the sandbox domain for the request URL', async () => {
+      const uri = 'ui://domestique/today.html';
+      const [url, init] = ping({ bearer: TOKEN });
+      const response = await appFetch(url, {
+        ...init,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri } }),
+      });
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      const message = JSON.parse(text.startsWith('{') ? text : text.split('\n').find((l) => l.startsWith('data:'))!.slice(5));
+      const [content] = message.result.contents;
+      expect(content.uri).toBe(uri);
+      expect(content._meta.ui.domain).toBe(claudeViewDomain('http://localhost/mcp'));
     });
 
     it('answers 401 without a token and 403 with a wrong one', async () => {

@@ -12,12 +12,40 @@
  * - `content` carries a serialized JSON copy of structuredContent. The spec
  *   says tools SHOULD do this; it keeps clients that don't read
  *   structuredContent working. Pure JSON — no narration mixed in.
- * - `_meta` carries out-of-band metadata not meant for the model: dev-mode
- *   token counts, ChatGPT widget data, etc. Clients are not required to forward
- *   `_meta` to the model.
+ * - `_meta` carries out-of-band metadata not meant for the model: token counts,
+ *   and the chart data an MCP Apps view needs beyond structuredContent (under
+ *   VIEW_DATA_META_KEY). Hosts pass `_meta` to the view, not to the model.
  */
 
 import { countTokens } from './token-counter.js';
+
+/**
+ * The `_meta` key that carries a tool's view data: what its MCP Apps view
+ * draws that structuredContent doesn't hold, such as a full power curve as
+ * bare numbers. Read by the views in src/views/.
+ */
+export const VIEW_DATA_META_KEY = 'domestique/view';
+
+/**
+ * A tool method attaches its view data to its result under this symbol.
+ * Symbol keys are invisible to Object.entries and JSON.stringify, so the data
+ * skips date formatting, null stripping and structuredContent on its way to
+ * `_meta`.
+ */
+export const VIEW_DATA = Symbol('viewData');
+
+/** Attach view data to a tool result (see VIEW_DATA). */
+export function withViewData<T extends object>(result: T, viewData: object | undefined): T {
+  if (viewData) Object.defineProperty(result, VIEW_DATA, { value: viewData, enumerable: false });
+  return result;
+}
+
+/** The view data a tool method attached to its result, if any. */
+export function getViewData(result: unknown): Record<string, unknown> | undefined {
+  return result && typeof result === 'object'
+    ? ((result as Record<symbol, unknown>)[VIEW_DATA] as Record<string, unknown> | undefined)
+    : undefined;
+}
 
 /**
  * Whether an array is a numeric series: every element is a number or null,
@@ -78,8 +106,8 @@ export function removeNullFields<T>(obj: T): T {
 export interface ResponseBuilderOptions {
   /** The data payload that becomes structuredContent (must be a JSON object). */
   data: Record<string, unknown>;
-  /** Optional metadata for ChatGPT widgets. Surfaced via _meta, not visible to the model. */
-  widgetMeta?: Record<string, unknown>;
+  /** Data for the tool's MCP Apps view, sent in _meta under VIEW_DATA_META_KEY: never seen by the model. */
+  viewData?: Record<string, unknown>;
   /**
    * Optional actionable next-step suggestions. Injected into structuredContent
    * as `hints`. The corresponding tool's outputSchema must declare `hints`
@@ -99,11 +127,11 @@ export interface ToolResponse {
  *
  * The handler's data becomes structuredContent directly (nulls stripped), with
  * any hints injected as its `hints` field; `content` carries the same payload
- * serialized as JSON. Debug info and widget data live in _meta where clients
- * can choose whether to forward them.
+ * serialized as JSON. Token counts and view data live in _meta, which hosts
+ * don't forward to the model.
  */
 export async function buildToolResponse(options: ResponseBuilderOptions): Promise<ToolResponse> {
-  const { data, widgetMeta, hints } = options;
+  const { data, viewData, hints } = options;
 
   const cleanedData = removeNullFields(data);
   const payload: Record<string, unknown> =
@@ -117,8 +145,8 @@ export async function buildToolResponse(options: ResponseBuilderOptions): Promis
 
   // Build _meta from optional sources. Skip the field entirely if empty.
   const meta: Record<string, unknown> = {};
-  if (widgetMeta) {
-    Object.assign(meta, widgetMeta);
+  if (viewData) {
+    meta[VIEW_DATA_META_KEY] = viewData;
   }
   const tokenCount = await countTokens(jsonText);
   if (tokenCount !== null) {

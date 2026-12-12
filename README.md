@@ -14,6 +14,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
+- Interactive charts in Claude and other MCP Apps hosts for workouts, training load, best-effort curves and today's summary
 
 **Note:** Workouts imported from Strava can't be analyzed due to API restrictions. Sync them from Zwift, Garmin Connect, Dropbox, etc. instead.
 
@@ -283,4 +284,5 @@ Tested with Claude and ChatGPT. Notes:
 
 - **Protocol version**: Implements the [2026-07-28 MCP spec](https://modelcontextprotocol.io/specification/2026-07-28) with the stateless Streamable HTTP transport (no sessions). Clients still on 2025-11-25 are served statelessly by the same endpoint.
 - **Tool responses**: Every tool declares an `outputSchema` per the [2026-07-28 MCP spec](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). The payload is returned as `structuredContent` and also serialized into `content` for older clients. Field descriptions are delivered via `tools/list`, not embedded per response.
+- **Interactive views**: Six tools name an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) view, which hosts that support MCP Apps render inline. Other clients ignore it and get the same JSON.
 - **`_meta` fields**: ChatGPT [provides](https://developers.openai.com/apps-sdk/reference#_meta-fields-the-client-provides) `_meta` (location, locale, etc.) on tool inputs; Claude doesn't.

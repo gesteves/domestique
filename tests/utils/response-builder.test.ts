@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildToolResponse, buildEmptyResponse } from '../../src/utils/response-builder.js';
+import { buildToolResponse, buildEmptyResponse, VIEW_DATA_META_KEY } from '../../src/utils/response-builder.js';
 
 describe('response-builder', () => {
   describe('buildToolResponse', () => {
@@ -104,21 +104,18 @@ describe('response-builder', () => {
       expect(result._meta).toBeUndefined();
     });
 
-    it('routes widgetMeta into _meta (out-of-band, not visible to the model)', async () => {
+    it('routes viewData into _meta under its key (out-of-band, not visible to the model)', async () => {
       const data = { value: 123 };
-      const widgetMeta = {
-        largeData: { items: [1, 2, 3, 4, 5] },
-        sensitiveInfo: 'widget-only',
-      };
+      const viewData = { curve: { x: [5, 60], y: [700, 380] } };
 
-      const result = await buildToolResponse({ data, widgetMeta });
+      const result = await buildToolResponse({ data, viewData });
 
-      expect(result._meta).toEqual(widgetMeta);
-      // Widget data must not leak into structuredContent
+      expect(result._meta).toEqual({ [VIEW_DATA_META_KEY]: viewData });
+      // View data must not leak into structuredContent
       expect(result.structuredContent).toEqual(data);
     });
 
-    it('omits _meta entirely when there is no widget metadata or debug info', async () => {
+    it('omits _meta entirely when there is no view data or debug info', async () => {
       const data = { value: 123 };
 
       const result = await buildToolResponse({ data });

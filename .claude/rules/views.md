@@ -1,0 +1,21 @@
+---
+paths:
+  - "src/views/**"
+  - "src/tools/views.ts"
+  - "src/utils/curve-view.ts"
+  - "tests/views/**"
+  - "tests/tools/views.test.ts"
+---
+
+# MCP Apps views
+
+Four views (`workout`, `training-load`, `curve`, `today`) render tool results inline in Claude and other MCP Apps hosts. Each is a React app in `src/views/<name>/`, built by `npm run build:views` (`src/views/build.mjs`, Vite + `vite-plugin-singlefile`) into one self-contained `src/views/dist/<name>.html`. `src/tools/views.ts` serves them as `ui://domestique/<name>.html` resources; a tool names its view with `view:` in `src/tools/index.ts`.
+
+- **Build before testing a view.** `npm run dev` doesn't rebuild views: after changing one, run `nvm use && npm run build:views` (or `node src/views/build.mjs <name>`) on the host, since the dev container mounts `src/` read-only. The server rereads the HTML outside production. `npm run build` builds them before `next build`, and `next.config.ts` traces `src/views/dist` into the standalone output.
+- **No app-only tools.** Text-only clients would list them. A view gets extra data from `_meta["domestique/view"]` (`withViewData`), and interacts by calling model-visible tools with `callTool` (e.g. `get_activity_streams`, `get_training_load_trends` for a new range).
+- **Host tokens, transparent page.** Colors, text, borders, radius and font come from the host's CSS variables, with `light-dark()` fallbacks in `src/views/shared/view.css`. `light-dark()` must stay native (`cssTarget` in `build.mjs`): the transpiled fallback follows the OS theme, not the host's.
+- **Metric colors are fixed per metric**, in every view: power violet, heart rate red, speed and pace aqua, cadence amber, fitness blue, fatigue magenta (`METRICS` in `src/views/shared/metrics.ts`). Workout panels stack in that order (power, heart rate, speed or pace, cadence), which passes the dataviz palette validator on #ffffff and #30302e. A comparison period is neutral and dashed, never a second hue. Status words (form zones, HRV) use the status colors with an icon, never a series color.
+- **No dual axes.** Two units means two panels sharing the x-axis and crosshair.
+- **Inline limits** (Claude's guidelines): at most five readouts and two actions, no menus or nested scrolling, skeletons rather than spinners. Dense detail goes in fullscreen, which only views that offer it request.
+- **Gestures only.** `sendMessage`, `openLink` and `requestDisplayMode` run from a click, never on load. Name the assistant with `assistantName(app)` (Claude, ChatGPT, or nothing for other hosts); hide the button when the host can't take messages.
+- **Copy:** sentence case; "Fitness", "Fatigue", "Form" and "Load" (not CTL/ATL/TSB/TSS, except spelled out once in tooltips); errors say what happened and offer "Try again".
