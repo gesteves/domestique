@@ -1406,3 +1406,68 @@ export const logWellnessOutputSchema = {
     reason: z.string().describe('Why it was left unchanged'),
   }).passthrough()).optional().describe('Fields left unchanged because the day already had a value'),
 } as const;
+
+// ============================================
+// Routines and settings (sign-in mode)
+// ============================================
+
+const routineSummarySchema = z.object({
+  id: z.string().describe('Routine ID, for the other routine tools'),
+  name: z.string().describe('Name the athlete gave the routine'),
+  trigger: z.enum(['activity_uploaded', 'whoop_recovery', 'whoop_sleep']).describe(
+    'What starts it: an activity uploaded to Intervals.icu, Whoop scoring a recovery, or Whoop scoring a main sleep'
+  ),
+  sports: z.array(z.string()).optional().describe('For activity_uploaded: the Intervals.icu activity types it runs for'),
+  wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: whether it waits for Whoop to score the workout (up to an hour) before running'),
+  status: z.enum(['active', 'paused', 'needs_setup', 'token_unreadable', 'whoop_not_linked', 'trigger_unavailable']).describe(
+    'Where it stands: active, or the first thing keeping it from running'
+  ),
+  status_detail: z.string().describe('What the status means and what the athlete can do about it'),
+  last_run: z.object({
+    at: z.string().describe('When Domestique last tried to start it'),
+    outcome: z.enum(['started', 'rejected', 'failed']).describe('started: the routine accepted it; rejected: it refused for good (bad token or URL); failed: it errored or timed out'),
+    activity_id: z.string().optional().describe('Intervals.icu activity it ran for'),
+    date: z.string().optional().describe('Day it ran for, for a Whoop trigger'),
+    http_status: z.number().optional().describe('HTTP status of a rejection or failure'),
+    retry_until: z.string().optional().describe('For failed: when Domestique stops retrying'),
+  }).passthrough().optional().describe('The latest automatic run; Run now is not recorded'),
+  settings_url: z.string().describe("The routine's page on the Domestique settings site, where the athlete edits it and sets its trigger URL and token"),
+}).passthrough();
+
+export const listRoutinesOutputSchema = {
+  routines: z.array(routineSummarySchema).describe("The athlete's routines, oldest first"),
+  max_routines: z.number().describe('How many routines an athlete can have'),
+  settings_url: z.string().describe('The Domestique settings page'),
+} as const;
+
+export const createRoutineOutputSchema = {
+  routine: routineSummarySchema.describe('The new routine, not set up yet'),
+  setup_url: z.string().describe('Where the athlete adds the trigger URL and token'),
+  next_step: z.string().describe('What to tell the athlete'),
+} as const;
+
+export const routineOutputSchema = {
+  routine: routineSummarySchema.describe('The routine, as saved'),
+} as const;
+
+export const deleteRoutineOutputSchema = {
+  deleted: z.boolean().describe('Whether the routine was deleted'),
+  id: z.string().describe('ID of the deleted routine'),
+} as const;
+
+export const runRoutineOutputSchema = {
+  started: z.boolean().describe('Whether the routine accepted the run'),
+  activity_id: z.string().optional().describe('Intervals.icu activity it started for'),
+  date: z.string().optional().describe('Day it started for, for a Whoop trigger'),
+  message: z.string().describe('What happened'),
+} as const;
+
+export const setTrainerRoadCalendarOutputSchema = {
+  saved: z.boolean().describe('Whether the calendar was saved'),
+  message: z.string().describe('What happened, and when the change shows up'),
+} as const;
+
+export const removeTrainerRoadCalendarOutputSchema = {
+  removed: z.boolean().describe('Whether a calendar was saved and is now removed'),
+  message: z.string().describe('What happened'),
+} as const;

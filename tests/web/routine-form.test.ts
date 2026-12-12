@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readRoutineForm, SAVED_TOKEN_MASK } from '../../src/web/routine-form.js';
+import { readRoutineForm, SAVED_TOKEN_MASK, validateRoutineFields } from '../../src/web/routine-form.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -63,5 +63,20 @@ describe('readRoutineForm', () => {
     ['another URL', { url: 'https://example.com/fire' }, "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code; it ends in /fire."],
   ])('says what to fix for %s', (_label, overrides, message) => {
     expect(readRoutineForm(form({ ...valid, ...overrides }))).toBe(message);
+  });
+});
+
+describe('validateRoutineFields', () => {
+  it('checks the name, trigger and sports the tools send, without a URL or token', () => {
+    expect(validateRoutineFields({ name: ' Notes ', trigger: 'activity_uploaded', sports: ['Run', 'Nope', 'Ride'], waitForWhoop: true })).toEqual({
+      name: 'Notes',
+      trigger: 'activity_uploaded',
+      sports: ['Ride', 'Run'],
+      waitForWhoop: true,
+    });
+    // Only upload tasks wait for Whoop.
+    expect(validateRoutineFields({ name: 'Check-in', trigger: 'whoop_recovery', sports: [], waitForWhoop: true })).toMatchObject({ waitForWhoop: false });
+    expect(validateRoutineFields({ name: ' ', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: false })).toBe('Give the task a name.');
+    expect(validateRoutineFields({ name: 'X', trigger: 'activity_uploaded', sports: ['Nope'], waitForWhoop: false })).toBe('Pick at least one sport.');
   });
 });

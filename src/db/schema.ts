@@ -70,8 +70,13 @@ export const routine = sqliteTable('routine', {
   waitForWhoop: integer('wait_for_whoop', { mode: 'boolean' }).notNull().default(true),
   /** Whether the athlete paused it: Domestique doesn't start it until they resume it. */
   paused: integer('paused', { mode: 'boolean' }).notNull().default(false),
-  url: text('url').notNull(),
-  token: text('token').notNull(),
+  /**
+   * The fire URL and the encrypted token. Both are null on a task Claude added
+   * through an MCP tool: tools never see them, so the athlete pastes them on
+   * the task's page, and no trigger starts it until they do.
+   */
+  url: text('url'),
+  token: text('token'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
     .$defaultFn(() => new Date()),

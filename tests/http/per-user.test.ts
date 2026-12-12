@@ -213,6 +213,46 @@ describe('per-athlete integrations', () => {
       });
       expect(target?.routines).toHaveLength(1);
     });
+
+    it("gives each athlete routine tools for their own routines only, and never starts a draft", async () => {
+      const { userId } = await signInFriend();
+      const owner = await signInOwner();
+      await app.web.routines.create(owner.userId, { name: 'Owner analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: OWNER_ROUTINE, token: 'owner-token' });
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: FRIEND_ROUTINE, token: 'friend-token' });
+
+      await resolveTarget(userId);
+      const settings = registryConfigs.at(-1)!.settings;
+      expect(settings.baseUrl).toBe(ENV.BETTER_AUTH_URL);
+      expect(settings.intervals.athleteId).toBe('i2');
+
+      // A routine added through the tools is the friend's, and a draft.
+      const saved = await settings.routines.save(null, { name: 'Check-in', trigger: 'activity_uploaded', sports: ['Run'], waitForWhoop: false });
+      expect(saved).toMatchObject({ status: 'saved', routine: { name: 'Check-in', needsSetup: true, url: null } });
+      expect((await settings.routines.list()).map((r: { routine: { name: string } }) => r.routine.name)).toEqual(['Workout analysis', 'Check-in']);
+      expect((await app.web.routines.list(owner.userId)).map((r) => r.name)).toEqual(['Owner analysis']);
+
+      // No trigger starts it until the friend adds its URL and token.
+      app.web.invalidate(userId);
+      expect((await resolveTarget(userId))?.routines.map((r) => r.name)).toEqual(['Workout analysis']);
+    });
+
+    it('rebuilds the tools when a tool saves or removes the TrainerRoad calendar', async () => {
+      const { userId } = await signInFriend();
+      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: FRIEND_ROUTINE, token: 'friend-token' });
+      await resolveTarget(userId);
+      const built = registryConfigs.length;
+      const { trainerRoad } = registryConfigs.at(-1)!.settings;
+
+      await trainerRoad.save('https://www.trainerroad.com/app/calendar/ical/friend');
+      await resolveTarget(userId);
+      expect(registryConfigs).toHaveLength(built + 1);
+      expect(registryConfigs.at(-1)!.trainerroad).toMatchObject({ calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/friend' });
+
+      expect(await trainerRoad.remove()).toBe(true);
+      expect(await trainerRoad.remove()).toBe(false);
+      await resolveTarget(userId);
+      expect(registryConfigs.at(-1)!.trainerroad).toBeNull();
+    });
   });
 
   describe('workout analysis', () => {

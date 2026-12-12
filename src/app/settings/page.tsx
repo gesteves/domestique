@@ -7,7 +7,7 @@ import { CopyField } from '../../components/copy-field.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
 import { AddWhoopFieldsForm, TrainerRoadForm } from '../../components/settings-forms.js';
-import { RoutineList, type TriggerAvailability } from '../../components/routine-list.js';
+import { RoutineList } from '../../components/routine-list.js';
 import { Actions, Button, EmptyState, Nav, Notice, PageHeading, Section, ServiceList, ServiceRow } from '../../components/ui.js';
 import { FlashToast } from '../../components/wa.js';
 import { redisScope, type UserDirectory } from '../../users/directory.js';
@@ -24,6 +24,7 @@ import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js
 import { missingWhoopFields } from '../../web/whoop-fields.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
 import { mcpConnectorUrl } from '../../web/urls.js';
+import { taskAvailability } from '../../web/task-availability.js';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Settings' };
@@ -320,13 +321,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const runs = await lastRoutineRuns(routines.map((r) => r.id));
   const whoopMessage = params.whoop ? WHOOP_MESSAGES[params.whoop] : undefined;
   const whoopLinked = whoopConnectedAt !== null;
-  const offline = 'Not available on this server.';
-  const whoopUnavailable = web.whoopConnect === null ? offline : whoopLinked ? null : 'Connect Whoop first.';
-  const unavailable: TriggerAvailability = {
-    activity_uploaded: config.intervalsWebhookSecret ? null : offline,
-    whoop_recovery: whoopUnavailable,
-    whoop_sleep: whoopUnavailable,
-  };
+  const unavailable = taskAvailability(web, whoopLinked);
 
   return (
     <>

@@ -10,7 +10,8 @@ import { RegistryCache } from '../users/registry-cache.js';
 import { UserDirectory, redisScope, type Principal } from '../users/directory.js';
 import { ConnectedApps } from '../users/connected-apps.js';
 import { UserSettingsStore } from '../users/settings.js';
-import { DEFAULT_ROUTINE_SPORTS, RoutineStore, type RoutineTrigger, type SavedRoutine } from '../users/routines.js';
+import { DEFAULT_ROUTINE_SPORTS, RoutineStore, type ActiveRoutine, type RoutineTrigger } from '../users/routines.js';
+import { RoutineManager } from '../users/routine-manager.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
@@ -72,7 +73,7 @@ interface SingleUserOwner {
 type Athlete = Principal | SingleUserOwner;
 
 /** A routine of an athlete, with its fire URL and token; the single-user env routine has no ID. */
-type AthleteRoutine = Omit<SavedRoutine, 'id' | 'paused' | 'tokenUnreadable'> & { id: string | null };
+type AthleteRoutine = Omit<ActiveRoutine, 'id' | 'paused' | 'tokenUnreadable' | 'needsSetup'> & { id: string | null };
 
 /**
  * Everything the HTTP routes serve, as web-standard `Request` → `Response`
@@ -530,6 +531,30 @@ function signInMode(
         intervals: { athleteId: principal.athleteId, accessToken: token },
         whoop: whoopLinked && config.whoop ? { ...config.whoop, tokenScope: scope } : null,
         trainerroad: saved.trainerroadCalendarUrl ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope } : null,
+        settings: {
+          routines: new RoutineManager({
+            routines,
+            settings,
+            userId: principal.userId,
+            uploadsAvailable: Boolean(config.intervalsWebhookSecret),
+            whoopAvailable: config.whoop !== null,
+          }),
+          baseUrl: authConfig.baseUrl,
+          intervals: { directory: users, athleteId: principal.athleteId },
+          // A new or removed feed changes the athlete's tools: rebuild them.
+          trainerRoad: {
+            save: async (url) => {
+              await settings.setTrainerRoadCalendarUrl(principal.userId, url);
+              invalidate(principal.key);
+            },
+            remove: async () => {
+              const had = (await settings.get(principal.userId)).trainerroadCalendarUrl !== null;
+              await settings.setTrainerRoadCalendarUrl(principal.userId, null);
+              invalidate(principal.key);
+              return had;
+            },
+          },
+        },
       };
     },
 

@@ -4,6 +4,7 @@ import { Nav, Notice, PageHeading } from '../../components/ui.js';
 import { SignInButton } from '../../components/sign-in-button.js';
 import { oauthClientName } from '../../web/oauth-client.js';
 import { signInErrorMessage, webServices } from '../../web/session.js';
+import { safeReturnPath } from '../../web/urls.js';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Sign in' };
@@ -12,13 +13,15 @@ export const metadata: Metadata = { title: 'Sign in' };
  * Sign-in page, also the OAuth server's `loginPage`: an MCP connector that
  * needs a signed-in athlete lands here with its signed authorization query
  * (`client_id`, `sig`, …), and signing in continues that authorization.
- * 404 in single-user mode.
+ * Otherwise sign-in goes to `next`, a path on this site (a task's page, say),
+ * or the settings page. 404 in single-user mode.
  */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const web = webServices();
   if (!web) notFound();
   const params = await searchParams;
   const error = signInErrorMessage(params.error);
+  const next = safeReturnPath(params.next) ?? undefined;
   const connecting = params.sig ? ((await oauthClientName(web, params.client_id)) ?? 'your app') : null;
 
   return (
@@ -40,7 +43,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <Notice tone="error">{error}</Notice>
           </div>
         )}
-        <SignInButton />
+        <SignInButton callbackURL={next} />
       </main>
     </>
   );

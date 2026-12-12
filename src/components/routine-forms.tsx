@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useActionState, useId, useState } from 'react';
+import { Fragment, useActionState, useEffect, useId, useState } from 'react';
+import { useRouter } from 'next/navigation.js';
 import { runRoutine, saveRoutine, type RunRoutineFormState, type SettingsFormState } from '../web/settings-actions.js';
 import { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routine-fields.js';
 import { SPORT_GROUPS } from '../users/activity-types.js';
@@ -34,7 +35,10 @@ export interface RoutineFormValues {
   /** Intervals.icu activity types. */
   sports: string[];
   waitForWhoop: boolean;
+  /** Empty on a task Claude added, until the athlete pastes it. */
   url: string;
+  /** Whether a usable token is saved: if not, the field starts empty and must be filled. */
+  hasToken: boolean;
 }
 
 const INITIAL: SettingsFormState = { error: null, saved: false };
@@ -54,13 +58,21 @@ export function RoutineForm({
   routine,
   unavailable,
   whoopLinked,
+  returnTo,
 }: {
   routine?: RoutineFormValues;
   unavailable: Record<RoutineTrigger, string | null>;
   whoopLinked: boolean;
+  /** Where to go once it's saved, when the form isn't in a dialog. */
+  returnTo?: string;
 }) {
   const [state, action, pending] = useActionState(saveRoutine, INITIAL);
+  const router = useRouter();
   useDone(state, state.saved, routine ? 'Task updated.' : 'Task added.');
+  useEffect(() => {
+    if (state.saved && returnTo) router.push(returnTo);
+  }, [state, returnTo, router]);
+  const tokenSaved = routine?.hasToken ?? false;
   const firstAvailable = ROUTINE_TRIGGERS.find((t) => !unavailable[t]) ?? 'activity_uploaded';
   const [trigger, setTrigger] = useState<RoutineTrigger>(routine?.trigger ?? firstAvailable);
   const triggers = useWaEvents<HTMLElement>({
@@ -159,12 +171,12 @@ export function RoutineForm({
         <wa-input
           suppressHydrationWarning
           label="Token"
-          hint={routine ? 'Saved. To replace it, clear the field and paste the new token.' : "The trigger's token. It's stored encrypted."}
+          hint={tokenSaved ? 'Saved. To replace it, clear the field and paste the new token.' : "The trigger's token. It's stored encrypted."}
           name="token"
           type="password"
-          required={!routine}
+          required={!tokenSaved}
           autocomplete="off"
-          value={routine ? SAVED_TOKEN_MASK : ''}
+          value={tokenSaved ? SAVED_TOKEN_MASK : ''}
         ></wa-input>
       </form>
       <FormButtons formId={formId} label={routine ? 'Save changes' : 'Add task'} pending={pending} />

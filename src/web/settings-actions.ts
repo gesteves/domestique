@@ -5,9 +5,9 @@ import { redirect } from 'next/navigation.js';
 import { getConfig } from '../auth/middleware.js';
 import { parseTrainerRoadCalendarUrl } from '../users/settings.js';
 import { MAX_ROUTINES, type RoutineTrigger } from '../users/routines.js';
-import { clearRoutineRun } from '../webhooks/routine-last-run.js';
-import { logWarn } from '../utils/logger.js';
+import { RoutineManager, type TriggerProblem } from '../users/routine-manager.js';
 import { readRoutineForm } from './routine-form.js';
+import { isCalendarFeed } from './trainerroad-check.js';
 import { parseActivityId, runRoutineNow, type RoutineRunNow } from './routine-run.js';
 import { currentViewer, webServices } from './session.js';
 import { addMissingWhoopFields } from './whoop-fields.js';
@@ -16,10 +16,6 @@ export interface SettingsFormState {
   error: string | null;
   saved: boolean;
 }
-
-const FEED_CHECK_TIMEOUT_MS = 10_000;
-/** Enough of the feed to see how it starts. */
-const FEED_CHECK_BYTES = 1024;
 
 /**
  * The web services and the signed-in athlete. Someone signed out (or whose
@@ -36,27 +32,6 @@ async function requireViewer() {
 function changed(web: NonNullable<ReturnType<typeof webServices>>, principalKey: string) {
   web.invalidate(principalKey);
   revalidatePath('/settings');
-}
-
-/** Whether a URL serves an iCalendar feed. Only its first bytes are read: a feed can be large. */
-async function isCalendarFeed(url: string): Promise<boolean> {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(FEED_CHECK_TIMEOUT_MS) });
-    if (!response.ok || !response.body) return false;
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let head = '';
-    while (head.length < FEED_CHECK_BYTES) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      head += decoder.decode(value, { stream: true });
-    }
-    await reader.cancel().catch(() => {});
-    return head.trimStart().startsWith('BEGIN:VCALENDAR');
-  } catch (error) {
-    logWarn('Settings', `TrainerRoad feed check failed: ${error instanceof Error ? error.message : String(error)}`);
-    return false;
-  }
 }
 
 /** Save the TrainerRoad calendar feed URL, after checking it's a calendar. */
@@ -81,59 +56,67 @@ export async function removeTrainerRoadCalendar(): Promise<void> {
   changed(web, viewer.principal.key);
 }
 
-/** Why a trigger can't be used by this athlete on this server, or null when it can. */
-async function triggerUnavailable(
-  web: Awaited<ReturnType<typeof requireViewer>>['web'],
-  userId: string,
-  trigger: RoutineTrigger
-): Promise<string | null> {
-  if (trigger === 'activity_uploaded') {
-    return getConfig().intervalsWebhookSecret ? null : "Tasks for uploads aren't available on this server. Pick another trigger.";
-  }
-  if (!web.whoopConnect) return "Whoop isn't available on this server. Pick another trigger.";
-  return (await web.settings.whoopUserId(userId)) === null ? 'Connect Whoop first, then add this task.' : null;
+/** The athlete's routines, with the server's triggers. */
+function routineManager(web: Awaited<ReturnType<typeof requireViewer>>['web'], userId: string): RoutineManager {
+  return new RoutineManager({
+    routines: web.routines,
+    settings: web.settings,
+    userId,
+    uploadsAvailable: Boolean(getConfig().intervalsWebhookSecret),
+    whoopAvailable: web.whoopConnect !== null,
+  });
 }
 
-/** Add a task, or (with `routineId`) change one. On an edit, a blank token keeps the saved one. */
+/** Why a trigger can't be picked, in words. */
+function triggerProblemText(problem: TriggerProblem): string {
+  switch (problem) {
+    case 'uploads_off':
+      return "Tasks for uploads aren't available on this server. Pick another trigger.";
+    case 'whoop_off':
+      return "Whoop isn't available on this server. Pick another trigger.";
+    case 'whoop_not_linked':
+      return 'Connect Whoop first, then add this task.';
+  }
+}
+
+/**
+ * Add a task, or (with `routineId`) change one. On an edit, a blank token
+ * keeps the saved one; a task Claude added has none, so it needs one.
+ */
 export async function saveRoutine(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
   const input = readRoutineForm(form);
   if (typeof input === 'string') return { saved: false, error: input };
   const routineId = String(form.get('routineId') ?? '');
-  const before = routineId ? await web.routines.get(viewer.userId, routineId) : null;
-  if (routineId && !before) return { saved: false, error: 'This task was deleted. Reload the page.' };
-  if (before?.tokenUnreadable && !input.token) {
-    return { saved: false, error: "Domestique can't read the saved token. Paste the trigger's token again." };
-  }
-
-  // A task keeps a trigger it already has, even one that's since become unavailable.
-  if (before?.trigger !== input.trigger) {
-    const unavailable = await triggerUnavailable(web, viewer.userId, input.trigger);
-    if (unavailable) return { saved: false, error: unavailable };
-  }
-
-  if (before) {
-    await web.routines.update(viewer.userId, before.id, input);
-    // A new trigger, URL or token starts with a clean slate, not an old rejection.
-    if (before.trigger !== input.trigger || before.url !== input.url || (input.token && input.token !== before.token)) {
-      await clearRoutineRun(before.id);
-    }
-  } else {
-    const created = await web.routines.create(viewer.userId, input);
-    if (created.status === 'limit') {
+  const manager = routineManager(web, viewer.userId);
+  const result = await manager.save(routineId || null, input);
+  switch (result.status) {
+    case 'saved':
+      revalidatePath('/settings');
+      return { saved: true, error: null };
+    case 'not_found':
+      return { saved: false, error: 'This task was deleted. Reload the page.' };
+    case 'limit':
       return { saved: false, error: `You can have up to ${MAX_ROUTINES} tasks. Delete one to add another.` };
+    case 'no_token':
+      return { saved: false, error: "Add the trigger's token." };
+    case 'token_needed': {
+      const before = await manager.get(routineId);
+      return {
+        saved: false,
+        error: before?.tokenUnreadable ? "Domestique can't read the saved token. Paste the trigger's token again." : "Add the trigger's token.",
+      };
     }
-    if (created.status === 'no_token') return { saved: false, error: "Add the trigger's token." };
+    case 'unavailable':
+      return { saved: false, error: triggerProblemText(result.problem) };
   }
-  revalidatePath('/settings');
-  return { saved: true, error: null };
 }
 
 /** Pause a task (`paused=true`) or resume it (`paused=false`). */
 export async function setRoutinePaused(form: FormData): Promise<void> {
   const { web, viewer } = await requireViewer();
   const routineId = String(form.get('routineId') ?? '');
-  if (routineId) await web.routines.setPaused(viewer.userId, routineId, form.get('paused') === 'true');
+  if (routineId) await routineManager(web, viewer.userId).setPaused(routineId, form.get('paused') === 'true');
   revalidatePath('/settings');
 }
 
@@ -141,7 +124,7 @@ export async function setRoutinePaused(form: FormData): Promise<void> {
 export async function deleteRoutine(form: FormData): Promise<void> {
   const { web, viewer } = await requireViewer();
   const routineId = String(form.get('routineId') ?? '');
-  if (routineId && (await web.routines.delete(viewer.userId, routineId))) await clearRoutineRun(routineId);
+  if (routineId) await routineManager(web, viewer.userId).delete(routineId);
   revalidatePath('/settings');
 }
 
@@ -191,6 +174,9 @@ export async function runRoutine(_prev: RunRoutineFormState, form: FormData): Pr
   const { web, viewer } = await requireViewer();
   const routine = await web.routines.get(viewer.userId, String(form.get('routineId') ?? ''));
   if (!routine) return { error: 'This task was deleted. Reload the page.', needsPermission: false, started: null };
+  if (routine.needsSetup || routine.url === null) {
+    return { error: "This task doesn't have its trigger URL and token yet. Add them under Edit.", needsPermission: false, started: null };
+  }
   if (routine.tokenUnreadable) {
     return { error: "Domestique can't read this task's saved token. Paste a new token under Edit.", needsPermission: false, started: null };
   }
@@ -211,7 +197,7 @@ export async function runRoutine(_prev: RunRoutineFormState, form: FormData): Pr
       athleteId: viewer.principal.athleteId,
       whoop: async () => ((await web.settings.whoopUserId(viewer.userId)) === null ? null : web.whoopFor(viewer.principal)),
     },
-    routine,
+    { ...routine, url: routine.url },
     activityId
   );
   if (result.status === 'started') {
