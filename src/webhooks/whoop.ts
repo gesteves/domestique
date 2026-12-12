@@ -91,7 +91,8 @@ export function isFreshTimestamp(timestampHeader: string, now: number = Date.now
  * Responses: 401 bad signature or stale timestamp; 400 malformed payload;
  * 413 oversized body; 500 when the user lookup, Redis, or a handler fails
  * (Whoop retries); 200 otherwise, including events for a Whoop user nobody
- * linked, events with no handler, and repeats of a trace ID already handled.
+ * linked, events with no handler, and repeats of an event type and trace ID
+ * already handled.
  */
 export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
   return async (req: Request): Promise<Response> => {
@@ -144,9 +145,10 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
     }
 
     // A replay inside the signature window would run the handlers again. Key
-    // on the trace ID, not the resource: Whoop sends a second workout.updated
-    // when the score is ready, and that one must get through.
-    const traceKey = `whoop:webhook:${payload.trace_id}`;
+    // on the event type and trace ID, not the resource: Whoop sends a second
+    // workout.updated when the score is ready, and that one must get through;
+    // and it sends sleep.updated and recovery.updated with one trace ID.
+    const traceKey = `whoop:webhook:${payload.type}:${payload.trace_id}`;
     let redis: Awaited<ReturnType<typeof getRedisClient>>;
     try {
       redis = await getRedisClient();
