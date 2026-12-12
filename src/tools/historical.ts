@@ -507,7 +507,18 @@ export class HistoricalTools {
 
     if (params.granularity === 'week') {
       const { data, ...rest } = result;
-      return { ...rest, weeks: groupTrainingLoadByWeek(data ?? []) };
+      // The model gets weekly rows; the chart view always draws daily ones,
+      // so they ride along out of band (see withViewData).
+      const daily = (data ?? []).map(({ date, ctl, atl, tsb, ramp_rate, planned_load, projected }) => ({
+        date,
+        ctl,
+        atl,
+        tsb,
+        ramp_rate,
+        planned_load,
+        projected,
+      }));
+      return withViewData({ ...rest, weeks: groupTrainingLoadByWeek(data ?? []) }, { daily });
     }
     return result;
   }

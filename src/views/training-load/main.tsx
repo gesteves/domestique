@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useView, callTool } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
@@ -60,22 +60,40 @@ function TrainingLoadView() {
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
 
+  // Each range keeps the data it first showed, so coming back to the range
+  // Claude asked for shows the same chart instead of refetching the preset's
+  // own, slightly different dates.
+  const loaded = useRef(new Map<Range, Output>());
+
   useEffect(() => {
     if (!view.output) return;
-    setData(view.output);
-    setRange((current) => current ?? matchRange(view.output!.period.days));
-  }, [view.output]);
+    // The chart is always daily: when Claude asked for weekly rows, the server
+    // sends the daily ones alongside, out of the model's sight.
+    const daily = view.viewData?.daily as Row[] | undefined;
+    const output = daily ? { ...view.output, data: daily, weeks: undefined } : view.output;
+    const initial = matchRange(output.period.days);
+    if (!loaded.current.has(initial)) loaded.current.set(initial, output);
+    setData(output);
+    setRange((current) => current ?? initial);
+  }, [view.output, view.viewData]);
 
   const load = (next: Range) => {
-    if (!view.app || next === 'custom') return;
+    if (!view.app) return;
     setRange(next);
-    setLoading(true);
     setError(null);
+    setHover(null);
+    const kept = loaded.current.get(next);
+    if (kept) {
+      setData(kept);
+      return;
+    }
+    if (next === 'custom') return;
+    setLoading(true);
     const future = view.input?.newest && data?.projection ? { newest: view.input.newest } : {};
     callTool<Output>(view.app, 'get_training_load_trends', { oldest: `${Number(next) - 1} days ago`, ...future })
       .then(({ output }) => {
+        loaded.current.set(next, output);
         setData(output);
-        setHover(null);
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
@@ -104,7 +122,7 @@ function TrainingLoadView() {
           <div className="controls">
             <Segmented
               label="Range"
-              choices={range === 'custom' ? [...RANGES, { value: 'custom', label: 'Custom' }] : RANGES}
+              choices={loaded.current.has('custom') ? [...RANGES, { value: 'custom', label: 'Custom' }] : RANGES}
               value={range}
               onChange={load}
             />
