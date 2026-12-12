@@ -32,7 +32,10 @@ export const metadata: Metadata = { title: 'Settings' };
 const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   connected: { text: 'Whoop connected.', ok: true },
   denied: { text: "You didn't allow access in Whoop, so it isn't connected.", ok: false },
-  in_use: { text: 'That Whoop account is already connected to another athlete here.', ok: false },
+  in_use: {
+    text: 'That Whoop account is already connected to another athlete here. Sign in to Whoop with your own account, then connect again.',
+    ok: false,
+  },
   error: { text: "Couldn't connect Whoop. Try again.", ok: false },
   fields_added: { text: 'Added the missing fields to Intervals.icu.', ok: true },
 };

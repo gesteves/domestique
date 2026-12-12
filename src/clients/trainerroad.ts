@@ -7,7 +7,7 @@ import { addDaysToYMD } from '../utils/tz.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { TrainerRoadApiError } from '../errors/index.js';
 import { httpRequestText } from './http.js';
-import { logApiCall, logWarn, logError } from '../utils/logger.js';
+import { logApiCall, logWarn } from '../utils/logger.js';
 import { categorizeAnnotation } from '../utils/annotation-categorizer.js';
 import { classifyRacePriority } from '../utils/race-priority-classifier.js';
 import {
@@ -125,7 +125,8 @@ export class TrainerRoadClient {
       }
       await rememberMarkers(seen, this.feedWindow(events), this.config.cacheScope);
     } catch (error) {
-      logError('TrainerRoad', 'Failed to cache phase markers', error);
+      // Best effort: the markers are recomputed from the feed next time.
+      logWarn('TrainerRoad', 'Failed to cache phase markers', error);
     }
   }
 

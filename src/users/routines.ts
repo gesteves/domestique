@@ -70,9 +70,18 @@ export class RoutineStore {
     return this.decryptAll(rows);
   }
 
-  /** The athlete's routines that a trigger starts: those with the trigger that aren't paused and have a readable token. */
+  /**
+   * The athlete's routines that triggers start: not paused, and with a token
+   * that could be read. The rest are skipped as if they weren't there
+   * (/settings tells the athlete why).
+   */
+  async active(userId: string): Promise<SavedRoutine[]> {
+    return (await this.list(userId)).filter((r) => !r.paused && !r.tokenUnreadable);
+  }
+
+  /** The {@link active} routines with one trigger. */
   async withTrigger(userId: string, trigger: RoutineTrigger): Promise<SavedRoutine[]> {
-    return (await this.list(userId)).filter((r) => r.trigger === trigger && !r.paused && !r.tokenUnreadable);
+    return (await this.active(userId)).filter((r) => r.trigger === trigger);
   }
 
   /** One of the athlete's routines, or null. */

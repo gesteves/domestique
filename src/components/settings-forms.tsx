@@ -16,7 +16,7 @@ const INITIAL: SettingsFormState = { error: null, saved: false };
 /** Connect TrainerRoad with its private calendar link, or replace the saved one. */
 export function TrainerRoadForm({ configured }: { configured: boolean }) {
   const [state, action, pending] = useActionState(saveTrainerRoadCalendar, INITIAL);
-  useDone(state, state.saved, configured ? 'Calendar link updated.' : 'TrainerRoad connected.');
+  useDone(state, state.saved, configured ? 'Calendar link replaced.' : 'TrainerRoad connected.');
   const formId = useId();
   return (
     <>
@@ -34,7 +34,7 @@ export function TrainerRoadForm({ configured }: { configured: boolean }) {
           placeholder="https://www.trainerroad.com/…"
         ></wa-input>
       </form>
-      <FormButtons formId={formId} label={configured ? 'Save link' : 'Connect TrainerRoad'} icon={configured ? undefined : 'plug'} pending={pending} />
+      <FormButtons formId={formId} label={configured ? 'Replace link' : 'Connect TrainerRoad'} icon={configured ? undefined : 'plug'} pending={pending} />
     </>
   );
 }

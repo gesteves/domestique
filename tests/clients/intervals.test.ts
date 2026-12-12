@@ -867,6 +867,7 @@ describe('IntervalsClient', () => {
         icu_ftp: 279,
         decoupling: 1.0321792,
         lthr: 172,
+        hrrc: 31,
         icu_weight: 74.8,
         icu_resting_hr: 52,
         icu_zone_times: [
@@ -905,6 +906,7 @@ describe('IntervalsClient', () => {
 
       // Athlete metrics
       expect(result.lthr).toBe('172 bpm');
+      expect(result.hrrc).toBe('31 bpm');
       expect(result.weight).toBe('74.8 kg');
       expect(result.resting_hr).toBe('52 bpm');
 
@@ -2766,6 +2768,24 @@ describe('IntervalsClient', () => {
       expect(result.age).toBeDefined();
       expect(typeof result.age).toBe('number');
       expect(result.age).toBeGreaterThan(30);
+    });
+
+    it("counts a birthday by the athlete's own date, not the server's", async () => {
+      vi.useFakeTimers();
+      // 03:00 UTC on June 15 is still June 14 in Los Angeles.
+      vi.setSystemTime(new Date('2026-06-15T03:00:00Z'));
+      try {
+        const profile = (timezone: string) => ({
+          ok: true,
+          json: () => Promise.resolve({ id: 'i12345', icu_date_of_birth: '1990-06-15', timezone, measurement_preference: 'meters' }),
+        });
+        mockFetch.mockResolvedValueOnce(profile('America/Los_Angeles'));
+        expect((await new IntervalsClient({ accessToken: 'k', athleteId: 'i12345' }).getAthleteProfile()).age).toBe(35);
+        mockFetch.mockResolvedValueOnce(profile('Europe/Madrid'));
+        expect((await new IntervalsClient({ accessToken: 'k', athleteId: 'i12345' }).getAthleteProfile()).age).toBe(36);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('should not include date of birth or age when not set', async () => {

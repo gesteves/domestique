@@ -69,7 +69,7 @@ export interface NormalizedWorkout {
   ss_score?: number;
 
   // HR metrics
-  hrrc?: number; // Heart rate recovery
+  hrrc?: string; // Heart rate recovery
   trimp?: number; // Training Impulse
 
   // Power efficiency metrics
