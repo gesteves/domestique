@@ -157,7 +157,7 @@ On `/settings`, each athlete copies the connector URL, sees and disconnects the 
 | Whoop scores a recovery | Once a day |
 | Whoop scores a main sleep | Once a day (naps don't count) |
 
-Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can also be run now, on any activity or the latest sleep, to try out changes. Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when each task last ran or why it didn't. The feed URL and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
+Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when each task last ran or why it didn't. The feed URL and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
 
 ### Whoop
 

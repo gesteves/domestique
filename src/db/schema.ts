@@ -68,6 +68,8 @@ export const routine = sqliteTable('routine', {
    * Whoop scores the workout (up to an hour), so it sees the Whoop Strain.
    */
   waitForWhoop: integer('wait_for_whoop', { mode: 'boolean' }).notNull().default(true),
+  /** Whether the athlete paused it: Domestique doesn't start it until they resume it. */
+  paused: integer('paused', { mode: 'boolean' }).notNull().default(false),
   url: text('url').notNull(),
   token: text('token').notNull(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })

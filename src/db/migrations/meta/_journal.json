@@ -36,6 +36,13 @@
       "when": 1797022760697,
       "tag": "0004_task_wait_for_whoop",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797042268356,
+      "tag": "0005_task_paused",
+      "breakpoints": true
     }
   ]
 }

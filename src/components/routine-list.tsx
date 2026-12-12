@@ -3,9 +3,9 @@ import type { SavedRoutine, RoutineTrigger } from '../users/routines.js';
 import { INTERVALS_SPORTS, SPORT_GROUPS } from '../users/activity-types.js';
 import { MAX_ROUTINES } from '../users/routines.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
-import { deleteRoutine } from '../web/settings-actions.js';
+import { deleteRoutine, setRoutinePaused } from '../web/settings-actions.js';
 import { ActivityLink } from './activity-link.js';
-import { ConfirmButton, FormDialog } from './confirm-button.js';
+import { ActionButton, ConfirmButton, FormDialog } from './confirm-button.js';
 import { LocalDate } from './local-date.js';
 import { RoutineForm, RunRoutineForm } from './routine-forms.js';
 import { Actions, EmptyState, ServiceList, ServiceRow, type Status } from './ui.js';
@@ -124,7 +124,10 @@ function RoutineRow({
   const isWhoop = routine.trigger !== 'activity_uploaded';
   let status: Status = 'active';
   let problem: ReactNode = null;
-  if (isWhoop && !whoopLinked) {
+  if (routine.paused) {
+    status = 'paused';
+    problem = <p>Paused. Domestique won't start it until you resume it.</p>;
+  } else if (isWhoop && !whoopLinked) {
     status = 'attention';
     problem = <p>Connect Whoop to run this task.</p>;
   } else if (unavailable[routine.trigger]) {
@@ -144,8 +147,8 @@ function RoutineRow({
           <RunRoutineForm routineId={routine.id} trigger={routine.trigger} />
         </FormDialog>
         <FormDialog
-          // A refused run is fixed under Edit, so it's the button to press.
-          trigger={{ label: 'Edit', icon: 'pen', variant: run?.outcome === 'rejected' ? 'brand' : 'neutral' }}
+          // A refused run is fixed under Edit, so it's the button to press (unless Resume is).
+          trigger={{ label: 'Edit', icon: 'pen', variant: !routine.paused && run?.outcome === 'rejected' ? 'brand' : 'neutral' }}
           label={`Edit ${routine.name}`}
         >
           <RoutineForm
@@ -161,6 +164,15 @@ function RoutineRow({
             whoopLinked={whoopLinked}
           />
         </FormDialog>
+        <ActionButton
+          action={setRoutinePaused}
+          fields={{ routineId: routine.id, paused: String(!routine.paused) }}
+          label={routine.paused ? 'Resume' : 'Pause'}
+          icon={routine.paused ? 'circle-play' : 'circle-pause'}
+          // A paused task is waiting on this button.
+          variant={routine.paused ? 'brand' : 'neutral'}
+          done={routine.paused ? 'Task resumed.' : 'Task paused.'}
+        />
         <ConfirmButton
           action={deleteRoutine}
           fields={{ routineId: routine.id }}
@@ -177,8 +189,8 @@ function RoutineRow({
 }
 
 /**
- * The athlete's Claude Code tasks: one row each, with Run now, Edit and
- * Delete, then a button to add another.
+ * The athlete's Claude Code tasks: one row each, with Run now, Edit,
+ * Pause or Resume, and Delete, then a button to add another.
  */
 export function RoutineList({
   routines,

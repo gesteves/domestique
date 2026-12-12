@@ -72,7 +72,7 @@ interface SingleUserOwner {
 type Athlete = Principal | SingleUserOwner;
 
 /** A routine of an athlete, with its fire URL and token; the single-user env routine has no ID. */
-type AthleteRoutine = Omit<SavedRoutine, 'id'> & { id: string | null };
+type AthleteRoutine = Omit<SavedRoutine, 'id' | 'paused'> & { id: string | null };
 
 /**
  * Everything the HTTP routes serve, as web-standard `Request` → `Response`
@@ -420,7 +420,7 @@ interface Mode {
   athleteForKey(key: string): Promise<Athlete | null>;
   /** The athlete's tools configuration, without the shared Google keys. */
   toolsConfigFor(athlete: Athlete): Promise<Omit<ToolsConfig, GoogleKeys>>;
-  /** The athlete's routines. */
+  /** The athlete's routines that triggers start (paused ones left out). */
   routinesFor(athlete: Athlete): Promise<AthleteRoutine[]>;
   /** The principal key for a Whoop user, or null for a Whoop user nobody linked. */
   whoopPrincipalKey(whoopUserId: number, registryFor: (athlete: Athlete) => Promise<ToolRegistry>): Promise<string | null>;
@@ -533,8 +533,9 @@ function signInMode(
       };
     },
 
+    /** The ones that aren't paused: a paused routine is skipped as if it weren't there. */
     async routinesFor(athlete) {
-      return routines.list(requireSignedIn(athlete).userId);
+      return (await routines.list(requireSignedIn(athlete).userId)).filter((r) => !r.paused);
     },
 
     /** Only through the athletes' Whoop links, the owner's included. */

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 // The server actions need a Next.js request; the list only passes them along.
 vi.mock('../../src/web/settings-actions.js', () => ({
   deleteRoutine: vi.fn(),
+  setRoutinePaused: vi.fn(),
   saveRoutine: vi.fn(),
   runRoutine: vi.fn(),
 }));
@@ -22,6 +23,7 @@ const analysis: SavedRoutine = {
   trigger: 'activity_uploaded',
   sports: [...DEFAULT_ROUTINE_SPORTS],
   waitForWhoop: true,
+  paused: false,
   url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
   token: 'secret-token',
 };
@@ -88,6 +90,27 @@ describe('RoutineList', () => {
     expect(button(html, 'Run now')).toContain('variant="neutral"');
     // Every form waits in a closed dialog until its button is pressed.
     expect(html).not.toContain('<form');
+  });
+
+  it('offers to pause an active task', () => {
+    const html = render({ routines: [analysis] });
+    expect(html).toContain('Active');
+    expect(button(html, 'Pause')).toContain('variant="neutral"');
+    expect(html).not.toContain('Resume');
+  });
+
+  it("marks a paused task, says it won't run, and makes Resume the button to press", () => {
+    const runs = new Map<string, RoutineRun>([['r1', { activityId: 'i100', at: '2026-12-11T14:00:00Z', outcome: 'rejected', status: 401 }]]);
+    const html = render({ routines: [{ ...analysis, paused: true }], runs, whoopLinked: false });
+    expect(html).toContain('Paused');
+    expect(html).toContain("Paused. Domestique won't start it until you resume it.");
+    // Being paused outranks the problems it would have if it ran.
+    expect(html).not.toContain('Needs attention');
+    expect(button(html, 'Resume')).toContain('variant="brand"');
+    expect(button(html, 'Edit')).toContain('variant="neutral"');
+    expect(html).not.toContain('>Pause<');
+    // Run now still works, to try it out.
+    expect(html).toContain('Run now');
   });
 
   it('asks to connect Whoop for a Whoop task without it', () => {

@@ -119,11 +119,12 @@ export function Section({ id, title, description, children }: { id: string; titl
   );
 }
 
-export type Status = 'connected' | 'active' | 'off' | 'attention' | 'unavailable' | 'checking';
+export type Status = 'connected' | 'active' | 'paused' | 'off' | 'attention' | 'unavailable' | 'checking';
 
 const STATUS: Record<Status, { label: string; variant: 'success' | 'warning' | 'neutral'; icon?: IconName }> = {
   connected: { label: 'Connected', variant: 'success', icon: 'circle-check' },
   active: { label: 'Active', variant: 'success', icon: 'circle-check' },
+  paused: { label: 'Paused', variant: 'neutral', icon: 'circle-pause' },
   off: { label: 'Not connected', variant: 'neutral', icon: 'circle-dashed' },
   attention: { label: 'Needs attention', variant: 'warning', icon: 'triangle-exclamation' },
   unavailable: { label: 'Not available', variant: 'neutral', icon: 'ban' },

@@ -31,6 +31,8 @@ export interface SavedRoutine {
    * until Whoop scores the workout (up to an hour); false for the others.
    */
   waitForWhoop: boolean;
+  /** Whether the athlete paused it: no trigger starts it until they resume it. Run now still does. */
+  paused: boolean;
   /** The fire URL. */
   url: string;
   token: string;
@@ -80,9 +82,9 @@ export class RoutineStore {
     return this.decryptAll(rows);
   }
 
-  /** The athlete's routines that a trigger starts. */
+  /** The athlete's routines that a trigger starts: those with the trigger that aren't paused. */
   async withTrigger(userId: string, trigger: RoutineTrigger): Promise<SavedRoutine[]> {
-    return (await this.list(userId)).filter((r) => r.trigger === trigger);
+    return (await this.list(userId)).filter((r) => r.trigger === trigger && !r.paused);
   }
 
   /** One of the athlete's routines, or null. */
@@ -140,6 +142,20 @@ export class RoutineStore {
   }
 
   /**
+   * Pause or resume one of the athlete's routines. A paused routine keeps
+   * everything else; triggers skip it until it's resumed.
+   * @returns false when they have no routine with that ID.
+   */
+  async setPaused(userId: string, id: string, paused: boolean): Promise<boolean> {
+    const updated = await this.db
+      .update(routine)
+      .set({ paused })
+      .where(and(eq(routine.userId, userId), eq(routine.id, id)))
+      .returning({ id: routine.id });
+    return updated.length > 0;
+  }
+
+  /**
    * Delete one of the athlete's routines.
    * @returns false when they have no routine with that ID.
    */
@@ -169,6 +185,7 @@ export class RoutineStore {
         trigger: row.trigger,
         sports: row.trigger === 'activity_uploaded' ? parseSports(row.sports) : [],
         waitForWhoop: row.trigger === 'activity_uploaded' && row.waitForWhoop,
+        paused: row.paused,
         url: row.url,
         token: await symmetricDecrypt({ key: this.secret, data: row.token }),
       });
