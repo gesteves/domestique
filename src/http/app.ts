@@ -6,6 +6,7 @@ import { createAuth, mcpResourceUrl, type Auth } from '../auth/better-auth.js';
 import { normalizeAthleteId } from '../auth/allowlist.js';
 import { migrateDatabase, openDatabaseFile, type Database } from '../db/index.js';
 import { ToolRegistry, type ToolsConfig } from '../tools/index.js';
+import { publicMcpUrl, registerViewResources } from '../tools/views.js';
 import { RegistryCache } from '../users/registry-cache.js';
 import { UserDirectory, redisScope, type Principal } from '../users/directory.js';
 import { ConnectedApps } from '../users/connected-apps.js';
@@ -169,7 +170,15 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       const athlete = ctx.authInfo?.extra?.athlete as Athlete | undefined;
       if (!athlete) throw new Error('MCP request without an authenticated athlete');
       const server = new McpServer({ name: 'domestique', version: '1.0.0' });
+      // The views' sandbox origin is derived from the server's URL: the
+      // configured one in sign-in mode, else the one the client connected to.
+      const serverUrl = config.auth
+        ? mcpResourceUrl(config.auth.baseUrl)
+        : ctx.requestInfo
+          ? publicMcpUrl(ctx.requestInfo)
+          : undefined;
       (await registryFor(athlete)).registerTools(server);
+      registerViewResources(server, { serverUrl });
       return server;
     },
     { onerror: (error) => logError('Server', 'MCP handler error', error) }

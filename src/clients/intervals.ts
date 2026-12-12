@@ -283,6 +283,14 @@ interface IntervalsAthleteCurve {
   id?: string;
   start_date_local?: string;
   end_date_local?: string;
+  /** Power and HR curves: the duration of each point, in seconds. */
+  secs?: number[];
+  /** Pace curves: the distance of each point, in meters. */
+  distance?: number[];
+  /** Watts, bpm, or (pace) seconds taken to cover the distance. */
+  values?: number[];
+  /** The activity each point's best came from. */
+  activity_id?: string[];
   powerModels?: Array<{
     type?: string;
     criticalPower?: number;
@@ -298,12 +306,24 @@ interface IntervalsAthleteCurve {
   }>;
 }
 
-/** The date range and fitted models of one athlete curve. */
+/** The date range and fitted models of one athlete curve, and its points when asked for. */
 export interface AthleteCurveInfo {
   start_date?: string;
   end_date?: string;
   power_models: NonNullable<IntervalsAthleteCurve['powerModels']>;
   pace_models: NonNullable<IntervalsAthleteCurve['paceModels']>;
+  points?: AthleteCurvePoints;
+}
+
+/**
+ * Every point of an athlete curve, aligned by index: `x` is the duration in
+ * seconds (power, HR) or the distance in meters (pace); `y` the best watts,
+ * bpm, or seconds taken to cover the distance.
+ */
+export interface AthleteCurvePoints {
+  x: number[];
+  y: number[];
+  activity_ids: string[];
 }
 
 interface IntervalsSportSettings {
@@ -3411,13 +3431,15 @@ export class IntervalsClient {
     kind: 'power' | 'pace' | 'hr',
     curve: string,
     type: string,
-    options?: { gap?: boolean }
+    options?: { gap?: boolean; points?: boolean }
   ): Promise<AthleteCurveInfo | null> {
     const modelField = kind === 'power' ? ',list.powerModels' : kind === 'pace' ? ',list.paceModels' : '';
+    const xField = kind === 'pace' ? 'list.distance' : 'list.secs';
+    const pointFields = options?.points ? `,${xField},list.values,list.activity_id` : '';
     const params: Record<string, string> = {
       curves: curve,
       type,
-      fields: `list.id,list.start_date_local,list.end_date_local${modelField}`,
+      fields: `list.id,list.start_date_local,list.end_date_local${modelField}${pointFields}`,
     };
     if (kind === 'pace' && options?.gap) params.gap = 'true';
     const response = await this.fetch<{ list?: IntervalsAthleteCurve[] }>(`/${kind}-curves`, params, {
@@ -3425,11 +3447,15 @@ export class IntervalsClient {
     });
     const found = response?.list?.[0];
     if (!found) return null;
+    const x = kind === 'pace' ? found.distance : found.secs;
     return {
       start_date: found.start_date_local?.slice(0, 10),
       end_date: found.end_date_local?.slice(0, 10),
       power_models: found.powerModels ?? [],
       pace_models: found.paceModels ?? [],
+      ...(options?.points && x && found.values
+        ? { points: { x, y: found.values, activity_ids: found.activity_id ?? [] } }
+        : {}),
     };
   }
 

@@ -1,0 +1,85 @@
+import { describe, it, expect } from 'vitest';
+import {
+  clock,
+  distanceLabel,
+  longDay,
+  parseClockTime,
+  parseDay,
+  parseDuration,
+  parseNumber,
+  parseUnit,
+  round,
+  shortDay,
+  signed,
+  spanLabel,
+} from '../../src/views/shared/format.js';
+import { formZone } from '../../src/views/training-load/form-zones.js';
+
+describe('reading tool output', () => {
+  it('parses durations', () => {
+    expect(parseDuration('1:00:35')).toBe(3635);
+    expect(parseDuration('4:05')).toBe(245);
+    expect(parseDuration('soon')).toBeNull();
+    expect(parseDuration(undefined)).toBeNull();
+  });
+
+  it('splits unit-in-value strings into number and unit', () => {
+    expect(parseNumber('248 W')).toBe(248);
+    expect(parseNumber('-0.9')).toBe(-0.9);
+    expect(parseNumber('1,393 kJ')).toBe(1393);
+    expect(parseNumber('n/a')).toBeNull();
+    expect(parseUnit('248 W')).toBe('W');
+    expect(parseUnit('45%')).toBe('%');
+    expect(parseUnit('17.2 °F')).toBe('°F');
+  });
+
+  it('reads en-US and ISO dates as UTC calendar days', () => {
+    const day = Date.UTC(2026, 11, 12);
+    expect(parseDay('Saturday, December 12, 2026')).toBe(day);
+    expect(parseDay('Saturday, December 12, 2026 at 7:40 AM MST')).toBe(day);
+    expect(parseDay('2026-12-12')).toBe(day);
+    expect(parseDay('tomorrow')).toBeNull();
+    expect(parseClockTime('Saturday, December 12, 2026 at 7:40 AM MST')).toBe('7:40 AM');
+  });
+});
+
+describe('writing view text', () => {
+  it('writes days short and long', () => {
+    const day = Date.UTC(2026, 11, 12);
+    expect(shortDay(day)).toBe('Dec 12');
+    expect(longDay(day)).toBe('Saturday, December 12');
+  });
+
+  it('writes clocks, spans and distances', () => {
+    expect(clock(3635)).toBe('1:00:35');
+    expect(clock(245)).toBe('4:05');
+    expect(spanLabel(5)).toBe('5 s');
+    expect(spanLabel(1200)).toBe('20 min');
+    expect(spanLabel(7200)).toBe('2 h');
+    expect(distanceLabel(400)).toBe('400 m');
+    expect(distanceLabel(5000)).toBe('5 km');
+    expect(distanceLabel(21097)).toBe('Half marathon');
+  });
+
+  it('signs deltas with a true minus and drops trailing zeros', () => {
+    expect(signed(5)).toBe('+5');
+    expect(signed(-0.9, 1)).toBe('−0.9');
+    expect(signed(0)).toBe('0');
+    expect(round(34.30)).toBe('34.3');
+    expect(round(248.0)).toBe('248');
+  });
+});
+
+describe('formZone', () => {
+  it('places form in Intervals.icu’s zones, as a share of fitness', () => {
+    expect(formZone(-25, 70).label).toBe('High risk');
+    expect(formZone(-14, 70).label).toBe('Optimal');
+    expect(formZone(-1, 70).label).toBe('Grey zone');
+    expect(formZone(8, 70).label).toBe('Fresh');
+    expect(formZone(20, 70).label).toBe('Transition');
+  });
+
+  it('falls back to the grey zone without fitness', () => {
+    expect(formZone(5, 0).label).toBe('Grey zone');
+  });
+});

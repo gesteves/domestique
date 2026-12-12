@@ -43,3 +43,6 @@ data/
 
 # Web Awesome CSS made from the Pro package (scripts/build-web-awesome-css.mjs)
 generated/
+
+# Built MCP Apps views (npm run build:views)
+src/views/dist/

@@ -1,0 +1,180 @@
+import type { ReactNode } from 'react';
+import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps';
+
+/** The view's root: safe-area padding, and a container for container queries. */
+export function ViewRoot({ mode, children, busy }: { mode: McpUiDisplayMode; children: ReactNode; busy?: boolean }) {
+  return (
+    <main className="view" data-mode={mode} aria-busy={busy || undefined}>
+      {children}
+    </main>
+  );
+}
+
+export function Header({ title, subtitle, aside }: { title: ReactNode; subtitle?: ReactNode; aside?: ReactNode }) {
+  return (
+    <header className="header">
+      <div>
+        <h1 className="title">{title}</h1>
+        {subtitle && <p className="subtitle">{subtitle}</p>}
+      </div>
+      {aside}
+    </header>
+  );
+}
+
+export interface ReadoutItem {
+  label: ReactNode;
+  value: ReactNode;
+  unit?: string;
+  note?: ReactNode;
+}
+
+/** A row of readouts: at most five inline, per Claude's guidelines. */
+export function Readouts({ items }: { items: ReadoutItem[] }) {
+  return (
+    <dl className="readouts">
+      {items.map((item, i) => (
+        <div className="readout" key={i}>
+          <dd>
+            {item.value}
+            {item.unit && <small>{item.unit}</small>}
+          </dd>
+          <dt>
+            {item.label}
+            {item.note && <span className="note">{item.note}</span>}
+          </dt>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export interface Choice<T extends string> {
+  value: T;
+  label: string;
+  color?: string;
+}
+
+/** A row of choices already on screen: a radio group, never a menu. */
+export function Segmented<T extends string>({
+  label,
+  choices,
+  value,
+  onChange,
+}: {
+  label: string;
+  choices: Choice<T>[];
+  value: T | null;
+  onChange: (value: T) => void;
+}) {
+  const move = (delta: number) => {
+    const i = choices.findIndex((c) => c.value === value);
+    const next = choices[(i + delta + choices.length) % choices.length];
+    onChange(next.value);
+  };
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {choices.map((choice) => {
+        const checked = choice.value === value;
+        return (
+          <button
+            key={choice.value}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            tabIndex={checked || (value == null && choice === choices[0]) ? 0 : -1}
+            onClick={() => onChange(choice.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                move(1);
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                move(-1);
+              }
+            }}
+          >
+            {choice.color && <i className="swatch" style={{ color: choice.color }} aria-hidden="true" />}
+            {choice.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Button({ children, onClick, icon, label }: { children: ReactNode; onClick: () => void; icon?: IconName; label?: string }) {
+  return (
+    <button type="button" className="button" onClick={onClick} aria-label={label}>
+      {icon && <Icon name={icon} />}
+      {children}
+    </button>
+  );
+}
+
+export function Skeleton({ height, width = '100%' }: { height: number; width?: number | string }) {
+  return <div className="skeleton" style={{ height, width }} aria-hidden="true" />;
+}
+
+/** A failure: what happened, and a way to try again. */
+export function Notice({ children, onRetry, tone = 'info' }: { children: ReactNode; onRetry?: () => void; tone?: 'info' | 'error' }) {
+  return (
+    <div className="notice" data-tone={tone} role={tone === 'error' ? 'alert' : 'status'}>
+      <span>{children}</span>
+      {onRetry && (
+        <Button onClick={onRetry} icon="retry">
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export type Tone = 'good' | 'caution' | 'critical' | 'neutral';
+
+/** A status word: always an icon and a word, never color alone. */
+export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
+  const icon: Record<Tone, IconName> = { good: 'check', caution: 'alert', critical: 'alert', neutral: 'dot' };
+  return (
+    <span className="status" data-tone={tone}>
+      <Icon name={icon[tone]} />
+      {children}
+    </span>
+  );
+}
+
+export type IconName = 'expand' | 'collapse' | 'external' | 'retry' | 'check' | 'alert' | 'dot' | 'message' | 'table' | 'chart';
+
+/** Outlined, single-color icons, drawn on a 16px grid. */
+export function Icon({ name }: { name: IconName }) {
+  const paths: Record<IconName, ReactNode> = {
+    expand: <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />,
+    collapse: <path d="M13.5 6.5h-4v-4M9.5 6.5l4.5-4.5M2.5 9.5h4v4M6.5 9.5 2 14" />,
+    external: <path d="M12.5 9v3.5a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1H7M10 2.5h3.5V6M13.5 2.5 7.5 8.5" />,
+    retry: <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" />,
+    check: <path d="M3 8.5 6.5 12 13 4.5" />,
+    alert: <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.25v.25" />,
+    dot: <circle cx="8" cy="8" r="2.5" />,
+    message: <path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5V3.5Z" />,
+    table: <path d="M2.5 3.5h11v9h-11zM2.5 6.5h11M2.5 9.5h11M6.5 3.5v9" />,
+    chart: <path d="M2.5 13.5h11M3.5 11l3-4 2.5 2.5 4-5.5" />,
+  };
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[name]}
+    </svg>
+  );
+}
+
+/** The fullscreen toggle, shown only when the host offers fullscreen. */
+export function ExpandButton({ mode, onToggle }: { mode: McpUiDisplayMode; onToggle: () => void }) {
+  return mode === 'fullscreen' ? (
+    <Button onClick={onToggle} icon="collapse">
+      Collapse
+    </Button>
+  ) : (
+    <Button onClick={onToggle} icon="expand">
+      Expand
+    </Button>
+  );
+}

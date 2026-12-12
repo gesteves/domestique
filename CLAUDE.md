@@ -52,7 +52,7 @@ Tests run on the host (or the test Docker target), not in the dev container: it 
 
 ## MCP Compatibility
 
-- **No MCP resources or elicitations.** ChatGPT doesn't support resources; neither client supports elicitations. Don't suggest either. Before adding any non-tool MCP feature, check https://modelcontextprotocol.io/clients.md.
+- **No MCP resources or elicitations, except MCP Apps views.** ChatGPT doesn't support general resources; neither client supports elicitations. Don't suggest either. The one exception is the `ui://` view resources in `src/tools/views.ts`, which hosts read to render MCP Apps (see `.claude/rules/views.md`). Before adding any other non-tool MCP feature, check https://modelcontextprotocol.io/clients.md.
 - **The MCP endpoint is stateless** (2026-07-28 spec: no sessions, no `initialize` handshake). `createMcpHandler` in `src/http/app.ts` builds a fresh `McpServer` per request; each athlete's `ToolRegistry` is cached across requests (`src/users/registry-cache.ts`). 2025-11-25 clients are served by the same handler via the SDK's stateless legacy fallback.
 
 ## Project-specific gotchas

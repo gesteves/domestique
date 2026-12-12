@@ -5,7 +5,9 @@ import {
   CLIENT_INFO_META_KEY,
   PROTOCOL_VERSION_META_KEY,
 } from '@modelcontextprotocol/server';
+import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { createApp } from '../src/http/app.js';
+import { claudeViewDomain } from '../src/tools/views.js';
 import { createDatabase } from '../src/db/index.js';
 import { createAppFetch } from './helpers/app-fetch.js';
 import { stubFetch } from './helpers/browser.js';
@@ -164,6 +166,31 @@ describe('Server', () => {
       expect(body.result.tools[0].outputSchema).toBeDefined();
       expect(typeof body.result.ttlMs).toBe('number');
       expect(['public', 'private']).toContain(body.result.cacheScope);
+    });
+
+    it('lists the MCP Apps views as ui:// resources', async () => {
+      const response = await appFetch(`${baseUrl}/mcp`, modernRequest('resources/list'));
+      const body = await readJsonRpc(response);
+
+      expect(response.status).toBe(200);
+      expect(body.result.resources.map((r: any) => r.uri)).toEqual([
+        'ui://domestique/workout.html',
+        'ui://domestique/training-load.html',
+        'ui://domestique/curve.html',
+        'ui://domestique/today.html',
+      ]);
+    });
+
+    it('serves a view with the sandbox domain for BETTER_AUTH_URL', async () => {
+      const uri = 'ui://domestique/workout.html';
+      const response = await appFetch(`${baseUrl}/mcp`, modernRequest('resources/read', { uri }, { 'Mcp-Name': uri }));
+      const body = await readJsonRpc(response);
+
+      expect(response.status).toBe(200);
+      const [content] = body.result.contents;
+      expect(content.mimeType).toBe(RESOURCE_MIME_TYPE);
+      expect(content._meta.ui).toEqual({ prefersBorder: false, csp: {}, domain: claudeViewDomain('http://localhost:3000/mcp') });
+      expect(content.text).toMatch(/^<!doctype html>/i);
     });
 
     it('calls a tool and returns structuredContent', async () => {
