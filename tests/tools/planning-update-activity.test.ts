@@ -17,6 +17,8 @@ describe('PlanningTools updateActivity', () => {
     vi.setSystemTime(new Date('2024-12-15T12:00:00Z'));
 
     mockIntervalsClient = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
+
+    vi.mocked(mockIntervalsClient.isOwnActivity).mockResolvedValue(true);
     mockTrainerRoadClient = new TrainerRoadClient({ calendarUrl: 'https://test.com' });
 
     tools = new PlanningTools(mockIntervalsClient, mockTrainerRoadClient);

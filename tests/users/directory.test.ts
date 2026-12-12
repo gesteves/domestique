@@ -50,6 +50,11 @@ describe('UserDirectory', () => {
     expect(await isAthleteAllowed(db, '', '1')).toBe(false);
   });
 
+  it('keeps an invite note to a sensible length', async () => {
+    await directory.addInvite('2', `  ${'n'.repeat(500)}  `);
+    expect((await directory.listInvites())[0].note).toHaveLength(200);
+  });
+
   it('refuses invalid IDs and the owner as invites', async () => {
     expect(await directory.addInvite('not-an-id')).toBe('invalid');
     expect(await directory.addInvite('i1')).toBe('owner');

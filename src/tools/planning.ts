@@ -174,6 +174,16 @@ function resolveScheduledFor(scheduledFor: string, startTime: string | undefined
 }
 
 /**
+ * Refuse to change an activity that isn't the athlete's own: their token
+ * can also reach activities other athletes share with them.
+ */
+async function assertOwnActivity(intervals: IntervalsClient, activityId: string): Promise<void> {
+  if (!(await intervals.isOwnActivity(activityId))) {
+    throw new ToolInputError(`Activity ${activityId} belongs to another athlete, so it can't be changed. Use one of the user's own activities.`);
+  }
+}
+
+/**
  * Applies tag additions and removals (case-insensitively) to a tag list,
  * never removing the domestique tag.
  */
@@ -819,7 +829,16 @@ export class PlanningTools {
       (d) => d.external_id && !trIds.has(d.external_id)
     );
 
-    // 6. Delete orphans
+    // 6. Delete orphans, unless the feed came back with nothing at all: a
+    // lapsed subscription or a broken feed looks just like that, and would
+    // otherwise wipe every synced run.
+    if (orphans.length > 0 && trWorkouts.length === 0) {
+      result.errors.push(
+        `TrainerRoad returned no workouts at all for ${startDate} to ${endDate}, so ${orphans.length} synced run(s) were kept. ` +
+          'If the TrainerRoad calendar really is empty, delete them with delete_workout.'
+      );
+      return result;
+    }
     for (const orphan of orphans) {
       try {
         await this.intervals.deleteEvent(orphan.id);
@@ -885,6 +904,7 @@ export class PlanningTools {
    */
   async updateActivity(input: UpdateActivityInput): Promise<UpdateActivityResponse> {
     const { activity_id, add_tags, remove_tags, gear, custom_fields, feel, rpe, ...rest } = input;
+    await assertOwnActivity(this.intervals, activity_id);
 
     // Fields copied straight onto the PUT body. FORM scores are custom fields
     // with PascalCase codes; the rest are native snake_case fields.
@@ -985,6 +1005,7 @@ export class PlanningTools {
   }> {
     const comment = input.comment.trim();
     if (!comment) throw new ToolInputError('The comment is empty.');
+    await assertOwnActivity(this.intervals, input.activity_id);
     const result = await this.intervals.addActivityComment(input.activity_id, comment);
     return {
       activity_id: input.activity_id,
@@ -1084,6 +1105,7 @@ export class PlanningTools {
       }
     }
 
+    await assertOwnActivity(this.intervals, activity_id);
     await this.intervals.updateActivityIntervals(activity_id, intervals, replace_existing_intervals);
 
     return {

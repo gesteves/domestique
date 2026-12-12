@@ -6,6 +6,9 @@ import type { Database } from '../db/index.js';
 import { account, invite, session, user } from '../db/schema.js';
 import { OWNER_PRINCIPAL_KEY } from '../webhooks/routine-queue.js';
 
+/** The longest note kept with an invite (who it's for). */
+export const MAX_INVITE_NOTE_LENGTH = 200;
+
 /** Who a request or webhook acts for. */
 export interface Principal {
   /**
@@ -140,10 +143,11 @@ export class UserDirectory {
     const id = normalizeAthleteId(athleteId);
     if (!/^i\d+$/.test(id)) return 'invalid';
     if (id === this.ownerAthleteId) return 'owner';
+    const saved = note?.trim().slice(0, MAX_INVITE_NOTE_LENGTH) || null;
     await this.db
       .insert(invite)
-      .values({ intervalsAthleteId: id, note: note?.trim() || null })
-      .onConflictDoUpdate({ target: invite.intervalsAthleteId, set: { note: note?.trim() || null } });
+      .values({ intervalsAthleteId: id, note: saved })
+      .onConflictDoUpdate({ target: invite.intervalsAthleteId, set: { note: saved } });
     return 'ok';
   }
 

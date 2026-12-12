@@ -75,7 +75,7 @@ export class FakeRedis {
     return members.slice(offset, offset + count);
   }
 
-  /** Emulates the retry queue's scripts (see CLAIM_SCRIPT and ENQUEUE_SCRIPT). */
+  /** Emulates the retry queue's scripts (see CLAIM_SCRIPT, RELEASE_SCRIPT and ENQUEUE_SCRIPT). */
   async eval(script: string, opts: { keys: string[]; arguments: string[] }): Promise<number> {
     if (script.startsWith('-- enqueue')) {
       const [pendingKey, leaseKey, rerunKey] = opts.keys;
@@ -94,14 +94,21 @@ export class FakeRedis {
       if (score > Number(now)) z.set(member, Number(now));
       return 0;
     }
+    if (script.startsWith('-- release')) {
+      const [leaseKey] = opts.keys;
+      if (this.strings.get(leaseKey) !== opts.arguments[0]) return 0;
+      this.strings.delete(leaseKey);
+      return 1;
+    }
     if (!script.startsWith('-- claim')) throw new Error('FakeRedis: unknown script');
     const [key, leaseKey] = opts.keys;
-    const [member, now, lease] = opts.arguments;
+    const [member, now, lease, , token] = opts.arguments;
+    if (leaseKey && this.strings.has(leaseKey)) return 0;
     const z = this.zset(key);
     const score = z.get(member);
     if (score !== undefined && score <= Number(now)) {
       z.set(member, Number(lease));
-      if (leaseKey) this.strings.set(leaseKey, '1');
+      if (leaseKey) this.strings.set(leaseKey, token ?? '1');
       return 1;
     }
     return 0;

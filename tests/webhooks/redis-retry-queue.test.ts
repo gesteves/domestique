@@ -187,6 +187,30 @@ describe('RedisRetryQueue', () => {
     expect(t.attempt).not.toHaveBeenCalled();
   });
 
+  it("won't claim a member whose lease another machine still holds, even once its score is due", async () => {
+    const t = setup();
+    await t.queue.enqueue('a');
+    redis.strings.set('test_queue:lease:a', 'other-machine');
+    await t.queue.sweep();
+    expect(t.attempt).not.toHaveBeenCalled();
+    // And the other machine's lease is left alone.
+    expect(redis.strings.get('test_queue:lease:a')).toBe('other-machine');
+  });
+
+  it('gives each claim a full lease, counted from when it is claimed, not when the sweep began', async () => {
+    const t = setup();
+    await t.queue.enqueue('a');
+    await t.queue.enqueue('b');
+    const leases: number[] = [];
+    t.attempt.mockImplementation(async (member: string) => {
+      leases.push((await redis.zScore('test_queue:pending', member))! - t.now());
+      t.advance(8 * MINUTE); // a slow attempt
+      return 'done';
+    });
+    await t.queue.sweep();
+    expect(leases).toEqual([10 * MINUTE, 10 * MINUTE]);
+  });
+
   it('throws on enqueue when Redis is not configured', async () => {
     const { getRedisClient } = await import('../../src/utils/redis.js');
     vi.mocked(getRedisClient).mockResolvedValueOnce(null);

@@ -11,6 +11,13 @@ export function getClassifierModel(): string {
 }
 
 /**
+ * Request options for the classifiers. They run inside tool calls that read
+ * TrainerRoad, and fall back to no answer on failure, so a slow Anthropic
+ * must not hold up the tool: the SDK's default is 10 minutes and 2 retries.
+ */
+export const CLASSIFIER_REQUEST_OPTIONS = { timeout: 10_000, maxRetries: 1 } as const;
+
+/**
  * Resolves the Claude model used by the workout-structure converter
  * (plain-language `structure` → Intervals.icu workout-doc syntax for
  * `create_workout` / `update_workout`). Defaults to Sonnet for syntax

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'crypto';
 import { localhostAllowedOrigins, originValidationResponse } from '@modelcontextprotocol/server';
 import { logError } from '../utils/logger.js';
 
@@ -63,19 +64,12 @@ export function isSignInMode(): boolean {
 }
 
 /**
- * Constant-time string comparison to prevent timing attacks.
+ * Constant-time string comparison to prevent timing attacks. Both sides are
+ * hashed first, so the time doesn't reveal the secret's length either.
  */
 export function secureCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-
-  let result = 0;
-  for (let i = 0; i < a.length; i++) {
-    result |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-
-  return result === 0;
+  const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(digest(a), digest(b));
 }
 
 /**

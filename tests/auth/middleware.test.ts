@@ -5,6 +5,7 @@ import {
   validateEnvironment,
   getConfig,
   isSignInMode,
+  secureCompare,
 } from '../../src/auth/middleware.js';
 
 describe('auth/middleware', () => {
@@ -94,6 +95,16 @@ describe('auth/middleware', () => {
       else process.env[key] = value;
     }
   }
+
+  describe('secureCompare', () => {
+    it('matches equal strings only, whatever their lengths', () => {
+      expect(secureCompare('s3cret', 's3cret')).toBe(true);
+      expect(secureCompare('s3cret', 's3creT')).toBe(false);
+      expect(secureCompare('s3cret', 's3cret-and-more')).toBe(false);
+      expect(secureCompare('', '')).toBe(true);
+      expect(secureCompare('', 'x')).toBe(false);
+    });
+  });
 
   describe('isSignInMode', () => {
     it('is set by INTERVALS_CLIENT_ID', () => {

@@ -47,8 +47,9 @@ export async function reinviteAthlete(form: FormData): Promise<void> {
 export async function withdrawInvite(form: FormData): Promise<void> {
   const web = await requireOwner();
   const athleteId = String(form.get('athleteId') ?? '');
-  await web.directory.removeInvite(athleteId);
+  // Look the athlete up while they're still invited: afterwards they have no principal.
   const principal = await web.directory.principalForAthlete(athleteId);
+  await web.directory.removeInvite(athleteId);
   if (principal) web.invalidate(principal.key);
   revalidatePath('/admin');
 }

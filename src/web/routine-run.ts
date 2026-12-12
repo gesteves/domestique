@@ -82,6 +82,16 @@ type Prepared =
   | { text: string; resource: string; started: Extract<RoutineRunNow, { status: 'started' | 'started_day' }> }
   | Exclude<RoutineRunNow, { status: 'started' | 'started_day' }>;
 
+/** Whether the athlete's token can still read their own activities. */
+async function canListActivities(intervals: NonNullable<Awaited<ReturnType<typeof intervalsClientFor>>>): Promise<boolean> {
+  try {
+    await withTimeout(intervals.getLatestActivityId());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function prepareActivity(sources: RoutineRunSources, activityId: string | null): Promise<Prepared> {
   const intervals = await intervalsClientFor(sources.directory, sources.athleteId);
   if (!intervals) return { status: 'no_access' };
@@ -93,10 +103,15 @@ async function prepareActivity(sources: RoutineRunSources, activityId: string | 
     if (activity.unavailable) return { status: 'strava', activityId: id };
     return { text: activityUploadedMessage(activity), resource: `activity ${id}`, started: { status: 'started', activityId: id } };
   } catch (error) {
-    if (isAccessDenied(error)) return { status: 'no_access' };
     if (activityId && error instanceof IntervalsApiError && error.statusCode === 404) {
       return { status: 'not_found', activityId };
     }
+    // Someone else's private activity answers 403 too: if the athlete can
+    // still list their own, it's the ID, not their access.
+    if (activityId && error instanceof IntervalsApiError && error.statusCode === 403 && (await canListActivities(intervals))) {
+      return { status: 'not_found', activityId };
+    }
+    if (isAccessDenied(error)) return { status: 'no_access' };
     logWarn('Settings', `Couldn't look up the activity to run the routine for: ${error instanceof Error ? error.message : String(error)}`);
     return { status: 'unreachable' };
   }

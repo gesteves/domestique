@@ -24,7 +24,7 @@ import { logWarn, logApiCall } from './logger.js';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import type { RacePriority } from '../types/index.js';
-import { getClassifierModel } from './classifier-model.js';
+import { getClassifierModel, CLASSIFIER_REQUEST_OPTIONS } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
 import { redisGetJson, redisSetJson } from './redis.js';
 
@@ -102,7 +102,7 @@ export async function classifyRacePriority(
       output_config: {
         format: zodOutputFormat(PrioritySchema),
       },
-    });
+    }, CLASSIFIER_REQUEST_OPTIONS);
     raw = message.parsed_output?.priority ?? null;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

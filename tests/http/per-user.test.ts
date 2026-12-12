@@ -501,7 +501,7 @@ describe('per-athlete integrations', () => {
       expect(redis.storeWhoopTokens).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'access-owner-code' }), undefined);
     });
 
-    it('refuses a Whoop account another athlete already linked, and revokes the new grant', async () => {
+    it("refuses a Whoop account another athlete already linked, without revoking the first athlete's access", async () => {
       const b = browser(appFetch);
       await signIn(b, 'owner');
       await b(`/api/connect/whoop/callback?code=owner-code&state=${await start(b)}`);
@@ -511,7 +511,18 @@ describe('per-athlete integrations', () => {
 
       expect(settingsStatus(res)).toBe('in_use');
       expect(await app.web.settings.whoopUserId(userId)).toBeNull();
-      expect(fetchStub).toHaveBeenCalledWith('https://api.prod.whoop.com/developer/v2/user/access', expect.objectContaining({ method: 'DELETE' }));
+      // Revoking ends the app's access for the whole Whoop account, the owner's link included.
+      expect(fetchStub).not.toHaveBeenCalledWith('https://api.prod.whoop.com/developer/v2/user/access', expect.objectContaining({ method: 'DELETE' }));
+    });
+
+    it("doesn't keep a link whose tokens couldn't be saved", async () => {
+      const { b, userId } = await signInFriend();
+      vi.mocked(redis.storeWhoopTokens).mockResolvedValueOnce({ success: false } as never);
+
+      const res = await b(`/api/connect/whoop/callback?code=friend-code&state=${await start(b)}`);
+
+      expect(settingsStatus(res)).toBe('error');
+      expect(await app.web.settings.whoopUserId(userId)).toBeNull();
     });
 
     it.each([

@@ -39,6 +39,19 @@ describe('response-builder', () => {
       expect(result.structuredContent).toEqual({ channels: [{ name: 'heart_rate', values: [120, null, 125] }], tags: ['a'] });
     });
 
+    it("keeps a channel's values at full length when the window recorded nothing", async () => {
+      const data = {
+        channels: [
+          { name: 'heart_rate', values: [120, 121, 125] },
+          { name: 'pace', values: [null, null, null] },
+        ],
+      };
+
+      const result = await buildToolResponse({ data });
+
+      expect(result.structuredContent).toEqual(data);
+    });
+
     it('strips null and undefined values from data to save tokens', async () => {
       const data = {
         value: null,

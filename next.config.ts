@@ -1,6 +1,22 @@
 import type { NextConfig } from 'next';
 
+/**
+ * Headers for every response. The pages hold the OAuth consent and the
+ * athlete's settings, so nothing may frame them (clickjacking); HTTPS is
+ * pinned once a browser has seen it.
+ */
+const SECURITY_HEADERS = [
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'same-origin' },
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+];
+
 const nextConfig: NextConfig = {
+  async headers() {
+    return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+  },
   // Self-contained server in .next/standalone, run by the production image.
   output: 'standalone',
   // The Anthropic system prompts (src/utils/load-prompt.ts) and the database

@@ -188,6 +188,18 @@ export class IntervalsApiError extends ApiError {
     }
   }
 
+  /** Access problems are fixed by signing in again (or the server's API key), not by the request. */
+  override getHowToFix(): string {
+    switch (this.category) {
+      case 'authentication':
+        return 'Sign in to Domestique again with Intervals.icu (on a single-user server, check INTERVALS_API_KEY), then try again.';
+      case 'authorization':
+        return "Check that the ID is the athlete's own. If it is, reconnect Intervals.icu on Domestique's settings page to grant the missing permission.";
+      default:
+        return super.getHowToFix();
+    }
+  }
+
   /**
    * Create an error from an HTTP response status code.
    */
@@ -220,13 +232,13 @@ export class IntervalsApiError extends ApiError {
         return {
           category: 'authentication',
           isRetryable: false,
-          message: `Authentication failed with Intervals.icu. The API key may be invalid or expired.`,
+          message: `Intervals.icu didn't accept Domestique's access. It may have been revoked or expired.`,
         };
       case 403:
         return {
           category: 'authorization',
           isRetryable: false,
-          message: `Access denied for ${context.operation}. The API key may not have permission for this operation.`,
+          message: `Intervals.icu refused to ${context.operation}. Domestique may not have permission for it, or it isn't the athlete's own data.`,
         };
       case 404:
         return {

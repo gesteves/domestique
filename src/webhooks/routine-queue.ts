@@ -48,6 +48,28 @@ export const OWNER_PRINCIPAL_KEY = 'owner';
 const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 /** How long the fired key blocks a second run for one activity or date. */
 const FIRED_TTL_SECONDS = 30 * 24 * 60 * 60;
+/**
+ * A fired key still `pending` this long after it was set belongs to an
+ * attempt that died between setting it and firing (a crash, a lost Redis
+ * call): the routine may never have started, so the key can be taken over.
+ * Far longer than a fire takes, and shorter than the queue's lease, after
+ * which a crashed entry comes back.
+ */
+const STALE_PENDING_MS = 5 * 60 * 1000;
+
+/**
+ * The fired key's value: `pending:<ms>:<member>` while the routine is being
+ * started, `done:<member>` once it has. Keys from before this format hold
+ * the bare member and count as done.
+ */
+const pendingMarker = (now: number, member: string) => `pending:${now}:${member}`;
+const doneMarker = (member: string) => `done:${member}`;
+
+/** Whether a fired key's value is a pending marker old enough to take over. */
+function isStalePending(value: string | null, now: number): boolean {
+  const match = value?.match(/^pending:(\d+):/);
+  return match !== null && match !== undefined && now - Number(match[1]) > STALE_PENDING_MS;
+}
 /** Give up on an entry this long after its first webhook. */
 export const RETRY_WINDOW_MS = 6 * 60 * 60 * 1000;
 /**
@@ -460,13 +482,16 @@ export class RoutineQueue {
 
     for (const routine of routines) {
       const key = firedKey(routine.id, subjectKey);
-      const claimed = await redis.set(key, claimedBy, {
-        condition: 'NX',
-        expiration: { type: 'EX', value: FIRED_TTL_SECONDS },
-      });
+      const expiration = { type: 'EX', value: FIRED_TTL_SECONDS } as const;
+      const claimed = await redis.set(key, pendingMarker(this.now(), claimedBy), { condition: 'NX', expiration });
       if (claimed !== 'OK') {
-        logInfo(SCOPE, `${routine.name} already started for ${resource} — skipping${note}`);
-        continue;
+        // Only this entry's lease holder gets here, so taking over a stale key can't race another attempt.
+        if (!isStalePending(await redis.get(key), this.now())) {
+          logInfo(SCOPE, `${routine.name} already started for ${resource} — skipping${note}`);
+          continue;
+        }
+        logWarn(SCOPE, `${routine.name} was left half-started for ${resource}; starting it again${note}`);
+        await redis.set(key, pendingMarker(this.now(), claimedBy), { expiration });
       }
 
       // The fire endpoint has no idempotency key, so a timeout after Anthropic
@@ -493,6 +518,10 @@ export class RoutineQueue {
         continue;
       }
 
+      // It started: a failure to say so mustn't make the entry retry and start it twice.
+      await redis.set(key, doneMarker(claimedBy), { expiration }).catch((error) => {
+        logWarn(SCOPE, `Couldn't mark ${routine.name} as started for ${resource}`, error);
+      });
       fired++;
       logInfo(SCOPE, `${routine.name} started for ${resource}${note}`);
       await this.record(routine, { ...subject, at: at(), outcome: 'started' });

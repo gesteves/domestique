@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { getRedisClient } from '../utils/redis.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 
@@ -21,16 +22,29 @@ const SWEEP_INTERVAL_MS = 60 * 1000;
 const SWEEP_BATCH = 20;
 
 /**
- * Moves a due member's score to the lease deadline, only if it is still due,
- * and marks it leased. Returns 1 for the one caller that wins the claim.
- * KEYS: pending set, lease marker. ARGV: member, now, lease deadline, lease ms.
+ * Moves a due member's score to the lease deadline, only if it is still due
+ * and nobody holds its lease, and leases it to this claim. Returns 1 for the
+ * one caller that wins the claim.
+ * KEYS: pending set, lease marker. ARGV: member, now, lease deadline, lease ms, claim token.
  */
 export const CLAIM_SCRIPT = `-- claim
+if redis.call("exists", KEYS[2]) == 1 then return 0 end
 local score = redis.call("zscore", KEYS[1], ARGV[1])
 if score and tonumber(score) <= tonumber(ARGV[2]) then
   redis.call("zadd", KEYS[1], ARGV[3], ARGV[1])
-  redis.call("set", KEYS[2], "1", "PX", ARGV[4])
+  redis.call("set", KEYS[2], ARGV[5], "PX", ARGV[4])
   return 1
+end
+return 0`;
+
+/**
+ * Releases a lease, only if it's still this claim's: a lease that expired
+ * mid-attempt may have been claimed by another machine since.
+ * KEYS: lease marker. ARGV: claim token.
+ */
+export const RELEASE_SCRIPT = `-- release
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
 end
 return 0`;
 
@@ -185,17 +199,20 @@ export class RedisRetryQueue {
 
   private async runSweep(): Promise<void> {
     const redis = await requireRedis();
-    const now = this.now();
-    const due = await redis.zRangeByScore(this.pendingKey, 0, now, {
+    const due = await redis.zRangeByScore(this.pendingKey, 0, this.now(), {
       LIMIT: { offset: 0, count: SWEEP_BATCH },
     });
     for (const member of due) {
+      // The clock is read for each claim: the attempts before it took time,
+      // and a lease counted from the sweep's start could already be over.
+      const now = this.now();
+      const token = randomUUID();
       const claimed = await redis.eval(CLAIM_SCRIPT, {
         keys: [this.pendingKey, this.leaseKey(member)],
-        arguments: [member, String(now), String(now + LEASE_MS), String(LEASE_MS)],
+        arguments: [member, String(now), String(now + LEASE_MS), String(LEASE_MS), token],
       });
       if (claimed !== 1) continue;
-      await this.process(member);
+      await this.process(member, token);
     }
   }
 
@@ -204,12 +221,12 @@ export class RedisRetryQueue {
    * the member was queued again during the attempt, it's queued once more
    * after the lease is released.
    */
-  private async process(member: string): Promise<void> {
+  private async process(member: string, token: string): Promise<void> {
     const redis = await requireRedis();
     try {
       await this.settle(member);
     } finally {
-      await redis.del(this.leaseKey(member));
+      await redis.eval(RELEASE_SCRIPT, { keys: [this.leaseKey(member)], arguments: [token] });
       if ((await redis.del(this.rerunKey(member))) === 1) await this.enqueue(member);
     }
   }

@@ -32,7 +32,7 @@ function stub({
   byId = {},
   list = [],
   fireStatus = 200,
-}: { byId?: Record<string, object | number>; list?: object[]; fireStatus?: number }) {
+}: { byId?: Record<string, object | number>; list?: object[] | number; fireStatus?: number }) {
   const fired: string[] = [];
   const fetchStub = vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
@@ -45,7 +45,9 @@ function stub({
       const answer = byId[one[1]] ?? 404;
       return typeof answer === 'number' ? new Response('nope', { status: answer }) : Response.json(answer);
     }
-    if (new URL(url).pathname.endsWith('/activities')) return Response.json(list);
+    if (new URL(url).pathname.endsWith('/activities')) {
+      return typeof list === 'number' ? new Response('nope', { status: list }) : Response.json(list);
+    }
     return Response.json([]);
   });
   vi.stubGlobal('fetch', fetchStub);
@@ -110,8 +112,13 @@ describe('runRoutineNow', () => {
     });
   });
 
+  it("says an activity it may not read isn't the athlete's, when their own list still works", async () => {
+    stub({ byId: { i5: 403 }, list: [activity('i1')] });
+    expect(await runAnalysisNow(directory, 'i2', ROUTINE, 'i5')).toEqual({ status: 'not_found', activityId: 'i5' });
+  });
+
   it("reports lost Intervals.icu access and outages", async () => {
-    stub({ byId: { i5: 403 } });
+    stub({ byId: { i5: 403 }, list: 403 });
     expect(await runAnalysisNow(directory, 'i2', ROUTINE, 'i5')).toEqual({ status: 'no_access' });
     expect(await runAnalysisNow({ intervalsAccessToken: async () => null }, 'i2', ROUTINE, 'i5')).toEqual({
       status: 'no_access',

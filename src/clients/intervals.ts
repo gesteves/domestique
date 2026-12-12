@@ -1799,6 +1799,21 @@ export class IntervalsClient {
   }
 
   /**
+   * Whether an activity is this athlete's own. A token can also reach
+   * activities other athletes share with it (a coach's view), which the
+   * write tools mustn't change.
+   */
+  async isOwnActivity(activityId: string): Promise<boolean> {
+    const fetched = await this.fetchActivity<{ icu_athlete_id?: string | number }>(activityId, '', {
+      operation: 'check the activity is the athlete\'s own',
+    });
+    return (
+      fetched.icu_athlete_id === undefined ||
+      normalizeAthleteId(String(fetched.icu_athlete_id)) === normalizeAthleteId(this.config.athleteId)
+    );
+  }
+
+  /**
    * The ID of this athlete's most recent activity in the last `days` days,
    * skipping Strava imports (their data isn't in the API).
    * @returns null when there's none.

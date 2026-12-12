@@ -142,7 +142,14 @@ describe('Error Classes', () => {
 
       expect(error.category).toBe('authentication');
       expect(error.isRetryable).toBe(false);
-      expect(error.message).toContain('Authentication failed');
+      expect(error.message).toContain("didn't accept Domestique's access");
+      expect(error.getHowToFix()).toContain('Sign in to Domestique again');
+    });
+
+    it('says a 403 may be another athlete\'s data or a missing permission', () => {
+      const error = IntervalsApiError.fromHttpStatus(403, { operation: 'update activity' });
+      expect(error.category).toBe('authorization');
+      expect(error.getHowToFix()).toContain("the athlete's own");
     });
 
     it('should create error from HTTP status 429', () => {

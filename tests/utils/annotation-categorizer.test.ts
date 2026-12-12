@@ -79,6 +79,8 @@ describe('categorizeAnnotation', () => {
     expect(callArgs.messages[0].content).toContain('Cold');
     expect(callArgs.messages[0].content).toContain('feeling unwell');
     expect(callArgs.output_config?.format).toBeDefined();
+    // A slow Anthropic mustn't hold up the tool that reads TrainerRoad.
+    expect(mockParse.mock.calls[0][1]).toEqual({ timeout: 10_000, maxRetries: 1 });
 
     expect(mockRedisSetJson).toHaveBeenCalledTimes(1);
     const [cacheKey, cached, ttl] = mockRedisSetJson.mock.calls[0];

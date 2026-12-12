@@ -18,6 +18,8 @@ export interface SettingsFormState {
 }
 
 const FEED_CHECK_TIMEOUT_MS = 10_000;
+/** Enough of the feed to see how it starts. */
+const FEED_CHECK_BYTES = 1024;
 
 /**
  * The web services and the signed-in athlete. Someone signed out (or whose
@@ -36,12 +38,21 @@ function changed(web: NonNullable<ReturnType<typeof webServices>>, principalKey:
   revalidatePath('/settings');
 }
 
-/** Whether a URL serves an iCalendar feed. */
+/** Whether a URL serves an iCalendar feed. Only its first bytes are read: a feed can be large. */
 async function isCalendarFeed(url: string): Promise<boolean> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(FEED_CHECK_TIMEOUT_MS) });
-    if (!response.ok) return false;
-    return (await response.text()).trimStart().startsWith('BEGIN:VCALENDAR');
+    if (!response.ok || !response.body) return false;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let head = '';
+    while (head.length < FEED_CHECK_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      head += decoder.decode(value, { stream: true });
+    }
+    await reader.cancel().catch(() => {});
+    return head.trimStart().startsWith('BEGIN:VCALENDAR');
   } catch (error) {
     logWarn('Settings', `TrainerRoad feed check failed: ${error instanceof Error ? error.message : String(error)}`);
     return false;

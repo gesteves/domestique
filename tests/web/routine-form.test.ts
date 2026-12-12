@@ -39,6 +39,15 @@ describe('readRoutineForm', () => {
     expect(readRoutineForm(form({ ...valid, token: SAVED_TOKEN_MASK }))).toMatchObject({ token: undefined });
   });
 
+  it('refuses a token typed into the masked field, and one far too long', () => {
+    expect(readRoutineForm(form({ ...valid, token: `${SAVED_TOKEN_MASK}abc` }))).toMatch(/^That isn't a token\./);
+    expect(readRoutineForm(form({ ...valid, token: 'x'.repeat(1001) }))).toMatch(/^That isn't a token\./);
+  });
+
+  it('refuses a trigger URL far too long to be real', () => {
+    expect(readRoutineForm(form({ ...valid, url: `${URL_.replace('/fire', '')}/${'x'.repeat(500)}/fire` }))).toMatch(/^That isn't a trigger URL/);
+  });
+
   it("doesn't need sports for a Whoop trigger, and drops unknown ones", () => {
     expect(readRoutineForm(form({ ...valid, trigger: 'whoop_recovery', sports: ['Juggling'] }))).toMatchObject({
       trigger: 'whoop_recovery',
