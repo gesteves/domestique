@@ -60,6 +60,7 @@ function queued(client: { fire: ReturnType<typeof vi.fn> }, overrides: Partial<Q
     trigger: 'activity_uploaded',
     sports: DEFAULT_ROUTINE_SPORTS,
     waitForWhoop: true,
+    quietHours: null,
     client: client as any,
     ...overrides,
   };
@@ -95,6 +96,8 @@ function setup() {
   const intervals = {
     getActivities: vi.fn().mockResolvedValue([icuActivity()]),
     getOwnActivitySummary: vi.fn().mockResolvedValue(icuActivity()),
+    // START + HOUR is 09:00 there.
+    getAthleteTimezoneStrict: vi.fn().mockResolvedValue('America/Denver'),
     // Spies only: the queue must never write to Intervals.icu.
     updateActivity: vi.fn(),
     updateWellness: vi.fn(),
@@ -866,6 +869,108 @@ describe('RoutineQueue', () => {
       await redis.zAdd(PENDING_KEY, { score: t.now() + 30 * MINUTE, value: recoveryMember });
       await t.queue.nudgeAthlete('owner');
       expect(await redis.zScore(PENDING_KEY, recoveryMember)).toBe(t.now() + 30 * MINUTE);
+    });
+  });
+  describe('quiet hours', () => {
+    /** The default ride routine, and a recovery routine with these quiet hours. */
+    function withMorning(t: ReturnType<typeof setup>, quietHours: QueuedRoutine['quietHours']) {
+      const morning = { fire: vi.fn().mockResolvedValue(undefined) };
+      t.resolveTarget.mockResolvedValue({
+        whoop: t.whoop,
+        intervals: t.intervals,
+        routines: [queued(t.routine), queued(morning, { id: 'm1', name: 'Morning check-in', trigger: 'whoop_recovery', sports: [], quietHours })],
+      });
+      return morning;
+    }
+    const recoveryMember = whoopMember('owner', 'recovery', 'sleep-1');
+
+    it("skips a run whose trigger came during the routine's quiet hours, and runs when it comes again after", async () => {
+      const t = setup();
+      const morning = withMorning(t, { start: '08:00', end: '10:00' });
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+
+      expect(morning.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, recoveryMember)).toBeNull();
+      // Unclaimed, so a later trigger for the same day still starts it.
+      expect(await redis.get(firedKey('m1', '2026-07-08'))).toBeNull();
+      expect(await lastRun('m1')).toMatchObject({ date: '2026-07-08', outcome: 'skipped' });
+
+      // Whoop scores the recovery again at 10:30, after quiet hours.
+      t.advance(90 * MINUTE);
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(morning.fire).toHaveBeenCalledOnce();
+      expect(await lastRun('m1')).toMatchObject({ outcome: 'started' });
+    });
+
+    it('runs a routine whose quiet hours the trigger is outside of', async () => {
+      const t = setup();
+      const morning = withMorning(t, { start: '22:00', end: '07:00' });
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(morning.fire).toHaveBeenCalledOnce();
+    });
+
+    it("runs another routine for the same trigger that's outside its quiet hours", async () => {
+      const t = setup();
+      const quiet = { fire: vi.fn().mockResolvedValue(undefined) };
+      t.resolveTarget.mockResolvedValue({
+        whoop: null,
+        intervals: t.intervals,
+        routines: [queued(t.routine), queued(quiet, { id: 'r2', name: 'Quiet notes', quietHours: { start: '08:30', end: '09:30' } })],
+      });
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+
+      expect(t.routine.fire).toHaveBeenCalledOnce();
+      expect(quiet.fire).not.toHaveBeenCalled();
+      expect(await lastRun('r2')).toMatchObject({ activityId: 'i100', outcome: 'skipped' });
+      expect(await redis.zScore(PENDING_KEY, activityMember('owner', 'i100'))).toBeNull();
+    });
+
+    it('goes by when Domestique first heard of it, not when the run would start', async () => {
+      const t = setup();
+      const late = { fire: vi.fn().mockResolvedValue(undefined) };
+      t.resolveTarget.mockResolvedValue({
+        whoop: t.whoop,
+        intervals: t.intervals,
+        routines: [queued(late, { quietHours: { start: '09:30', end: '23:00' } })],
+      });
+      t.whoop.getWorkouts.mockResolvedValue([]);
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+      expect(late.fire).not.toHaveBeenCalled();
+
+      // Whoop scores the workout at 09:40, inside quiet hours; the upload came at 09:00.
+      t.advance(40 * MINUTE);
+      t.whoop.getWorkouts.mockResolvedValue([whoopWorkout()]);
+      await t.queue.nudgeAthlete('owner');
+      await t.queue.sweep();
+      expect(late.fire).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't record a skip for a run that already started", async () => {
+      const t = setup();
+      withMorning(t, { start: '08:00', end: '10:00' });
+      await redis.set(firedKey('m1', '2026-07-08'), 'done:earlier');
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(await lastRun('m1')).toBeNull();
+    });
+
+    it('reads the timezone only for a routine with quiet hours, and retries when it fails', async () => {
+      const t = setup();
+      await t.queue.enqueueActivity('owner', 'i100');
+      await t.queue.sweep();
+      expect(t.intervals.getAthleteTimezoneStrict).not.toHaveBeenCalled();
+
+      const morning = withMorning(t, { start: '08:00', end: '10:00' });
+      t.intervals.getAthleteTimezoneStrict.mockRejectedValueOnce(new Error('down'));
+      await t.queue.enqueueWhoop('owner', 'recovery', 'sleep-1');
+      await t.queue.sweep();
+      expect(morning.fire).not.toHaveBeenCalled();
+      expect(await redis.zScore(PENDING_KEY, recoveryMember)).toBe(t.now() + MINUTE);
     });
   });
 });

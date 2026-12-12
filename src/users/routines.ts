@@ -5,6 +5,7 @@ import { routine } from '../db/schema.js';
 import { logWarn } from '../utils/logger.js';
 import { sortSports } from './activity-types.js';
 import { MAX_ROUTINES, ROUTINE_TRIGGERS, type RoutineInput, type RoutineTrigger } from './routine-fields.js';
+import { parseClockTime, type QuietHours } from './quiet-hours.js';
 
 // The routine's fields live apart from the store, so the browser's task form
 // can use them without bundling the database and crypto.
@@ -25,6 +26,12 @@ export interface SavedRoutine {
   waitForWhoop: boolean;
   /** Whether the athlete paused it: no trigger starts it until they resume it. Run now still does. */
   paused: boolean;
+  /**
+   * When triggers hold it, in the athlete's Intervals.icu timezone: a run
+   * that comes up then starts when quiet hours end. Null for never. Run now
+   * ignores it.
+   */
+  quietHours: QuietHours | null;
   /** The fire URL; null until the athlete adds it ({@link needsSetup}). */
   url: string | null;
   /** The routine's token; empty when there's none or it's {@link tokenUnreadable}. */
@@ -56,6 +63,13 @@ export type RoutineChanges = Omit<RoutineInput, 'url'> & { url?: string };
 
 function isTrigger(value: string): value is RoutineTrigger {
   return (ROUTINE_TRIGGERS as readonly string[]).includes(value);
+}
+
+/** Quiet hours from their columns: both times, or none. */
+function parseQuietHours(start: string | null, end: string | null): QuietHours | null {
+  const from = parseClockTime(start ?? '');
+  const until = parseClockTime(end ?? '');
+  return from && until && from !== until ? { start: from, end: until } : null;
 }
 
 function parseSports(raw: string | null): string[] {
@@ -135,6 +149,8 @@ export class RoutineStore {
         trigger: input.trigger,
         sports: this.sportsColumn(input),
         waitForWhoop: this.waitColumn(input),
+        quietHoursStart: input.quietHours?.start ?? null,
+        quietHoursEnd: input.quietHours?.end ?? null,
         url: token ? input.url : null,
         token,
       })
@@ -161,6 +177,8 @@ export class RoutineStore {
       trigger: input.trigger,
       sports: this.sportsColumn(input),
       waitForWhoop: this.waitColumn(input),
+      quietHoursStart: input.quietHours?.start ?? null,
+      quietHoursEnd: input.quietHours?.end ?? null,
     };
     if (input.url) values.url = input.url;
     if (input.token) values.token = await symmetricEncrypt({ key: this.secret, data: input.token });
@@ -218,6 +236,7 @@ export class RoutineStore {
         sports: row.trigger === 'activity_uploaded' ? parseSports(row.sports) : [],
         waitForWhoop: row.trigger === 'activity_uploaded' && row.waitForWhoop,
         paused: row.paused,
+        quietHours: parseQuietHours(row.quietHoursStart, row.quietHoursEnd),
         url: row.url,
         token: token ?? '',
         needsSetup: row.url === null || row.token === null,

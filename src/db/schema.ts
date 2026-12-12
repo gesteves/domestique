@@ -71,6 +71,13 @@ export const routine = sqliteTable('routine', {
   /** Whether the athlete paused it: Domestique doesn't start it until they resume it. */
   paused: integer('paused', { mode: 'boolean' }).notNull().default(false),
   /**
+   * Quiet hours, as 24-hour `HH:mm` times in the athlete's Intervals.icu
+   * timezone: a run that comes up between them waits until they end. Both
+   * null when the task has none.
+   */
+  quietHoursStart: text('quiet_hours_start'),
+  quietHoursEnd: text('quiet_hours_end'),
+  /**
    * The fire URL and the encrypted token. Both are null on a task Claude added
    * through an MCP tool: tools never see them, so the athlete pastes them on
    * the task's page, and no trigger starts it until they do.

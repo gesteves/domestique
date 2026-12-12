@@ -1,6 +1,7 @@
 import type { WhoopClient } from '../clients/whoop.js';
 import { ApiError, ToolInputError } from '../errors/index.js';
 import { DEFAULT_ROUTINE_SPORTS, MAX_ROUTINES, type RoutineTrigger } from '../users/routines.js';
+import type { QuietHours } from '../users/quiet-hours.js';
 import type { RoutineManager, RoutineOverview, RoutineStatus, SaveRoutineResult, TriggerProblem } from '../users/routine-manager.js';
 import { parseTrainerRoadCalendarUrl } from '../users/settings.js';
 import { validateRoutineFields } from '../web/routine-form.js';
@@ -32,11 +33,12 @@ export interface RoutineSummary {
   trigger: RoutineTrigger;
   sports?: string[];
   wait_for_whoop?: boolean;
+  quiet_hours?: QuietHours;
   status: RoutineStatus;
   status_detail: string;
   last_run?: {
     at: string;
-    outcome: 'started' | 'rejected' | 'failed';
+    outcome: 'started' | 'rejected' | 'failed' | 'skipped';
     activity_id?: string;
     date?: string;
     http_status?: number;
@@ -50,6 +52,7 @@ export interface CreateRoutineArgs {
   trigger: RoutineTrigger;
   sports?: string[];
   wait_for_whoop?: boolean;
+  quiet_hours?: QuietHours | null;
 }
 
 export interface UpdateRoutineArgs {
@@ -58,6 +61,8 @@ export interface UpdateRoutineArgs {
   trigger?: RoutineTrigger;
   sports?: string[];
   wait_for_whoop?: boolean;
+  /** Null removes them; left out, they stay. */
+  quiet_hours?: QuietHours | null;
 }
 
 /** Where each status leaves the routine, in words for the model. */
@@ -101,6 +106,7 @@ export class SettingsTools {
       trigger: routine.trigger,
       sports: uploads ? routine.sports : undefined,
       wait_for_whoop: uploads ? routine.waitForWhoop : undefined,
+      quiet_hours: routine.quietHours ?? undefined,
       status,
       status_detail: STATUS_DETAIL[status],
       last_run: lastRun
@@ -165,6 +171,7 @@ export class SettingsTools {
       trigger: args.trigger,
       sports: args.sports ?? DEFAULT_ROUTINE_SPORTS,
       waitForWhoop: args.wait_for_whoop ?? true,
+      quietHours: args.quiet_hours ?? null,
     });
     if (typeof fields === 'string') throw new ToolInputError(fields);
     const routine = this.saved(await this.config.routines.save(null, fields), null);
@@ -176,7 +183,7 @@ export class SettingsTools {
     };
   }
 
-  /** Change a routine's name, trigger, sports or waiting for Whoop; the rest stays. */
+  /** Change a routine's name, trigger, sports, waiting for Whoop or quiet hours; the rest stays. */
   async updateRoutine(args: UpdateRoutineArgs): Promise<{ routine: RoutineSummary }> {
     const before = await this.config.routines.get(args.id);
     if (!before) throw this.notFound(args.id);
@@ -186,6 +193,7 @@ export class SettingsTools {
       // A routine that's becoming an upload routine starts from the usual sports.
       sports: args.sports ?? (before.trigger === 'activity_uploaded' ? before.sports : DEFAULT_ROUTINE_SPORTS),
       waitForWhoop: args.wait_for_whoop ?? (before.trigger === 'activity_uploaded' ? before.waitForWhoop : true),
+      quietHours: args.quiet_hours === undefined ? before.quietHours : args.quiet_hours,
     });
     if (typeof fields === 'string') throw new ToolInputError(fields);
     this.saved(await this.config.routines.save(args.id, fields), args.id);

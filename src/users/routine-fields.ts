@@ -4,6 +4,7 @@
  * (users/routines.ts) and the server actions.
  */
 import { DEFAULT_TASK_SPORTS } from './activity-types.js';
+import type { QuietHours } from './quiet-hours.js';
 
 /** What starts a routine. */
 export type RoutineTrigger = 'activity_uploaded' | 'whoop_recovery' | 'whoop_sleep';
@@ -25,6 +26,8 @@ export interface RoutineInput {
   trigger: RoutineTrigger;
   sports: string[];
   waitForWhoop: boolean;
+  /** When the routine holds its runs, or null for never. */
+  quietHours: QuietHours | null;
   url: string;
   /** Required for a new routine; on an update, blank keeps the saved one. */
   token?: string;

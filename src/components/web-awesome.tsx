@@ -21,6 +21,7 @@ import '@web.awesome.me/webawesome-pro/dist/components/option/option.js';
 import '@web.awesome.me/webawesome-pro/dist/components/radio/radio.js';
 import '@web.awesome.me/webawesome-pro/dist/components/radio-group/radio-group.js';
 import '@web.awesome.me/webawesome-pro/dist/components/spinner/spinner.js';
+import '@web.awesome.me/webawesome-pro/dist/components/time-input/time-input.js';
 import '@web.awesome.me/webawesome-pro/dist/components/toast/toast.js';
 
 export function WebAwesome() {

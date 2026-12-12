@@ -13,15 +13,16 @@ export interface RoutineRun {
    * `started`: the routine accepted the run. `rejected`: it refused it for
    * good (bad token, routine gone). `failed`: it didn't answer, or answered
    * with an error a retry might fix; Domestique retries until `retryUntil`.
+   * `skipped`: its trigger came during the routine's quiet hours.
    */
-  outcome: 'started' | 'rejected' | 'failed';
+  outcome: 'started' | 'rejected' | 'failed' | 'skipped';
   /** The HTTP status of a rejection or failure; none for a timeout or network error. */
   status?: number;
   /** For `failed`: when Domestique stops retrying, as an ISO 8601 timestamp. */
   retryUntil?: string;
 }
 
-const OUTCOMES: ReadonlySet<string> = new Set(['started', 'rejected', 'failed']);
+const OUTCOMES: ReadonlySet<string> = new Set(['started', 'rejected', 'failed', 'skipped']);
 
 /** Kept long enough to cover a long break from training. */
 const TTL_SECONDS = 90 * 24 * 60 * 60;

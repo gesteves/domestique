@@ -153,6 +153,22 @@ describe('routine and TrainerRoad tools', () => {
     expect(await store.get('u1', created.id)).toMatchObject({ url: FIRE_URL, token: 'tok-1' });
   });
 
+  it('set, keep and remove quiet hours', async () => {
+    const quiet_hours = { start: '22:00', end: '07:00' };
+    const { structuredContent: created } = await call('create_routine', { name: 'Check-in', trigger: 'activity_uploaded', quiet_hours });
+    const id = created.routine.id;
+    expect(created.routine.quiet_hours).toEqual(quiet_hours);
+
+    // Left out, they stay.
+    expect((await call('update_routine', { id, name: 'Morning check-in' })).structuredContent.routine.quiet_hours).toEqual(quiet_hours);
+
+    const bad = await call('update_routine', { id, quiet_hours: { start: '7am', end: '09:00' } });
+    expect(bad.isError).toBe(true);
+
+    expect((await call('update_routine', { id, quiet_hours: null })).structuredContent.routine.quiet_hours).toBeUndefined();
+    expect((await store.get('u1', id))?.quietHours).toBeNull();
+  });
+
   it('pause, resume and delete', async () => {
     const { structuredContent: created } = await call('create_routine', { name: 'Analysis', trigger: 'activity_uploaded' });
     const id = created.routine.id;

@@ -19,7 +19,8 @@ import {
   disconnectWhoop,
   removeTrainerRoadCalendar,
 } from '../../web/settings-actions.js';
-import { checkIntervals } from '../../web/intervals-check.js';
+import { readIntervalsProfile, type IntervalsProfile } from '../../web/intervals-check.js';
+import { TimezoneNote } from '../../components/timezone-note.js';
 import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
 import { missingWhoopFields } from '../../web/whoop-fields.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
@@ -82,8 +83,8 @@ function SignedInAs({ viewer }: { viewer: Viewer }) {
 }
 
 /** Intervals.icu, once Domestique's access has been checked. */
-async function IntervalsRow({ viewer, directory }: { viewer: Viewer; directory: UserDirectory }) {
-  const check = await checkIntervals(directory, viewer.principal.athleteId);
+async function IntervalsRow({ viewer, profile }: { viewer: Viewer; profile: Promise<IntervalsProfile> }) {
+  const { check } = await profile;
   if (check === 'revoked') {
     return (
       <ServiceRow id="svc-intervals" name="Intervals.icu" status="attention">
@@ -106,7 +107,7 @@ async function IntervalsRow({ viewer, directory }: { viewer: Viewer; directory: 
   );
 }
 
-function Intervals({ viewer, directory }: { viewer: Viewer; directory: UserDirectory }) {
+function Intervals({ viewer, profile }: { viewer: Viewer; profile: Promise<IntervalsProfile> }) {
   return (
     <Suspense
       fallback={
@@ -115,7 +116,7 @@ function Intervals({ viewer, directory }: { viewer: Viewer; directory: UserDirec
         </ServiceRow>
       }
     >
-      <IntervalsRow viewer={viewer} directory={directory} />
+      <IntervalsRow viewer={viewer} profile={profile} />
     </Suspense>
   );
 }
@@ -322,6 +323,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const whoopMessage = params.whoop ? WHOOP_MESSAGES[params.whoop] : undefined;
   const whoopLinked = whoopConnectedAt !== null;
   const unavailable = taskAvailability(web, whoopLinked);
+  // One read of the profile: the Intervals.icu row checks access with it, and quiet hours show its timezone.
+  const intervalsProfile = readIntervalsProfile(web.directory, principal.athleteId);
 
   return (
     <>
@@ -343,7 +346,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
         <Section id="services" title="Services">
           <ServiceList>
-            <Intervals viewer={viewer} directory={web.directory} />
+            <Intervals viewer={viewer} profile={intervalsProfile} />
             <WhoopRow
               available={web.whoopConnect !== null}
               connectedAt={whoopConnectedAt}
@@ -367,6 +370,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             whoopLinked={whoopLinked}
             offered={config.intervalsWebhookSecret !== null || web.whoopConnect !== null}
             isOwner={principal.isOwner}
+            timezoneNote={<TimezoneNote profile={intervalsProfile} />}
           />
         </Section>
       </main>
