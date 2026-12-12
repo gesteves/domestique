@@ -24,6 +24,7 @@ const analysis: SavedRoutine = {
   sports: [...DEFAULT_ROUTINE_SPORTS],
   waitForWhoop: true,
   paused: false,
+  quietHours: null,
   url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
   token: 'secret-token',
   needsSetup: false,
@@ -47,6 +48,7 @@ function render(props: Partial<Parameters<typeof RoutineList>[0]> = {}): string 
       whoopLinked: true,
       offered: true,
       isOwner: false,
+      timezoneNote: 'Times are in your Intervals.icu time zone.',
       ...props,
     })
   );
@@ -95,6 +97,22 @@ describe('RoutineList', () => {
     expect(render({ routines: [analysis], whoopLinked: false })).toContain(
       'Runs once for each ride, run or swim, as soon as you upload it to Intervals.icu.'
     );
+  });
+
+  it("adds a task's quiet hours to when it runs", () => {
+    const html = render({ routines: [{ ...morning, quietHours: { start: '22:00', end: '07:00' } }] });
+    expect(html).toContain('Runs once a day, when Whoop scores your recovery, except from 10:00 PM to 7:00 AM.');
+  });
+
+  it('says a run was skipped for quiet hours, without flagging the task', () => {
+    const runs = new Map<string, RoutineRun>([
+      ['r1', { activityId: 'i100', at: '2026-12-11T05:00:00Z', outcome: 'skipped' }],
+      ['r2', { date: '2026-12-11', at: '2026-12-11T10:00:00Z', outcome: 'skipped' }],
+    ]);
+    const html = render({ runs });
+    expect(html).toContain(': you uploaded it during quiet hours.');
+    expect(html).toContain(': Whoop scored your recovery during quiet hours.');
+    expect(html).not.toContain('Needs attention');
   });
 
   it('flags a rejected task and makes Edit the button to press', () => {

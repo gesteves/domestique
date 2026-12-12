@@ -1,5 +1,6 @@
 import { sortSports } from '../users/activity-types.js';
 import { parseRoutineUrl, ROUTINE_TRIGGERS, type RoutineInput, type RoutineTrigger } from '../users/routine-fields.js';
+import { parseClockTime } from '../users/quiet-hours.js';
 
 /** The longest task name the form takes. */
 export const MAX_NAME_LENGTH = 60;
@@ -21,6 +22,8 @@ export interface RoutineFields {
   trigger: string;
   sports: readonly string[];
   waitForWhoop: boolean;
+  /** Quiet hours as typed, or null for none. */
+  quietHours: { start: string; end: string } | null;
 }
 
 /**
@@ -36,7 +39,15 @@ export function validateRoutineFields(fields: RoutineFields): Omit<RoutineInput,
   const trigger = fields.trigger as RoutineTrigger;
   const sports = sortSports(fields.sports);
   if (trigger === 'activity_uploaded' && sports.length === 0) return 'Pick at least one sport.';
-  return { name, trigger, sports, waitForWhoop: trigger === 'activity_uploaded' && fields.waitForWhoop };
+  let quietHours = null;
+  if (fields.quietHours) {
+    const start = parseClockTime(fields.quietHours.start);
+    const end = parseClockTime(fields.quietHours.end);
+    if (!start || !end) return 'Pick when quiet hours start and end.';
+    if (start === end) return "Quiet hours can't start and end at the same time.";
+    quietHours = { start, end };
+  }
+  return { name, trigger, sports, waitForWhoop: trigger === 'activity_uploaded' && fields.waitForWhoop, quietHours };
 }
 
 /**
@@ -50,6 +61,9 @@ export function readRoutineForm(form: FormData): RoutineInput | string {
     sports: form.getAll('sports').map(String),
     // A checked box sends its value; an unchecked one sends nothing.
     waitForWhoop: form.has('waitForWhoop'),
+    quietHours: form.has('quietHours')
+      ? { start: String(form.get('quietStart') ?? ''), end: String(form.get('quietEnd') ?? '') }
+      : null,
   });
   if (typeof fields === 'string') return fields;
   const rawUrl = String(form.get('url') ?? '');

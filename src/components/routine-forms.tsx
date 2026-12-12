@@ -1,9 +1,10 @@
 'use client';
 
-import { Fragment, useActionState, useEffect, useId, useState } from 'react';
+import { Fragment, useActionState, useEffect, useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation.js';
 import { runRoutine, saveRoutine, type RunRoutineFormState, type SettingsFormState } from '../web/settings-actions.js';
 import { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routine-fields.js';
+import type { QuietHours } from '../users/quiet-hours.js';
 import { SPORT_GROUPS } from '../users/activity-types.js';
 import { MAX_NAME_LENGTH, SAVED_TOKEN_MASK } from '../web/routine-form.js';
 import { FormButtons, useDone } from './form-buttons.js';
@@ -27,6 +28,9 @@ const TRIGGERS: Record<RoutineTrigger, { label: string; hint: string }> = {
   },
 };
 
+/** What a new task's quiet hours start at: overnight. */
+const DEFAULT_QUIET_HOURS: QuietHours = { start: '22:00', end: '07:00' };
+
 /** A task as the edit form shows it: everything but the token. */
 export interface RoutineFormValues {
   id: string;
@@ -35,6 +39,7 @@ export interface RoutineFormValues {
   /** Intervals.icu activity types. */
   sports: string[];
   waitForWhoop: boolean;
+  quietHours: QuietHours | null;
   /** Empty on a task Claude added, until the athlete pastes it. */
   url: string;
   /** Whether a usable token is saved: if not, the field starts empty and must be filled. */
@@ -58,11 +63,14 @@ export function RoutineForm({
   routine,
   unavailable,
   whoopLinked,
+  timezoneNote,
   returnTo,
 }: {
   routine?: RoutineFormValues;
   unavailable: Record<RoutineTrigger, string | null>;
   whoopLinked: boolean;
+  /** Which timezone quiet hours are in (TimezoneNote). */
+  timezoneNote: ReactNode;
   /** Where to go once it's saved, when the form isn't in a dialog. */
   returnTo?: string;
 }) {
@@ -78,6 +86,11 @@ export function RoutineForm({
   const triggers = useWaEvents<HTMLElement>({
     change: (event) => setTrigger((event.currentTarget as HTMLInputElement).value as RoutineTrigger),
   });
+  const [quiet, setQuiet] = useState(Boolean(routine?.quietHours));
+  const quietBox = useWaEvents<HTMLElement>({
+    change: (event) => setQuiet((event.currentTarget as HTMLInputElement).checked),
+  });
+  const quietHours = routine?.quietHours ?? DEFAULT_QUIET_HOURS;
   const formId = useId();
   const sports = routine?.trigger === 'activity_uploaded' ? routine.sports : DEFAULT_ROUTINE_SPORTS;
   // New upload tasks wait, as they always did, for athletes with Whoop.
@@ -155,6 +168,29 @@ export function RoutineForm({
             {!whoopLinked && waitForWhoop && <input type="hidden" name="waitForWhoop" value="on" />}
           </>
         )}
+
+        <div className="space-y-4">
+          <wa-checkbox
+            suppressHydrationWarning
+            ref={quietBox}
+            name="quietHours"
+            checked={quiet}
+            className="[&::part(hint)]:ps-[1.75rem]"
+            hint="Hours when the task won't run."
+          >
+            Set quiet hours
+          </wa-checkbox>
+          {quiet && (
+            // Indented under the box, like its hint.
+            <div className="space-y-2 ps-[1.75rem]">
+              <div className="grid grid-cols-2 gap-4">
+                <wa-time-input suppressHydrationWarning label="From" name="quietStart" required value={quietHours.start}></wa-time-input>
+                <wa-time-input suppressHydrationWarning label="Until" name="quietEnd" required value={quietHours.end}></wa-time-input>
+              </div>
+              <p className="text-sm text-muted">{timezoneNote}</p>
+            </div>
+          )}
+        </div>
 
         <wa-input
           suppressHydrationWarning

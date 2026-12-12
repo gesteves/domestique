@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { SavedRoutine, RoutineTrigger } from '../users/routines.js';
 import { INTERVALS_SPORTS, SPORT_GROUPS } from '../users/activity-types.js';
 import { MAX_ROUTINES } from '../users/routines.js';
+import { formatClockTime } from '../users/quiet-hours.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
 import type { TriggerAvailability } from '../web/task-availability.js';
 import { routineSettingsPath } from '../web/urls.js';
@@ -39,20 +40,27 @@ export function sportsPhrase(sports: readonly string[]): string {
   return either([...words.slice(0, MAX_NAMED - 1), `${rest} other kinds of activity`]);
 }
 
-/** When the task runs, in one sentence. Without Whoop, there's nothing to wait for. */
-export function triggerSentence(routine: SavedRoutine, whoopLinked: boolean): string {
+/** When the task runs, in one sentence, without its quiet hours. Without Whoop, there's nothing to wait for. */
+function whenItRuns(routine: SavedRoutine, whoopLinked: boolean): string {
   switch (routine.trigger) {
     case 'activity_uploaded': {
       const sports = sportsPhrase(routine.sports);
       return routine.waitForWhoop && whoopLinked
-        ? `Runs once for each ${sports} you upload to Intervals.icu, after Whoop scores it.`
-        : `Runs once for each ${sports}, as soon as you upload it to Intervals.icu.`;
+        ? `Runs once for each ${sports} you upload to Intervals.icu, after Whoop scores it`
+        : `Runs once for each ${sports}, as soon as you upload it to Intervals.icu`;
     }
     case 'whoop_recovery':
-      return 'Runs once a day, when Whoop scores your recovery.';
+      return 'Runs once a day, when Whoop scores your recovery';
     case 'whoop_sleep':
-      return 'Runs once a day, when Whoop scores your main sleep.';
+      return 'Runs once a day, when Whoop scores your main sleep';
   }
+}
+
+/** When the task runs, in one sentence, quiet hours included. */
+export function triggerSentence(routine: SavedRoutine, whoopLinked: boolean): string {
+  const quiet = routine.quietHours;
+  const except = quiet ? `, except from ${formatClockTime(quiet.start)} to ${formatClockTime(quiet.end)}` : '';
+  return `${whenItRuns(routine, whoopLinked)}${except}.`;
 }
 
 const WAITING: Record<RoutineTrigger, string> = {
@@ -73,6 +81,13 @@ function Subject({ run }: { run: RoutineRun }) {
   return <LocalDate iso={run.date!} allDay />;
 }
 
+/** Why a run was skipped for quiet hours, after "Didn't run for …:". */
+const SKIPPED: Record<RoutineTrigger, string> = {
+  activity_uploaded: 'you uploaded it during quiet hours.',
+  whoop_recovery: 'Whoop scored your recovery during quiet hours.',
+  whoop_sleep: 'Whoop scored your sleep during quiet hours.',
+};
+
 /** Why a run was refused, from the task's HTTP status. */
 function rejectionReason(status: number | undefined): string {
   if (status === 401 || status === 403) return 'the task rejected its token. Paste a new token under Edit.';
@@ -89,6 +104,12 @@ function LastRun({ trigger, run, now }: { trigger: RoutineTrigger; run: RoutineR
       return (
         <p>
           Didn't run for <Subject run={run} />: {rejectionReason(run.status)}
+        </p>
+      );
+    case 'skipped':
+      return (
+        <p>
+          Didn't run for <Subject run={run} />: {SKIPPED[trigger]}
         </p>
       );
     case 'failed':
@@ -119,6 +140,7 @@ export function routineFormValues(routine: SavedRoutine): RoutineFormValues {
     trigger: routine.trigger,
     sports: routine.sports,
     waitForWhoop: routine.waitForWhoop,
+    quietHours: routine.quietHours,
     url: routine.url ?? '',
     hasToken: !routine.needsSetup && !routine.tokenUnreadable,
   };
@@ -131,11 +153,13 @@ function RoutineRow({
   run,
   unavailable,
   whoopLinked,
+  timezoneNote,
 }: {
   routine: SavedRoutine;
   run: RoutineRun | undefined;
   unavailable: TriggerAvailability;
   whoopLinked: boolean;
+  timezoneNote: ReactNode;
 }) {
   const isWhoop = routine.trigger !== 'activity_uploaded';
   let status: Status = 'active';
@@ -179,6 +203,7 @@ function RoutineRow({
             routine={routineFormValues(routine)}
             unavailable={unavailable}
             whoopLinked={whoopLinked}
+            timezoneNote={timezoneNote}
           />
         </FormDialog>
         <ActionButton
@@ -216,6 +241,7 @@ export function RoutineList({
   whoopLinked,
   offered,
   isOwner,
+  timezoneNote,
 }: {
   routines: SavedRoutine[];
   runs: Map<string, RoutineRun>;
@@ -224,6 +250,8 @@ export function RoutineList({
   /** Whether this server offers any trigger at all. */
   offered: boolean;
   isOwner: boolean;
+  /** Which timezone quiet hours are in (TimezoneNote). */
+  timezoneNote: ReactNode;
 }) {
   const anyAvailable = Object.values(unavailable).some((reason) => reason === null);
   if (routines.length === 0 && !offered) {
@@ -243,7 +271,7 @@ export function RoutineList({
   const canAdd = routines.length < MAX_ROUTINES && anyAvailable;
   const add = canAdd && (
     <FormDialog trigger={{ label: 'Add task', icon: 'plus', variant: routines.length === 0 ? 'brand' : 'neutral' }} label="Add a task">
-      <RoutineForm unavailable={unavailable} whoopLinked={whoopLinked} />
+      <RoutineForm unavailable={unavailable} whoopLinked={whoopLinked} timezoneNote={timezoneNote} />
     </FormDialog>
   );
 
@@ -257,7 +285,14 @@ export function RoutineList({
         <>
           <ServiceList>
             {routines.map((routine) => (
-              <RoutineRow key={routine.id} routine={routine} run={runs.get(routine.id)} unavailable={unavailable} whoopLinked={whoopLinked} />
+              <RoutineRow
+                key={routine.id}
+                routine={routine}
+                run={runs.get(routine.id)}
+                unavailable={unavailable}
+                whoopLinked={whoopLinked}
+                timezoneNote={timezoneNote}
+              />
             ))}
           </ServiceList>
           {routines.length >= MAX_ROUTINES ? (

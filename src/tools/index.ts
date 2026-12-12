@@ -62,6 +62,14 @@ const ACTIVITY_ID = z.string().regex(ID_PATTERN, 'Activity ID must contain only 
 const EVENT_ID = z.string().regex(ID_PATTERN, 'Event ID must contain only letters, digits, "-" or "_"');
 const ROUTINE_ID = z.string().regex(/^[0-9a-f-]{32,36}$/i, 'Routine ID must be an ID from list_routines').describe('Routine ID, from list_routines');
 const ROUTINE_TRIGGER = z.enum(ROUTINE_TRIGGERS as [RoutineTrigger, ...RoutineTrigger[]]);
+const QUIET_HOURS = z
+  .object({
+    start: z.string().describe('When quiet hours start, as 24-hour HH:mm (e.g. "22:00")'),
+    end: z.string().describe('When they end, as 24-hour HH:mm (e.g. "07:00"); before start means overnight'),
+  })
+  .describe(
+    "Times, in the athlete's Intervals.icu timezone, when the trigger doesn't start the routine. A trigger then skips that run, and the same trigger after quiet hours still starts it (Whoop scoring the recovery again, say). Run now ignores them"
+  );
 const ROUTINE_SPORTS = z
   .array(z.enum(INTERVALS_SPORTS.map((s) => s.type) as [string, ...string[]]))
   .min(1)
@@ -1021,6 +1029,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
         trigger: ROUTINE_TRIGGER.describe('What starts it'),
         sports: ROUTINE_SPORTS.optional(),
         wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: wait for Whoop to score the workout (up to an hour) so the routine sees its strain. Defaults to true'),
+        quiet_hours: QUIET_HOURS.optional(),
       },
       outputSchema: schemas.createRoutineOutputSchema,
       annotations: LOCAL_CREATES,
@@ -1030,13 +1039,14 @@ Options for other categories are refused. Only enter values the athlete gave. En
     register({
       name: 'update_routine',
       title: 'Update Routine',
-      description: `${ABOUT_ROUTINES} Changes a routine's name, trigger, sports or waiting for Whoop; anything left out stays as it is. Its trigger URL and token can only be changed on its settings page.`,
+      description: `${ABOUT_ROUTINES} Changes a routine's name, trigger, sports, waiting for Whoop or quiet hours; anything left out stays as it is. Its trigger URL and token can only be changed on its settings page.`,
       inputSchema: {
         id: ROUTINE_ID,
         name: z.string().optional().describe('New name (up to 60 characters)'),
         trigger: ROUTINE_TRIGGER.optional().describe('New trigger'),
         sports: ROUTINE_SPORTS.optional(),
         wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: wait for Whoop to score the workout (up to an hour) before running'),
+        quiet_hours: QUIET_HOURS.nullable().optional().describe(`${QUIET_HOURS.description}. Null removes them`),
       },
       outputSchema: schemas.routineOutputSchema,
       annotations: LOCAL_MODIFIES,

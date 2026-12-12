@@ -30,6 +30,7 @@ declare module 'react' {
       'wa-radio': Hydrated<'wa-radio'>;
       'wa-radio-group': Hydrated<'wa-radio-group'>;
       'wa-spinner': Hydrated<'wa-spinner'>;
+      'wa-time-input': Hydrated<'wa-time-input'>;
       'wa-toast': Hydrated<'wa-toast'>;
     }
   }

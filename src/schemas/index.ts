@@ -1419,13 +1419,17 @@ const routineSummarySchema = z.object({
   ),
   sports: z.array(z.string()).optional().describe('For activity_uploaded: the Intervals.icu activity types it runs for'),
   wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: whether it waits for Whoop to score the workout (up to an hour) before running'),
+  quiet_hours: z.object({
+    start: z.string().describe('When quiet hours start, as 24-hour HH:mm'),
+    end: z.string().describe('When they end, as 24-hour HH:mm; before start means overnight'),
+  }).optional().describe("Times, in the athlete's Intervals.icu timezone, when its trigger doesn't start it; absent when it has none"),
   status: z.enum(['active', 'paused', 'needs_setup', 'token_unreadable', 'whoop_not_linked', 'trigger_unavailable']).describe(
     'Where it stands: active, or the first thing keeping it from running'
   ),
   status_detail: z.string().describe('What the status means and what the athlete can do about it'),
   last_run: z.object({
     at: z.string().describe('When Domestique last tried to start it'),
-    outcome: z.enum(['started', 'rejected', 'failed']).describe('started: the routine accepted it; rejected: it refused for good (bad token or URL); failed: it errored or timed out'),
+    outcome: z.enum(['started', 'rejected', 'failed', 'skipped']).describe('started: the routine accepted it; rejected: it refused for good (bad token or URL); failed: it errored or timed out; skipped: its trigger came during its quiet hours'),
     activity_id: z.string().optional().describe('Intervals.icu activity it ran for'),
     date: z.string().optional().describe('Day it ran for, for a Whoop trigger'),
     http_status: z.number().optional().describe('HTTP status of a rejection or failure'),

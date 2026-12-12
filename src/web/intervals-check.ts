@@ -51,16 +51,30 @@ export function isAccessDenied(error: unknown): boolean {
   return error instanceof IntervalsApiError && (error.statusCode === 401 || error.statusCode === 403);
 }
 
+/** The access check, and the athlete's timezone when it could be read. */
+export interface IntervalsProfile {
+  check: IntervalsCheck;
+  /** The athlete's IANA timezone in Intervals.icu, which tasks' quiet hours use. */
+  timezone: string | null;
+}
+
+/**
+ * Read the athlete's Intervals.icu profile with their token now: it shows the
+ * access still works, and gives their timezone.
+ */
+export async function readIntervalsProfile(directory: TokenSource, athleteId: string): Promise<IntervalsProfile> {
+  const client = await intervalsClientFor(directory, athleteId);
+  if (!client) return { check: 'revoked', timezone: null };
+  try {
+    return { check: 'ok', timezone: await withTimeout(client.getAthleteTimezoneStrict()) };
+  } catch (error) {
+    if (isAccessDenied(error)) return { check: 'revoked', timezone: null };
+    logWarn('Settings', `Intervals.icu check failed: ${error instanceof Error ? error.message : String(error)}`);
+    return { check: 'unreachable', timezone: null };
+  }
+}
+
 /** Read the athlete's Intervals.icu profile with their token now, to show the access still works. */
 export async function checkIntervals(directory: TokenSource, athleteId: string): Promise<IntervalsCheck> {
-  const client = await intervalsClientFor(directory, athleteId);
-  if (!client) return 'revoked';
-  try {
-    await withTimeout(client.getAthleteTimezoneStrict());
-    return 'ok';
-  } catch (error) {
-    if (isAccessDenied(error)) return 'revoked';
-    logWarn('Settings', `Intervals.icu check failed: ${error instanceof Error ? error.message : String(error)}`);
-    return 'unreachable';
-  }
+  return (await readIntervalsProfile(directory, athleteId)).check;
 }

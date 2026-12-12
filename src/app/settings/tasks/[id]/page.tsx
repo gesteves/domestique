@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
 import { RoutineForm } from '../../../../components/routine-forms.js';
+import { TimezoneNote } from '../../../../components/timezone-note.js';
+import { readIntervalsProfile } from '../../../../web/intervals-check.js';
 import { routineFormValues } from '../../../../components/routine-list.js';
 import { Nav, Notice, PageHeading } from '../../../../components/ui.js';
 import { currentViewer, webServices } from '../../../../web/session.js';
@@ -58,6 +60,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           routine={routineFormValues(routine)}
           unavailable={taskAvailability(web, whoopLinked)}
           whoopLinked={whoopLinked}
+          timezoneNote={<TimezoneNote profile={readIntervalsProfile(web.directory, viewer.principal.athleteId)} />}
           returnTo="/settings#tasks"
         />
       </main>

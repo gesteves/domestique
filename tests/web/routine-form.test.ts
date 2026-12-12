@@ -20,9 +20,23 @@ describe('readRoutineForm', () => {
       trigger: 'activity_uploaded',
       sports: ['Ride', 'VirtualRide', 'Run'],
       waitForWhoop: false,
+      quietHours: null,
       url: URL_,
       token: 'tok',
     });
+  });
+
+  it('reads quiet hours only when their box is checked', () => {
+    const times = { quietStart: '22:00', quietEnd: '07:00:00' };
+    expect(readRoutineForm(form({ ...valid, ...times }))).toMatchObject({ quietHours: null });
+    expect(readRoutineForm(form({ ...valid, ...times, quietHours: 'on' }))).toMatchObject({ quietHours: { start: '22:00', end: '07:00' } });
+  });
+
+  it.each([
+    ['a missing time', { quietStart: '22:00', quietEnd: '' }, 'Pick when quiet hours start and end.'],
+    ['the same start and end', { quietStart: '07:00', quietEnd: '07:00' }, "Quiet hours can't start and end at the same time."],
+  ])('says what to fix for quiet hours with %s', (_label, times, message) => {
+    expect(readRoutineForm(form({ ...valid, ...times, quietHours: 'on' }))).toBe(message);
   });
 
   it('reads the Wait for Whoop Strain box, for upload tasks only', () => {
@@ -68,15 +82,21 @@ describe('readRoutineForm', () => {
 
 describe('validateRoutineFields', () => {
   it('checks the name, trigger and sports the tools send, without a URL or token', () => {
-    expect(validateRoutineFields({ name: ' Notes ', trigger: 'activity_uploaded', sports: ['Run', 'Nope', 'Ride'], waitForWhoop: true })).toEqual({
+    expect(
+      validateRoutineFields({ name: ' Notes ', trigger: 'activity_uploaded', sports: ['Run', 'Nope', 'Ride'], waitForWhoop: true, quietHours: null })
+    ).toEqual({
       name: 'Notes',
       trigger: 'activity_uploaded',
       sports: ['Ride', 'Run'],
       waitForWhoop: true,
+      quietHours: null,
     });
     // Only upload tasks wait for Whoop.
-    expect(validateRoutineFields({ name: 'Check-in', trigger: 'whoop_recovery', sports: [], waitForWhoop: true })).toMatchObject({ waitForWhoop: false });
-    expect(validateRoutineFields({ name: ' ', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: false })).toBe('Give the task a name.');
-    expect(validateRoutineFields({ name: 'X', trigger: 'activity_uploaded', sports: ['Nope'], waitForWhoop: false })).toBe('Pick at least one sport.');
+    expect(validateRoutineFields({ name: 'Check-in', trigger: 'whoop_recovery', sports: [], waitForWhoop: true, quietHours: null })).toMatchObject({ waitForWhoop: false });
+    expect(validateRoutineFields({ name: ' ', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: false, quietHours: null })).toBe('Give the task a name.');
+    expect(validateRoutineFields({ name: 'X', trigger: 'activity_uploaded', sports: ['Nope'], waitForWhoop: false, quietHours: null })).toBe('Pick at least one sport.');
+    expect(
+      validateRoutineFields({ name: 'X', trigger: 'whoop_recovery', sports: [], waitForWhoop: false, quietHours: { start: '22:00', end: '7:00' } })
+    ).toBe('Pick when quiet hours start and end.');
   });
 });

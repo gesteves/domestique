@@ -50,6 +50,13 @@
       "when": 1797087092605,
       "tag": "0006_task_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797111825509,
+      "tag": "0007_task_quiet_hours",
+      "breakpoints": true
     }
   ]
 }

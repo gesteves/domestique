@@ -16,6 +16,7 @@ const analysis: RoutineInput = {
   trigger: 'activity_uploaded',
   sports: ['Ride', 'VirtualRide', 'Run', 'Swim'],
   waitForWhoop: true,
+  quietHours: null,
   url: URL_1,
   token: 'tok-1',
 };
@@ -87,6 +88,20 @@ describe('RoutineStore', () => {
 
     await store.update('u1', created.id, { ...analysis, waitForWhoop: false });
     expect((await store.get('u1', created.id))?.waitForWhoop).toBe(false);
+  });
+
+  it('saves quiet hours, and removes them', async () => {
+    const quietHours = { start: '22:00', end: '07:00' };
+    const created = await store.create('u1', { ...analysis, quietHours });
+    if (created.status !== 'created') throw new Error('not created');
+    expect((await store.get('u1', created.id))?.quietHours).toEqual(quietHours);
+    expect((await store.active('u1'))[0]?.quietHours).toEqual(quietHours);
+
+    await store.update('u1', created.id, { ...analysis, quietHours: { start: '21:30', end: '06:00' } });
+    expect((await store.get('u1', created.id))?.quietHours).toEqual({ start: '21:30', end: '06:00' });
+
+    await store.update('u1', created.id, { ...analysis, quietHours: null });
+    expect((await store.get('u1', created.id))?.quietHours).toBeNull();
   });
 
   it('adds a draft with no URL or token, which no trigger starts until it has both', async () => {

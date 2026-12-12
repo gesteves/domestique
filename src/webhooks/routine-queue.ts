@@ -3,6 +3,7 @@ import type { WhoopClient } from '../clients/whoop.js';
 import { IntervalsApiError } from '../errors/index.js';
 import { isPermanentFireError, RoutineApiError, type RoutineClient } from '../clients/routine.js';
 import type { RoutineTrigger } from '../users/routines.js';
+import { isQuietTime, type QuietHours } from '../users/quiet-hours.js';
 import { sportGroupOf } from '../users/activity-types.js';
 import { findMatchingIntervalsActivity, findMatchingWhoopActivity } from '../utils/activity-matcher.js';
 import { RedisRetryQueue, requireRedis, type RetryMeta, type RetryOutcome } from './redis-retry-queue.js';
@@ -95,6 +96,12 @@ export interface QueuedRoutine {
    * until Whoop scores the workout (up to an hour), so it sees the strain.
    */
   waitForWhoop: boolean;
+  /**
+   * When its trigger doesn't start it, in the athlete's Intervals.icu
+   * timezone, or null for never. Judged by when Domestique first heard of
+   * the activity or sleep.
+   */
+  quietHours: QuietHours | null;
   client: Pick<RoutineClient, 'fire'>;
 }
 
@@ -331,7 +338,7 @@ export class RoutineQueue {
       // that failed is tried again on the next attempt.
       const now = routines.filter((r) => !r.waitForWhoop);
       if (now.length > 0) {
-        await this.fireAll(now, { activityId }, message, entry.member, meta.firstSeenAt).catch((error: unknown) => {
+        await this.fireAll(now, { activityId }, message, entry.member, meta.firstSeenAt, target).catch((error: unknown) => {
           logWarn(SCOPE, `A routine didn't start for activity ${activityId} — retrying later`, error);
         });
       }
@@ -339,7 +346,7 @@ export class RoutineQueue {
       return 'retry';
     }
 
-    return this.fireAll(routines, { activityId }, message, entry.member, meta.firstSeenAt);
+    return this.fireAll(routines, { activityId }, message, entry.member, meta.firstSeenAt, target);
   }
 
   /**
@@ -396,7 +403,7 @@ export class RoutineQueue {
 
     const scored: ScoredSleep = { date, sleepId: String(sleep.id), cycleId: String(sleep.cycle_id) };
     const text = daily === 'recovery' ? whoopRecoveryMessage(scored) : whoopSleepMessage(scored);
-    return this.fireAll(found.routines, { date }, text, entry.member, meta.firstSeenAt);
+    return this.fireAll(found.routines, { date }, text, entry.member, meta.firstSeenAt, found.target);
   }
 
   /** The owner's Whoop workout: wait for scoring, match it to an Intervals.icu activity, then fire. */
@@ -453,6 +460,7 @@ export class RoutineQueue {
       activityUploadedMessage(match),
       whoopId,
       meta.firstSeenAt,
+      found.target,
       ` (Whoop workout ${whoopId})`
     );
   }
@@ -464,6 +472,10 @@ export class RoutineQueue {
    * say the routine isn't answering. A routine that refuses the run for good
    * doesn't hold up the others; a failure worth retrying throws once the rest
    * have run, so the entry comes back for that routine only.
+   *
+   * A routine whose quiet hours `firstSeenAt` falls in is skipped, and its
+   * once-only key left unclaimed: the same trigger after quiet hours (Whoop
+   * scoring the recovery again, say) still starts it.
    */
   private async fireAll(
     routines: QueuedRoutine[],
@@ -471,9 +483,13 @@ export class RoutineQueue {
     text: string,
     claimedBy: string,
     firstSeenAt: number,
+    target: Pick<RoutineTarget, 'intervals'>,
     note = ''
   ): Promise<RetryOutcome> {
     const redis = await requireRedis();
+    // Read only when a routine has quiet hours; an error retries the entry.
+    let timezone: Promise<string> | null = null;
+    const zone = () => (timezone ??= target.intervals.getAthleteTimezoneStrict());
     const subjectKey = 'activityId' in subject ? subject.activityId : subject.date;
     const resource = 'activityId' in subject ? `activity ${subject.activityId}` : `${subject.date}`;
     const at = () => new Date(this.now()).toISOString();
@@ -483,6 +499,16 @@ export class RoutineQueue {
     for (const routine of routines) {
       const key = firedKey(routine.id, subjectKey);
       const expiration = { type: 'EX', value: FIRED_TTL_SECONDS } as const;
+      if (routine.quietHours && isQuietTime(routine.quietHours, await zone(), firstSeenAt)) {
+        const value = await redis.get(key);
+        if (value !== null && !isStalePending(value, this.now())) {
+          logInfo(SCOPE, `${routine.name} already started for ${resource} — skipping${note}`);
+        } else {
+          logInfo(SCOPE, `${routine.name} skipped for ${resource}: it came up during the routine's quiet hours${note}`);
+          await this.record(routine, { ...subject, at: at(), outcome: 'skipped' });
+        }
+        continue;
+      }
       const claimed = await redis.set(key, pendingMarker(this.now(), claimedBy), { condition: 'NX', expiration });
       if (claimed !== 'OK') {
         // Only this entry's lease holder gets here, so taking over a stale key can't race another attempt.
