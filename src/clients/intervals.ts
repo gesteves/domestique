@@ -48,6 +48,8 @@ import type {
   Race,
   RacePriority,
   ActivityPowerHR,
+  ActivityMetrics,
+  WorkIntervalMetrics,
 } from '../types/index.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { normalizeActivityTypeToSport } from '../utils/workout-utils.js';
@@ -1752,6 +1754,105 @@ export class IntervalsClient {
   }
 
   /**
+   * Unformatted numbers for each activity in a date range, for tools that
+   * average or fit trends: one list call, none of `normalizeActivity`'s
+   * per-activity lookups. Strava-only activities, which carry no data, are left out.
+   */
+  async getActivityMetrics(startDate: string, endDate: string, sport?: string): Promise<ActivityMetrics[]> {
+    const activities = await this.fetch<IntervalsActivity[]>('/activities', {
+      oldest: startDate,
+      newest: endDate,
+    });
+    const timezone = await this.getAthleteTimezone();
+    const normalizedSport = sport ? normalizeActivityType(sport) : undefined;
+    return activities
+      .filter((a) => !normalizedSport || (a.type && normalizeActivityType(a.type) === normalizedSport))
+      .map((a) => this.toActivityMetrics(a, timezone))
+      .filter((m): m is ActivityMetrics => m !== null);
+  }
+
+  /**
+   * Unformatted numbers for one activity.
+   * @returns null for a Strava-only activity, which carries no data.
+   */
+  async getActivityMetricsById(activityId: string): Promise<ActivityMetrics | null> {
+    const fetched = await this.fetchActivity<IntervalsActivity>(activityId, '');
+    const activity = fetched.id ? fetched : { ...fetched, id: activityId };
+    return this.toActivityMetrics(activity, await this.getAthleteTimezone());
+  }
+
+  /**
+   * Activities whose name contains `query` (case-insensitive), with their
+   * unformatted numbers, newest first as Intervals.icu returns them.
+   * Strava-only activities are left out.
+   */
+  async searchActivities(query: string, limit = 200): Promise<ActivityMetrics[]> {
+    const activities = await this.fetch<IntervalsActivity[]>(
+      '/activities/search-full',
+      { q: query, limit: String(limit) },
+      { operation: 'search activities by name' }
+    );
+    const timezone = await this.getAthleteTimezone();
+    return activities
+      .map((a) => this.toActivityMetrics(a, timezone))
+      .filter((m): m is ActivityMetrics => m !== null);
+  }
+
+  /**
+   * The WORK intervals of an activity, unformatted, in order. Unlike
+   * `getActivityIntervals`, this reads no streams.
+   */
+  async getWorkIntervalMetrics(activityId: string): Promise<WorkIntervalMetrics[]> {
+    const response = await this.fetchActivity<IntervalsActivityIntervalsResponse>(activityId, '/intervals');
+    return (response.icu_intervals || [])
+      .filter((i) => i.type === 'WORK')
+      .map((i) => ({
+        moving_time: i.moving_time,
+        average_power: i.average_watts ?? undefined,
+        average_hr: i.average_heartrate ?? undefined,
+        average_speed: i.average_speed ?? undefined,
+      }));
+  }
+
+  private toActivityMetrics(activity: IntervalsActivity, timezone: string): ActivityMetrics | null {
+    if (activity.source === 'STRAVA' && activity._note !== undefined) return null;
+    const num = (value: number | null | undefined): number | undefined => (value == null ? undefined : value);
+    const rpe = this.pickHighestRpe(num(activity.rpe), num(activity.icu_rpe));
+    return {
+      id: activity.id,
+      start_time: localStringToISO8601WithTimezone(activity.start_date_local, timezone),
+      date: activity.start_date_local.slice(0, 10),
+      activity_type: activity.type ? normalizeActivityType(activity.type) : 'Other',
+      name: activity.name ?? undefined,
+      moving_time: num(activity.moving_time),
+      is_indoor: this.isIndoorActivity(activity),
+      is_race: activity.race === true,
+      intensity: activity.icu_intensity != null ? activity.icu_intensity / 100 : undefined,
+      variability_index: num(activity.icu_variability_index ?? activity.variability_index),
+      efficiency_factor: num(activity.icu_efficiency_factor ?? activity.efficiency_factor),
+      decoupling: num(activity.decoupling),
+      power_hr_z2: num(activity.icu_power_hr_z2),
+      power_hr_z2_mins: num(activity.icu_power_hr_z2_mins),
+      average_hr: num(activity.average_heartrate),
+      lthr: num(activity.lthr),
+      average_power: num(activity.icu_average_watts ?? activity.average_watts),
+      normalized_power: num(activity.icu_weighted_avg_watts ?? activity.weighted_avg_watts),
+      average_speed: num(activity.average_speed),
+      gap: num(activity.gap),
+      tss: num(activity.icu_training_load),
+      rpe,
+      feel: num(activity.feel),
+    };
+  }
+
+  /** Trainer flag, a virtual activity type, or a Zwift upload. */
+  private isIndoorActivity(activity: IntervalsActivity): boolean {
+    return activity.trainer === true ||
+      (activity.type?.toLowerCase().includes('virtual') ?? false) ||
+      activity.source?.toLowerCase() === 'zwift';
+  }
+
+  /**
    * Get a single activity by ID with full details.
    * This fetches all available data including heat metrics, temperature, and notes.
    * Uses the /activity/{id} endpoint which returns more detailed data than the list endpoint.
@@ -2932,9 +3033,7 @@ export class IntervalsClient {
 
     // Fetch weather for outdoor activities only
     // Skip if skipExpensiveCalls is true (for bulk operations like activity totals)
-    const isIndoor = activity.trainer === true ||
-      activity.type?.toLowerCase().includes('virtual') ||
-      activity.source?.toLowerCase() === 'zwift';
+    const isIndoor = this.isIndoorActivity(activity);
     let weatherDescription: string | null | undefined;
     if (!options?.skipExpensiveCalls && !isIndoor) {
       const weatherResponse = await this.getActivityWeather(activity.id);

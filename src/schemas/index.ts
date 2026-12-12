@@ -1178,6 +1178,109 @@ export const hrCurveOutputSchema = {
   }).passthrough().nullable().optional().describe('Comparison data vs a previous period. Omitted when compare_to_* params were not supplied'),
 } as const;
 
+const EnvironmentZ = z.enum(['indoor', 'outdoor']);
+
+export const efficiencyTrendsOutputSchema = {
+  period: periodField,
+  sport: z.enum(['cycling', 'running']).describe('Sport analyzed'),
+  steady_only: z.boolean().describe('Whether only steady aerobic sessions were kept'),
+  criteria: z.string().optional().describe('What made a session steady enough to keep, when steady_only is set'),
+  sessions_with_data: z.number().describe('Sessions of this sport in the range with an efficiency factor, before the steady filter'),
+  sessions: z.array(z.object({
+    id: z.string().describe('Intervals.icu activity ID'),
+    date: z.string().describe('Date of the session'),
+    name: z.string().optional().describe('Activity name'),
+    environment: EnvironmentZ.describe('Indoors or outdoors'),
+    duration: z.string().optional().describe('Moving time'),
+    intensity_factor: z.number().optional().describe('Intensity factor'),
+    efficiency_factor: z.number().describe('Efficiency factor: normalized power over average heart rate for rides; gradient-adjusted speed (meters per minute) over average heart rate for runs. Higher is fitter at the same effort'),
+    hr_decoupling: z.string().optional().describe('Aerobic decoupling: how much the power (or pace) to heart rate ratio drifted between the first and second half. Under 5% is well coupled'),
+    average_heart_rate: z.string().optional().describe('Average heart rate'),
+    normalized_power: z.string().optional().describe('Normalized power (rides)'),
+    average_power: z.string().optional().describe('Average power (rides)'),
+    power_hr_z2: z.number().optional().describe('Power to heart rate ratio while in Z2 (rides)'),
+    pace: z.string().optional().describe('Average pace (runs)'),
+    gap: z.string().optional().describe('Gradient-adjusted pace (runs)'),
+  }).passthrough()).describe('Sessions kept, oldest first'),
+  weekly: z.array(z.object({
+    week_start: z.string().describe('Monday of the week'),
+    environment: EnvironmentZ.describe('Indoors or outdoors'),
+    sessions: z.number().describe('Sessions that week'),
+    efficiency_factor: z.number().describe('Mean efficiency factor'),
+    hr_decoupling: z.string().optional().describe('Mean aerobic decoupling'),
+  }).passthrough()).describe('Weekly means, one row per week and environment, oldest first'),
+  summary: z.array(z.object({
+    environment: EnvironmentZ.describe('Indoors or outdoors; kept apart because indoor heat raises heart rate'),
+    sessions: z.number().describe('Sessions kept'),
+    efficiency_factor: z.number().describe('Mean efficiency factor over the range'),
+    first_half_efficiency_factor: z.number().optional().describe('Mean over the first half of the range (when both halves have sessions)'),
+    second_half_efficiency_factor: z.number().optional().describe('Mean over the second half of the range'),
+    change: z.string().optional().describe('Second half against first half'),
+    slope_per_4_weeks: z.number().optional().describe('Least-squares change in efficiency factor per four weeks (with three or more sessions)'),
+    hr_decoupling: z.string().optional().describe('Mean aerobic decoupling'),
+  }).passthrough()).describe('The trend over the range, per environment'),
+  hints: hintsField,
+} as const;
+
+const ComparedWorkoutZ = z.object({
+  id: z.string().describe('Intervals.icu activity ID'),
+  start_time: z.string().describe('Start time'),
+  name: z.string().optional().describe('Activity name'),
+  is_indoor: z.boolean().describe('Whether it was indoors'),
+  duration: z.string().optional().describe('Moving time'),
+  tss: z.number().optional().describe('Training stress score'),
+  intensity_factor: z.number().optional().describe('Intensity factor'),
+  average_power: z.string().optional().describe('Average power'),
+  normalized_power: z.string().optional().describe('Normalized power'),
+  pace: z.string().optional().describe('Average pace (runs and swims)'),
+  gap: z.string().optional().describe('Gradient-adjusted pace (runs)'),
+  average_heart_rate: z.string().optional().describe('Average heart rate'),
+  efficiency_factor: z.number().optional().describe('Efficiency factor: normalized power over heart rate for rides, gradient-adjusted speed (meters per minute) over heart rate for runs'),
+  hr_decoupling: z.string().optional().describe('Aerobic decoupling'),
+  rpe: z.string().optional().describe('Rating of perceived exertion'),
+  feel: z.string().optional().describe('How the athlete felt'),
+  whoop_strain: z.number().optional().describe('Whoop strain of the matched Whoop workout'),
+  work_intervals: z.object({
+    count: z.number().describe('Number of WORK intervals'),
+    average_power: z.string().optional().describe('Time-weighted average power across WORK intervals'),
+    average_pace: z.string().optional().describe('Time-weighted average pace across WORK intervals'),
+    average_heart_rate: z.string().optional().describe('Time-weighted average heart rate across WORK intervals'),
+    intervals: z.array(z.object({
+      duration: z.string().describe('Interval duration'),
+      average_power: z.string().optional().describe('Average power'),
+      average_pace: z.string().optional().describe('Average pace'),
+      average_heart_rate: z.string().optional().describe('Average heart rate'),
+    }).passthrough()).optional().describe('Each WORK interval in order; only when the interval counts line up with the other execution(s), so they can be compared one by one'),
+  }).passthrough().optional().describe('WORK intervals Intervals.icu detected'),
+  intervals_icu_url: z.string().describe('Intervals.icu activity URL'),
+}).passthrough();
+
+const WorkoutDeltasZ = z.object({
+  average_power: z.string().optional().describe('Change in average power'),
+  normalized_power: z.string().optional().describe('Change in normalized power'),
+  pace: z.string().optional().describe('Change in gradient-adjusted (else average) pace; negative is faster (runs)'),
+  average_heart_rate: z.string().optional().describe('Change in average heart rate'),
+  efficiency_factor: z.string().optional().describe('Change in efficiency factor; positive is fitter'),
+  rpe: z.string().optional().describe('Change in RPE'),
+  work_interval_power: z.string().optional().describe('Change in time-weighted WORK interval power, only from executions with the same number of WORK intervals'),
+  work_interval_pace: z.string().optional().describe('Change in time-weighted WORK interval pace, only from executions with the same number of WORK intervals; negative is faster (runs)'),
+  work_interval_heart_rate: z.string().optional().describe('Change in time-weighted WORK interval heart rate, only from executions with the same number of WORK intervals'),
+}).passthrough();
+
+export const compareWorkoutsOutputSchema = {
+  workout: z.string().describe('Workout name searched for'),
+  include_variants: z.boolean().describe('Whether harder and easier variants (e.g. "+2", "-1") counted as the same workout'),
+  lookback_days: z.number().describe('Days before this workout that were searched'),
+  target: ComparedWorkoutZ.describe('The workout being compared'),
+  previous: z.array(ComparedWorkoutZ).describe('Earlier executions of the same workout, newest first'),
+  deltas: z.object({
+    vs_last: WorkoutDeltasZ.describe('This workout minus the most recent earlier execution'),
+    vs_average: WorkoutDeltasZ.describe('This workout minus the mean of all earlier executions listed'),
+  }).passthrough().optional().describe('Changes from earlier executions; omitted when there are none'),
+  whoop_unavailable: z.boolean().optional().describe('True when Whoop could not be reached, so Whoop strain is missing'),
+  hints: hintsField,
+} as const;
+
 // ============================================
 // Today's data + daily summary
 // ============================================

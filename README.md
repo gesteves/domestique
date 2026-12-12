@@ -67,6 +67,8 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `get_training_load_trends` - CTL, ATL, TSB, ramp rate, ACWR, and estimated FTP by sport over time, daily or weekly, projected forward from planned workouts.
 - `get_workout_details` - All details for one workout: intervals, notes, weather, zones, and matched Whoop strain, plus stats for any section of it and power vs. heart rate.
 - `get_activity_streams` - Recorded second-by-second data (power, heart rate, cadence, speed, altitude, GPS, and more) for all or part of a workout.
+- `get_efficiency_trends` - Aerobic efficiency (efficiency factor and decoupling) on steady rides or runs over time, weekly and as a trend, indoors and outdoors apart.
+- `compare_workouts` - A workout side by side with earlier executions of the same workout, with the change from the last one and from their average.
 
 ### Performance Curves
 - `get_power_curve` - Best watts at various durations with W/kg, estimated FTP, the Intervals.icu CP/W' model fit, and period or season comparison.

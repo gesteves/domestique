@@ -234,6 +234,58 @@ export interface WorkoutWithWhoop extends NormalizedWorkout {
   whoop_unavailable?: boolean;
 }
 
+/**
+ * One activity's numbers as Intervals.icu reports them, unformatted, for tools
+ * that average, compare, or fit trends across activities. SI units throughout.
+ */
+export interface ActivityMetrics {
+  id: string;
+  /** Start time, ISO 8601 with the athlete's UTC offset */
+  start_time: string;
+  /** Local date of the start, YYYY-MM-DD */
+  date: string;
+  activity_type: ActivityType;
+  name?: string;
+  /** Moving time in seconds */
+  moving_time?: number;
+  is_indoor: boolean;
+  is_race: boolean;
+  /** Intensity factor as a decimal (0.72) */
+  intensity?: number;
+  variability_index?: number;
+  /** Normalized power over average heart rate, as Intervals.icu computes it */
+  efficiency_factor?: number;
+  /** Aerobic (Pw:HR or Pa:HR) decoupling, in percent */
+  decoupling?: number;
+  power_hr_z2?: number;
+  /** Minutes of Z2 behind power_hr_z2 */
+  power_hr_z2_mins?: number;
+  /** Beats per minute */
+  average_hr?: number;
+  /** Lactate threshold heart rate at the time of the activity, in bpm */
+  lthr?: number;
+  /** Watts */
+  average_power?: number;
+  normalized_power?: number;
+  /** Meters per second */
+  average_speed?: number;
+  /** Gradient-adjusted speed, in meters per second */
+  gap?: number;
+  tss?: number;
+  rpe?: number;
+  feel?: number;
+}
+
+/** One WORK interval's numbers, unformatted (SI units). */
+export interface WorkIntervalMetrics {
+  /** Seconds */
+  moving_time: number;
+  average_power?: number;
+  average_hr?: number;
+  /** Meters per second */
+  average_speed?: number;
+}
+
 // ============================================
 // Whoop Data Types
 // ============================================
@@ -2101,4 +2153,115 @@ export interface WellnessStatsSummary {
   hrv?: WellnessMetricStats;
   resting_hr?: WellnessMetricStats;
   sleep?: WellnessMetricStats;
+}
+
+// ============================================
+// Efficiency trends and workout comparison
+// ============================================
+
+export interface EfficiencySession {
+  id: string;
+  date: string;
+  name?: string;
+  environment: 'indoor' | 'outdoor';
+  duration?: string;
+  intensity_factor?: number;
+  efficiency_factor: number;
+  hr_decoupling?: string;
+  average_heart_rate?: string;
+  normalized_power?: string;
+  average_power?: string;
+  power_hr_z2?: number;
+  pace?: string;
+  gap?: string;
+}
+
+export interface EfficiencyWeek {
+  week_start: string;
+  environment: 'indoor' | 'outdoor';
+  sessions: number;
+  efficiency_factor: number;
+  hr_decoupling?: string;
+}
+
+export interface EfficiencySummary {
+  environment: 'indoor' | 'outdoor';
+  sessions: number;
+  efficiency_factor: number;
+  first_half_efficiency_factor?: number;
+  second_half_efficiency_factor?: number;
+  change?: string;
+  slope_per_4_weeks?: number;
+  hr_decoupling?: string;
+}
+
+export interface EfficiencyTrendsResponse {
+  period: { start_date: string; end_date: string; days: number };
+  sport: 'cycling' | 'running';
+  steady_only: boolean;
+  criteria?: string;
+  sessions_with_data: number;
+  sessions: EfficiencySession[];
+  weekly: EfficiencyWeek[];
+  summary: EfficiencySummary[];
+}
+
+export interface ComparedWorkInterval {
+  duration: string;
+  average_power?: string;
+  average_pace?: string;
+  average_heart_rate?: string;
+}
+
+export interface ComparedWorkout {
+  id: string;
+  start_time: string;
+  name?: string;
+  is_indoor: boolean;
+  duration?: string;
+  tss?: number;
+  intensity_factor?: number;
+  average_power?: string;
+  normalized_power?: string;
+  pace?: string;
+  gap?: string;
+  average_heart_rate?: string;
+  efficiency_factor?: number;
+  hr_decoupling?: string;
+  rpe?: string;
+  feel?: string;
+  whoop_strain?: number;
+  work_intervals?: {
+    count: number;
+    average_power?: string;
+    average_pace?: string;
+    average_heart_rate?: string;
+    intervals?: ComparedWorkInterval[];
+  };
+  intervals_icu_url: string;
+}
+
+export interface WorkoutDeltas {
+  average_power?: string;
+  normalized_power?: string;
+  pace?: string;
+  average_heart_rate?: string;
+  efficiency_factor?: string;
+  rpe?: string;
+  work_interval_power?: string;
+  work_interval_pace?: string;
+  work_interval_heart_rate?: string;
+}
+
+export interface CompareWorkoutsResponse {
+  workout: string;
+  include_variants: boolean;
+  lookback_days: number;
+  target: ComparedWorkout;
+  previous: ComparedWorkout[];
+  deltas?: {
+    vs_last: WorkoutDeltas;
+    vs_average: WorkoutDeltas;
+  };
+  whoop_unavailable?: boolean;
 }

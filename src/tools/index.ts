@@ -76,7 +76,8 @@ const STRAVA_LIMITATION_NOTE =
 const SCHEDULED_ORDERING_NOTE =
   'Scheduled workouts may not necessarily be in the order the user intends to do them; ask them for clarification if necessary.';
 import { HistoricalTools } from './historical.js';
-import type { GetActivityStreamsInput, GetWorkoutDetailsInput } from './types.js';
+import type { CompareWorkoutsInput, GetActivityStreamsInput, GetEfficiencyTrendsInput, GetWorkoutDetailsInput } from './types.js';
+import { COMPARE_DEFAULT_LIMIT, COMPARE_DEFAULT_LOOKBACK_DAYS, COMPARE_MAX_LIMIT } from '../utils/workout-comparison.js';
 import { STREAM_CHANNELS, DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS } from '../utils/streams.js';
 import {
   PlanningTools,
@@ -101,6 +102,8 @@ import {
   todaysActivitiesHints,
   powerCurveProgressHint,
   paceCurveProgressHint,
+  efficiencyTrendsHint,
+  compareWorkoutsHint,
 } from '../utils/hints/index.js';
 import { ApiError, DateParseError } from '../errors/index.js';
 import { logUnexpectedError, logToolCall, logWarn } from '../utils/logger.js';
@@ -975,6 +978,38 @@ Options for other categories are refused. Only enter values the athlete gave. En
       annotations: READ_ONLY,
       handler: async (args: { oldest?: string; newest?: string; season?: 'current' | 'previous'; sport?: 'cycling' | 'running' | 'swimming'; durations?: number[]; compare_to_oldest?: string; compare_to_newest?: string }) =>
         this.historicalTools.getHRCurve(args),
+    });
+
+    register({
+      name: 'get_efficiency_trends',
+      title: 'Efficiency Trends',
+      description: `Aerobic efficiency over a past date range, for cycling or running: efficiency factor (normalized power over heart rate for rides; gradient-adjusted speed over heart rate for runs) and aerobic decoupling per session, weekly means, and a trend summary (first half vs. second half of the range, and a least-squares slope per four weeks). Indoor and outdoor sessions are summarized separately, because indoor heat raises heart rate. By default only steady aerobic sessions count (\`criteria\` says which); set \`steady_only: false\` to include every session, which is less comparable. Use this to judge aerobic fitness between FTP tests or across a base block: a rising efficiency factor and low decoupling at the same effort mean fitness is improving. Date parameters accept ISO YYYY-MM-DD or natural language. **Never** pass today's date — past dates only.`,
+      inputSchema: {
+        oldest: z.string().describe('Start date (e.g., "2026-09-01", "90 days ago")'),
+        newest: z.string().optional().describe('End date (defaults to yesterday). Cannot be today.'),
+        sport: z.enum(['cycling', 'running']).describe('Sport to analyze'),
+        steady_only: z.boolean().optional().describe('Keep only steady aerobic sessions (default true)'),
+      },
+      outputSchema: schemas.efficiencyTrendsOutputSchema,
+      annotations: READ_ONLY,
+      handler: async (args: GetEfficiencyTrendsInput) => this.historicalTools.getEfficiencyTrends(args),
+      hints: [efficiencyTrendsHint],
+    });
+
+    register({
+      name: 'compare_workouts',
+      title: 'Compare Workouts',
+      description: `Compare a completed workout with earlier executions of the same workout, found by name (a TrainerRoad workout recorded on Zwift, Rouvy or the TrainerRoad app counts as the same workout). Returns each execution's power or pace, heart rate, efficiency factor, decoupling, RPE, feel and Whoop strain, the time-weighted averages of its WORK intervals (listed one by one when the interval counts line up), and the change from the most recent earlier execution and from their average. Set \`include_variants: true\` to also match harder and easier variants (e.g. "Polar Bear -2" for "Polar Bear -3"). Use this to answer "how did this go compared with last time?" ${STRAVA_LIMITATION_NOTE}`,
+      inputSchema: {
+        activity_id: z.string().describe('Intervals.icu activity ID of the workout to compare'),
+        lookback_days: z.number().int().min(1).max(1825).optional().describe(`Days before the workout to search (default ${COMPARE_DEFAULT_LOOKBACK_DAYS})`),
+        limit: z.number().int().min(1).max(COMPARE_MAX_LIMIT).optional().describe(`Most earlier executions to return, newest first (default ${COMPARE_DEFAULT_LIMIT})`),
+        include_variants: z.boolean().optional().describe('Also match harder and easier variants of the workout (default false)'),
+      },
+      outputSchema: schemas.compareWorkoutsOutputSchema,
+      annotations: READ_ONLY,
+      handler: async (args: CompareWorkoutsInput) => this.historicalTools.compareWorkouts(args),
+      hints: [compareWorkoutsHint],
     });
 
     if (this.settingsTools) this.registerSettingsTools(register, this.settingsTools);

@@ -468,6 +468,32 @@ export function withUnit(value: number, unit: string, decimals = 0): string {
   return `${value.toFixed(decimals)} ${unit}`;
 }
 
+/**
+ * A change with its sign and unit, e.g. "+6 W", "-3 bpm", "0 W".
+ * @param value The change
+ * @param unit Unit suffix, or '' for a unitless score ("+0.04")
+ * @param decimals Decimals to keep (default 0)
+ */
+export function formatSignedChange(value: number, unit: string, decimals = 0): string {
+  const rounded = roundTo(value, decimals);
+  const sign = rounded > 0 ? '+' : rounded < 0 ? '-' : '';
+  const body = Math.abs(rounded).toFixed(decimals);
+  return unit ? `${sign}${body} ${unit}` : `${sign}${body}`;
+}
+
+/**
+ * A change in running pace, per kilometer or per mile by the athlete's
+ * preference: "-0:05/km" is five seconds per kilometer faster.
+ * @param secPerKmDelta Change in seconds per kilometer (negative is faster)
+ */
+export function formatPaceChange(secPerKmDelta: number): string {
+  const isImperial = getCurrentUnitPreferences().system === 'imperial';
+  const sec = Math.round(isImperial ? secPerKmDelta / KM_TO_MILES : secPerKmDelta);
+  const sign = sec > 0 ? '+' : sec < 0 ? '-' : '';
+  const abs = Math.abs(sec);
+  return `${sign}${Math.floor(abs / 60)}:${(abs % 60).toString().padStart(2, '0')}/${isImperial ? 'mi' : 'km'}`;
+}
+
 const RPE_LABELS: Record<number, string> = {
   1: 'Nothing at all',
   2: 'Very easy',

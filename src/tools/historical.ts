@@ -4,10 +4,30 @@ import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from 
 import { WhoopClient } from '../clients/whoop.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
-import { enrichWorkoutsWithWhoop, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
+import { enrichWorkoutsWithWhoop, fetchAndMergePlannedWorkouts, matchWhoopActivity, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../utils/training-load.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
-import { normalizeActivityType } from '../utils/activity-matcher.js';
+import { areActivityTypesCompatible, normalizeActivityType } from '../utils/activity-matcher.js';
+import {
+  efficiencyFactor,
+  isSteadySession,
+  steadyCriteria,
+  summarizeEfficiency,
+  weeklyEfficiency,
+  type EfficiencyPoint,
+} from '../utils/efficiency.js';
+import { stripWorkoutVariant, workoutBaseName, workoutMatchKey } from '../utils/workout-name.js';
+import {
+  averageNumbers,
+  buildComparedWorkout,
+  comparisonKind,
+  comparisonNumbers,
+  formatDeltas,
+  COMPARE_DEFAULT_LIMIT,
+  COMPARE_DEFAULT_LOOKBACK_DAYS,
+  COMPARE_MAX_LIMIT,
+  COMPARE_MAX_LISTED_INTERVALS,
+} from '../utils/workout-comparison.js';
 import { fetchWellnessStats } from '../utils/wellness-stats.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import {
@@ -50,8 +70,13 @@ import {
   formatWeight,
   roundTo,
   withUnit,
+  formatSignedChange,
 } from '../utils/format-units.js';
 import type {
+  ActivityMetrics,
+  CompareWorkoutsResponse,
+  EfficiencySession,
+  EfficiencyTrendsResponse,
   TrainingLoadTrends,
   WorkoutWithWhoop,
   NormalizedWorkout,
@@ -93,6 +118,8 @@ import type {
   GetActivityTotalsInput,
   GetActivityStreamsInput,
   GetWorkoutDetailsInput,
+  GetEfficiencyTrendsInput,
+  CompareWorkoutsInput,
 } from './types.js';
 /** Internal per-distance best with the raw time, before unit formatting. */
 interface RawPaceBest {
@@ -302,24 +329,7 @@ export class HistoricalTools {
   async getActivityHistory(
     params: GetActivityHistoryInput
   ): Promise<{ period: Period; workouts: WorkoutWithWhoop[]; annotations: Annotation[] }> {
-    // Use athlete's timezone for date parsing
-    const timezone = await this.intervals.getAthleteTimezone();
-    const today = getTodayInTimezone(timezone);
-    const startDate = parseDateStringInTimezone(params.oldest, timezone, 'oldest');
-    const endDate = params.newest
-      ? parseDateStringInTimezone(params.newest, timezone, 'newest')
-      : addDaysToYMD(today, -1);
-
-    // Reject any range that *includes* today, not just ranges that start or
-    // end on it (e.g. "7 days ago" → "tomorrow" spans today too).
-    const touchesToday = startDate === today || endDate === today;
-    const spansToday = startDate < today && endDate > today;
-    if (touchesToday || spansToday) {
-      throw new ToolInputError(
-        `get_activity_history cannot be used for today's date (${today}); ` +
-        `end the range yesterday at the latest, and use get_todays_summary or get_todays_activities for today's data.`
-      );
-    }
+    const { timezone, startDate, endDate } = await this.resolvePastRange(params.oldest, params.newest, 'get_activity_history');
 
     // Fetch Intervals.icu activities and annotations (from both calendars) in parallel.
     // Use skipExpensiveCalls since historical queries can return many activities
@@ -1272,6 +1282,235 @@ export class HistoricalTools {
   // ============================================
   // Activity Totals
   // ============================================
+
+  /**
+   * Parse a date range of past days in the athlete's timezone, ending
+   * yesterday by default. Rejects any range that *includes* today, not just
+   * ranges that start or end on it (e.g. "7 days ago" → "tomorrow").
+   */
+  private async resolvePastRange(
+    oldest: string,
+    newest: string | undefined,
+    toolName: string
+  ): Promise<{ timezone: string; startDate: string; endDate: string }> {
+    const timezone = await this.intervals.getAthleteTimezone();
+    const today = getTodayInTimezone(timezone);
+    const startDate = parseDateStringInTimezone(oldest, timezone, 'oldest');
+    const endDate = newest
+      ? parseDateStringInTimezone(newest, timezone, 'newest')
+      : addDaysToYMD(today, -1);
+
+    const touchesToday = startDate === today || endDate === today;
+    const spansToday = startDate < today && endDate > today;
+    if (touchesToday || spansToday) {
+      throw new ToolInputError(
+        `${toolName} cannot be used for today's date (${today}); ` +
+        `end the range yesterday at the latest, and use get_todays_summary or get_todays_activities for today's data.`
+      );
+    }
+    return { timezone, startDate, endDate };
+  }
+
+  /**
+   * Aerobic efficiency over a range: efficiency factor (NP / HR for rides,
+   * speed / HR for runs) and decoupling per session, weekly, and as a trend,
+   * kept apart indoors and outdoors. By default only steady sessions count,
+   * since intervals and races aren't comparable.
+   */
+  async getEfficiencyTrends(params: GetEfficiencyTrendsInput): Promise<EfficiencyTrendsResponse> {
+    const { startDate, endDate } = await this.resolvePastRange(params.oldest, params.newest, 'get_efficiency_trends');
+    const sport = params.sport;
+    const steadyOnly = params.steady_only ?? true;
+
+    const metrics = await this.intervals.getActivityMetrics(startDate, endDate, sport);
+    const withData = metrics
+      .map((m) => ({ m, ef: efficiencyFactor(m, sport) }))
+      .filter((x): x is { m: ActivityMetrics; ef: number } => x.ef !== undefined)
+      .sort((a, b) => a.m.start_time.localeCompare(b.m.start_time));
+    const kept = steadyOnly ? withData.filter(({ m }) => isSteadySession(m, sport)) : withData;
+
+    const points: EfficiencyPoint[] = kept.map(({ m, ef }) => ({
+      date: m.date,
+      environment: m.is_indoor ? 'indoor' : 'outdoor',
+      efficiency_factor: ef,
+      decoupling: m.decoupling,
+    }));
+
+    const sessions: EfficiencySession[] = kept.map(({ m, ef }) => ({
+      id: m.id,
+      date: m.date,
+      name: m.name,
+      environment: m.is_indoor ? 'indoor' : 'outdoor',
+      duration: m.moving_time != null ? formatDuration(m.moving_time) : undefined,
+      intensity_factor: roundTo(m.intensity, 2),
+      efficiency_factor: roundTo(ef, 2),
+      hr_decoupling: m.decoupling != null ? formatPercent(m.decoupling, 1) : undefined,
+      average_heart_rate: m.average_hr != null ? formatHR(m.average_hr) : undefined,
+      ...(sport === 'cycling'
+        ? {
+            normalized_power: m.normalized_power != null ? formatPower(m.normalized_power) : undefined,
+            average_power: m.average_power != null ? formatPower(m.average_power) : undefined,
+            power_hr_z2: roundTo(m.power_hr_z2, 2),
+          }
+        : {
+            pace: m.average_speed ? formatPace(1000 / m.average_speed, false) : undefined,
+            gap: m.gap ? formatPace(1000 / m.gap, false) : undefined,
+          }),
+    }));
+
+    return {
+      period: buildPeriod(startDate, endDate),
+      sport,
+      steady_only: steadyOnly,
+      criteria: steadyOnly ? steadyCriteria(sport) : undefined,
+      sessions_with_data: withData.length,
+      sessions,
+      weekly: weeklyEfficiency(points).map((w) => ({
+        week_start: w.week_start,
+        environment: w.environment,
+        sessions: w.sessions,
+        efficiency_factor: roundTo(w.efficiency_factor, 2),
+        hr_decoupling: w.decoupling != null ? formatPercent(w.decoupling, 1) : undefined,
+      })),
+      summary: summarizeEfficiency(points, startDate, endDate).map((s) => ({
+        environment: s.environment,
+        sessions: s.sessions,
+        efficiency_factor: roundTo(s.efficiency_factor, 2),
+        first_half_efficiency_factor: roundTo(s.first_half_efficiency_factor, 2),
+        second_half_efficiency_factor: roundTo(s.second_half_efficiency_factor, 2),
+        change: s.change_percent != null ? `${formatSignedChange(s.change_percent, '', 1)}%` : undefined,
+        slope_per_4_weeks: roundTo(s.slope_per_4_weeks, 3),
+        hr_decoupling: s.decoupling != null ? formatPercent(s.decoupling, 1) : undefined,
+      })),
+    };
+  }
+
+  /**
+   * One workout next to earlier executions of the same workout, found by
+   * name (TrainerRoad's, with the platform prefix Zwift or Rouvy adds
+   * stripped), with WORK interval averages and the change against the last
+   * execution and against the average of all of them.
+   */
+  async compareWorkouts(params: CompareWorkoutsInput): Promise<CompareWorkoutsResponse> {
+    const lookbackDays = params.lookback_days ?? COMPARE_DEFAULT_LOOKBACK_DAYS;
+    const limit = Math.min(Math.max(params.limit ?? COMPARE_DEFAULT_LIMIT, 1), COMPARE_MAX_LIMIT);
+    const includeVariants = params.include_variants ?? false;
+
+    const target = await this.intervals.getActivityMetricsById(params.activity_id);
+    if (!target) {
+      throw new ToolInputError(
+        `Activity ${params.activity_id} was imported from Strava, so its data isn't available to compare.`
+      );
+    }
+    if (!target.name) {
+      throw new ToolInputError(`Activity ${params.activity_id} has no name, so there's no workout to look for.`);
+    }
+
+    const baseName = workoutBaseName(target.name);
+    const query = includeVariants ? stripWorkoutVariant(baseName) : baseName;
+    const key = workoutMatchKey(target.name, { includeVariants });
+    const cutoff = addDaysToYMD(target.date, -lookbackDays);
+    const targetStart = Date.parse(target.start_time);
+
+    const candidates = await this.intervals.searchActivities(query);
+    const previous = candidates
+      .filter((c) =>
+        c.id !== target.id &&
+        c.name !== undefined &&
+        workoutMatchKey(c.name, { includeVariants }) === key &&
+        areActivityTypesCompatible(c.activity_type, target.activity_type) &&
+        Date.parse(c.start_time) < targetStart &&
+        c.date >= cutoff
+      )
+      .sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time))
+      .slice(0, limit);
+
+    const all = [target, ...previous];
+    const [workIntervals, whoop] = await Promise.all([
+      Promise.all(
+        all.map((m) =>
+          this.intervals.getWorkIntervalMetrics(m.id).catch((error) => {
+            logWarn('HistoricalTools', `Error fetching intervals for activity ${m.id} to compare`, error);
+            return null;
+          })
+        )
+      ),
+      this.whoopStrainByActivity(all),
+    ]);
+
+    const kind = comparisonKind(target);
+    const targetCount = workIntervals[0]?.length ?? 0;
+    const listIntervals = (count: number) => count > 0 && count <= COMPARE_MAX_LISTED_INTERVALS;
+    const anyPreviousSameCount = workIntervals.slice(1).some((w) => w?.length === targetCount);
+
+    const rows = all.map((m, i) => {
+      const work = workIntervals[i];
+      const sameCount = i === 0 ? anyPreviousSameCount : work?.length === targetCount;
+      return buildComparedWorkout(m, kind, work, whoop.strain.get(m.id), sameCount && listIntervals(targetCount));
+    });
+
+    // WORK interval averages are only comparable when Intervals.icu split
+    // both executions into the same number of intervals.
+    const numbers = all.map((m, i) =>
+      comparisonNumbers(m, kind, i === 0 || workIntervals[i]?.length === targetCount ? workIntervals[i] : null)
+    );
+    const deltas = previous.length > 0
+      ? {
+          vs_last: formatDeltas(numbers[0], numbers[1], kind),
+          vs_average: formatDeltas(numbers[0], averageNumbers(numbers.slice(1)), kind),
+        }
+      : undefined;
+
+    return {
+      workout: query,
+      include_variants: includeVariants,
+      lookback_days: lookbackDays,
+      target: rows[0],
+      previous: rows.slice(1),
+      deltas,
+      whoop_unavailable: whoop.unavailable || undefined,
+    };
+  }
+
+  /**
+   * Whoop strain for each activity, matched by start time, fetching Whoop
+   * workouts one day at a time so a long lookback doesn't page through a
+   * year of them.
+   */
+  private async whoopStrainByActivity(
+    activities: ActivityMetrics[]
+  ): Promise<{ strain: Map<string, number>; unavailable: boolean }> {
+    const strain = new Map<string, number>();
+    const whoop = this.whoop;
+    if (!whoop) return { strain, unavailable: false };
+
+    const byDate = new Map<string, ActivityMetrics[]>();
+    for (const a of activities) {
+      const list = byDate.get(a.date);
+      if (list) list.push(a);
+      else byDate.set(a.date, [a]);
+    }
+
+    let unavailable = false;
+    await Promise.all(
+      [...byDate.entries()].map(async ([date, list]) => {
+        try {
+          const whoopWorkouts = await whoop.getWorkouts(date, date);
+          for (const a of list) {
+            const match = matchWhoopActivity(
+              { id: a.id, start_time: a.start_time, activity_type: a.activity_type, source: 'intervals.icu' },
+              whoopWorkouts
+            );
+            if (match) strain.set(a.id, match.strain_score);
+          }
+        } catch (error) {
+          logWarn('HistoricalTools', `Error fetching Whoop workouts for ${date} to compare`, error);
+          unavailable = true;
+        }
+      })
+    );
+    return { strain, unavailable };
+  }
 
   /**
    * get_period_review: a calendar week, month or year in one call — totals by

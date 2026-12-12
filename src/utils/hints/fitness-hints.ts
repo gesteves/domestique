@@ -7,6 +7,8 @@ import type { HintGenerator } from '../hints.js';
 import type {
   PowerCurvesResponse,
   PaceCurvesResponse,
+  EfficiencyTrendsResponse,
+  CompareWorkoutsResponse,
 } from '../../types/index.js';
 
 /**
@@ -58,4 +60,25 @@ export const paceCurveProgressHint: HintGenerator<PaceCurvesResponse> = (data) =
   }
 
   return undefined;
+};
+
+/** Too few sessions to read a trend from. */
+export const efficiencyTrendsHint: HintGenerator<EfficiencyTrendsResponse> = (data) => {
+  if (data.sessions.length >= 4) return undefined;
+  return data.steady_only
+    ? `Only ${data.sessions.length} steady session(s) with efficiency data in this range, too few for a trend. ` +
+        `Widen the range, or call again with steady_only: false to include every session (less comparable).`
+    : `Only ${data.sessions.length} session(s) with efficiency data in this range, too few for a trend. Widen the range.`;
+};
+
+/** No earlier executions found. */
+export const compareWorkoutsHint: HintGenerator<CompareWorkoutsResponse> = (data) => {
+  if (data.previous.length > 0) return undefined;
+  const variants = data.include_variants
+    ? ''
+    : ' Call again with include_variants: true to also match its harder and easier variants (e.g. "+2" or "-1").';
+  return (
+    `No earlier executions of "${data.workout}" in the ${data.lookback_days} days before this one.` +
+    `${variants} A longer lookback_days may find more.`
+  );
 };

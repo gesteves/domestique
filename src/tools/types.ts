@@ -86,3 +86,17 @@ export interface GetActivityStreamsInput extends ActivityWindowInput {
   points?: number;
   every_second?: boolean;
 }
+
+export interface GetEfficiencyTrendsInput {
+  oldest: string;
+  newest?: string;
+  sport: 'cycling' | 'running';
+  steady_only?: boolean;
+}
+
+export interface CompareWorkoutsInput {
+  activity_id: string;
+  lookback_days?: number;
+  limit?: number;
+  include_variants?: boolean;
+}

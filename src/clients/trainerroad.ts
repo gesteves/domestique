@@ -5,6 +5,7 @@ import type { PlannedWorkout, TrainerRoadConfig, ActivityType, Race, Annotation,
 import { formatDuration } from '../utils/format-units.js';
 import { addDaysToYMD } from '../utils/tz.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
+import { stripDurationFromName } from '../utils/workout-name.js';
 import { TrainerRoadApiError } from '../errors/index.js';
 import { httpRequestText } from './http.js';
 import { logApiCall, logWarn } from '../utils/logger.js';
@@ -160,7 +161,7 @@ export class TrainerRoadClient {
       }
       // If there are race events, check if this is a race leg
       if (raceEventNames) {
-        const strippedName = this.stripDurationFromName(event.summary);
+        const strippedName = stripDurationFromName(event.summary);
         if (raceEventNames.has(this.raceLegKey(event, strippedName))) {
           // This is a race leg (e.g., "0:45 - Escape from Alcatraz" when "Escape from Alcatraz" exists)
           return false;
@@ -359,7 +360,7 @@ export class TrainerRoadClient {
 
         // Get leg name - strip duration prefix for DATE events, use as-is for DATE-TIME
         const legName = leg.dateType === 'date'
-          ? this.stripDurationFromName(leg.summary)
+          ? stripDurationFromName(leg.summary)
           : leg.summary;
 
         return legDate === raceDate && legName === raceName;
@@ -425,7 +426,7 @@ export class TrainerRoadClient {
       if (leg.dateType === 'date') {
         if (this.parseDurationFromName(leg.summary) === undefined) return false;
         const legDate = format(leg.start, 'yyyy-MM-dd');
-        const legName = this.stripDurationFromName(leg.summary);
+        const legName = stripDurationFromName(leg.summary);
         return legDate === raceDate && legName === raceName;
       } else {
         const durationMinutes = (leg.end.getTime() - leg.start.getTime()) / (1000 * 60);
@@ -705,7 +706,7 @@ export class TrainerRoadClient {
     const sport = this.detectSport(event.summary, event.description);
 
     // Clean up the name by stripping the duration prefix (e.g., "2:00 - Gibbs" → "Gibbs")
-    const cleanName = this.stripDurationFromName(event.summary);
+    const cleanName = stripDurationFromName(event.summary);
 
     // Detect source based on workout name/description
     const source = this.detectSource(event.summary, event.description);
@@ -747,18 +748,6 @@ export class TrainerRoadClient {
       sport,
       source,
     };
-  }
-
-  /**
-   * Strip duration prefix from workout name (e.g., "2:00 - Gibbs" → "Gibbs")
-   */
-  private stripDurationFromName(name: string): string {
-    // Match patterns like "2:00 - Name" or "1:30 - Name" at the start
-    const match = name.match(/^(\d{1,2}):(\d{2})\s*[-–—]\s*(.+)$/);
-    if (match) {
-      return match[3];
-    }
-    return name;
   }
 
   /**
