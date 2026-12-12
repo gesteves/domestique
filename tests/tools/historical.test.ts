@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { getViewData } from '../../src/utils/response-builder.js';
 import { HistoricalTools } from '../../src/tools/historical.js';
 import { IntervalsClient } from '../../src/clients/intervals.js';
 import { WhoopClient } from '../../src/clients/whoop.js';
@@ -708,6 +709,19 @@ describe('HistoricalTools', () => {
         { week_start: '2024-11-25', end_date: '2024-12-01', ctl: 50, atl: 45, tsb: 5, ctl_change: 0, load: 40 },
         { week_start: '2024-12-02', end_date: '2024-12-08', ctl: 53, atl: 44, tsb: 9, ctl_change: 3, load: 60 },
       ]);
+      // The chart view still gets the daily rows, out of the model's sight.
+      expect(getViewData(result)).toEqual({
+        daily: [
+          { date: '2024-12-01', ctl: 50, atl: 45, tsb: 5 },
+          { date: '2024-12-02', ctl: 51, atl: 47, tsb: 4 },
+          { date: '2024-12-08', ctl: 53, atl: 44, tsb: 9 },
+        ].map((d) => ({ ...d, ramp_rate: undefined, planned_load: undefined, projected: undefined })),
+      });
+    });
+
+    it('sends no view data for daily rows, which the view draws as they are', async () => {
+      const result = await tools.getTrainingLoadTrends({ oldest: '2024-12-01', newest: '2024-12-08' });
+      expect(getViewData(result)).toBeUndefined();
     });
   });
 

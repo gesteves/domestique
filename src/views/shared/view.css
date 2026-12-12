@@ -193,6 +193,10 @@ body {
   gap: 6px;
 }
 
+.segmented .short {
+  display: none;
+}
+
 .segmented button[aria-checked='true'] {
   background: light-dark(#fff, rgb(255 255 255 / 0.1));
   color: var(--ink);
@@ -670,5 +674,13 @@ thead th {
 
   .segmented button .swatch {
     display: none;
+  }
+
+  .segmented .long {
+    display: none;
+  }
+
+  .segmented .short {
+    display: inline;
   }
 }

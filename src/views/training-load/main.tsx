@@ -1,10 +1,10 @@
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useView, callTool } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
 import { DAY_MS, longDay, parseDay, round, shortDay, signed } from '../shared/format.js';
-import { ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, Status, ViewRoot, type Tone } from '../shared/ui.js';
+import { ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, Status, ViewRoot, type Choice, type Tone } from '../shared/ui.js';
 import { formZone, FORM_ZONES } from './form-zones.js';
 
 interface Input {
@@ -42,11 +42,11 @@ interface Output {
 }
 
 type Range = '42' | '90' | '182' | '365' | 'custom';
-const RANGES: { value: Range; label: string }[] = [
-  { value: '42', label: '6 weeks' },
-  { value: '90', label: '3 months' },
-  { value: '182', label: '6 months' },
-  { value: '365', label: '1 year' },
+const RANGES: Choice<Range>[] = [
+  { value: '42', label: '6 weeks', short: '6 wk' },
+  { value: '90', label: '3 months', short: '3 mo' },
+  { value: '182', label: '6 months', short: '6 mo' },
+  { value: '365', label: '1 year', short: '1 yr' },
 ];
 
 const DISPLAY_MODES = ['inline', 'fullscreen'] as const;
@@ -60,22 +60,40 @@ function TrainingLoadView() {
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
 
+  // Each range keeps the data it first showed, so coming back to the range
+  // Claude asked for shows the same chart instead of refetching the preset's
+  // own, slightly different dates.
+  const loaded = useRef(new Map<Range, Output>());
+
   useEffect(() => {
     if (!view.output) return;
-    setData(view.output);
-    setRange((current) => current ?? matchRange(view.output!.period.days));
-  }, [view.output]);
+    // The chart is always daily: when Claude asked for weekly rows, the server
+    // sends the daily ones alongside, out of the model's sight.
+    const daily = view.viewData?.daily as Row[] | undefined;
+    const output = daily ? { ...view.output, data: daily, weeks: undefined } : view.output;
+    const initial = matchRange(output);
+    if (!loaded.current.has(initial)) loaded.current.set(initial, output);
+    setData(output);
+    setRange((current) => current ?? initial);
+  }, [view.output, view.viewData]);
 
   const load = (next: Range) => {
-    if (!view.app || next === 'custom') return;
+    if (!view.app) return;
     setRange(next);
-    setLoading(true);
     setError(null);
+    setHover(null);
+    const kept = loaded.current.get(next);
+    if (kept) {
+      setData(kept);
+      return;
+    }
+    if (next === 'custom') return;
+    setLoading(true);
     const future = view.input?.newest && data?.projection ? { newest: view.input.newest } : {};
     callTool<Output>(view.app, 'get_training_load_trends', { oldest: `${Number(next) - 1} days ago`, ...future })
       .then(({ output }) => {
+        loaded.current.set(next, output);
         setData(output);
-        setHover(null);
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
@@ -104,7 +122,7 @@ function TrainingLoadView() {
           <div className="controls">
             <Segmented
               label="Range"
-              choices={range === 'custom' ? [...RANGES, { value: 'custom', label: 'Custom' }] : RANGES}
+              choices={loaded.current.has('custom') ? [{ value: 'custom', label: 'Custom' }, ...RANGES] : RANGES}
               value={range}
               onChange={load}
             />
@@ -137,8 +155,16 @@ function TrainingLoadView() {
   );
 }
 
-function matchRange(days: number): Range {
-  const match = RANGES.find((r) => Math.abs(Number(r.value) - days) <= 3);
+/**
+ * The preset Claude's range is, if it's exactly one: the same number of days,
+ * ending today, with no planned days after. Anything else is Custom, its own
+ * choice, so a preset's label never stands for a range it doesn't load.
+ */
+function matchRange(output: Output): Range {
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const endsToday = parseDay(output.period.end_date) === today && !output.projection;
+  const match = endsToday ? RANGES.find((r) => Number(r.value) === output.period.days) : undefined;
   return match?.value ?? 'custom';
 }
 
