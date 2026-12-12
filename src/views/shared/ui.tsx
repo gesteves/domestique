@@ -52,6 +52,8 @@ export function Readouts({ items }: { items: ReadoutItem[] }) {
 export interface Choice<T extends string> {
   value: T;
   label: string;
+  /** A shorter label for narrow views, e.g. "3 mo" for "3 months". */
+  short?: string;
   color?: string;
 }
 
@@ -82,6 +84,7 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={checked}
+            aria-label={choice.short ? choice.label : undefined}
             tabIndex={checked || (value == null && choice === choices[0]) ? 0 : -1}
             onClick={() => onChange(choice.value)}
             onKeyDown={(e) => {
@@ -95,7 +98,16 @@ export function Segmented<T extends string>({
             }}
           >
             {choice.color && <i className="swatch" style={{ color: choice.color }} aria-hidden="true" />}
-            {choice.label}
+            {choice.short ? (
+              <>
+                <span className="long">{choice.label}</span>
+                <span className="short" aria-hidden="true">
+                  {choice.short}
+                </span>
+              </>
+            ) : (
+              choice.label
+            )}
           </button>
         );
       })}

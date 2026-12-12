@@ -4,7 +4,7 @@ import { useView, callTool } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
 import { DAY_MS, longDay, parseDay, round, shortDay, signed } from '../shared/format.js';
-import { ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, Status, ViewRoot, type Tone } from '../shared/ui.js';
+import { ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, Status, ViewRoot, type Choice, type Tone } from '../shared/ui.js';
 import { formZone, FORM_ZONES } from './form-zones.js';
 
 interface Input {
@@ -42,11 +42,11 @@ interface Output {
 }
 
 type Range = '42' | '90' | '182' | '365' | 'custom';
-const RANGES: { value: Range; label: string }[] = [
-  { value: '42', label: '6 weeks' },
-  { value: '90', label: '3 months' },
-  { value: '182', label: '6 months' },
-  { value: '365', label: '1 year' },
+const RANGES: Choice<Range>[] = [
+  { value: '42', label: '6 weeks', short: '6 wk' },
+  { value: '90', label: '3 months', short: '3 mo' },
+  { value: '182', label: '6 months', short: '6 mo' },
+  { value: '365', label: '1 year', short: '1 yr' },
 ];
 
 const DISPLAY_MODES = ['inline', 'fullscreen'] as const;
@@ -71,7 +71,7 @@ function TrainingLoadView() {
     // sends the daily ones alongside, out of the model's sight.
     const daily = view.viewData?.daily as Row[] | undefined;
     const output = daily ? { ...view.output, data: daily, weeks: undefined } : view.output;
-    const initial = matchRange(output.period.days);
+    const initial = matchRange(output);
     if (!loaded.current.has(initial)) loaded.current.set(initial, output);
     setData(output);
     setRange((current) => current ?? initial);
@@ -122,7 +122,7 @@ function TrainingLoadView() {
           <div className="controls">
             <Segmented
               label="Range"
-              choices={loaded.current.has('custom') ? [...RANGES, { value: 'custom', label: 'Custom' }] : RANGES}
+              choices={loaded.current.has('custom') ? [{ value: 'custom', label: 'Custom' }, ...RANGES] : RANGES}
               value={range}
               onChange={load}
             />
@@ -155,8 +155,16 @@ function TrainingLoadView() {
   );
 }
 
-function matchRange(days: number): Range {
-  const match = RANGES.find((r) => Math.abs(Number(r.value) - days) <= 3);
+/**
+ * The preset Claude's range is, if it's exactly one: the same number of days,
+ * ending today, with no planned days after. Anything else is Custom, its own
+ * choice, so a preset's label never stands for a range it doesn't load.
+ */
+function matchRange(output: Output): Range {
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const endsToday = parseDay(output.period.end_date) === today && !output.projection;
+  const match = endsToday ? RANGES.find((r) => Number(r.value) === output.period.days) : undefined;
   return match?.value ?? 'custom';
 }
 
