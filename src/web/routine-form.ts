@@ -1,5 +1,5 @@
 import { sortSports } from '../users/activity-types.js';
-import { parseRoutineUrl, ROUTINE_TRIGGERS, type RoutineInput, type RoutineTrigger } from '../users/routines.js';
+import { parseRoutineUrl, ROUTINE_TRIGGERS, type RoutineInput, type RoutineTrigger } from '../users/routine-fields.js';
 
 /** The longest task name the form takes. */
 export const MAX_NAME_LENGTH = 60;

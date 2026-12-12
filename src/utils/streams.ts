@@ -5,6 +5,7 @@
  * Streams are the one place tool output carries bare numbers: per-sample
  * arrays can't be unit-in-value strings, so each channel states its unit once.
  */
+import { ToolInputError } from '../errors/index.js';
 import { getCurrentUnitPreferences } from './unit-context.js';
 import { isStepLikeActivity } from './format-units.js';
 
@@ -89,7 +90,7 @@ export function resolveStreamWindow(
   const start = clamp((window.from_minute ?? 0) * 60);
   const end = clamp(window.to_minute != null ? window.to_minute * 60 : totalSeconds);
   if (end < start) {
-    throw new Error('to_minute must be after from_minute.');
+    throw new ToolInputError('to_minute must be after from_minute.');
   }
   return { start, end };
 }

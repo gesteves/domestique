@@ -14,6 +14,7 @@ describe('PlanningTools activity writes', () => {
     vi.setSystemTime(new Date('2024-12-15T12:00:00Z'));
     intervals = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
     vi.mocked(intervals.getAthleteTimezone).mockResolvedValue('UTC');
+    vi.mocked(intervals.getAthleteTimezoneStrict).mockResolvedValue('UTC');
     tools = new PlanningTools(intervals, null);
   });
 

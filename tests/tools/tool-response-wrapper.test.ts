@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolRegistry } from '../../src/tools/index.js';
-import { ApiError, DateParseError, IntervalsApiError } from '../../src/errors/index.js';
+import { ApiError, DateParseError, IntervalsApiError, ToolInputError } from '../../src/errors/index.js';
 
 // Mock all clients
 vi.mock('../../src/clients/intervals.js', () => ({
@@ -161,6 +161,30 @@ describe('Tool Response Wrapper', () => {
       expect(intervalsError.category).toBe('not_found');
       expect(intervalsError.statusCode).toBe(404);
       expect(intervalsError.message).toContain('i123456');
+    });
+
+    it('answers a ToolInputError as a non-retryable validation error', async () => {
+      const handler = registeredHandlers.get('get_activity_history');
+
+      const result = (await handler!({ oldest: 'today' })) as {
+        isError: boolean;
+        structuredContent: { error: Record<string, unknown> };
+      };
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent.error).toMatchObject({
+        category: 'validation',
+        can_retry: false,
+        source: 'tool',
+      });
+      expect(String(result.structuredContent.error.message)).toContain("cannot be used for today's date");
+    });
+
+    it('treats ToolInputError as an ApiError, so it is not reported as unexpected', () => {
+      const error = new ToolInputError('Pass oldest (a start date) or season.');
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.isRetryable).toBe(false);
+      expect(error.getHowToFix()).toContain('change the arguments');
     });
 
     it('should include what_happened and how_to_fix in error responses', () => {

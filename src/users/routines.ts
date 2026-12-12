@@ -2,22 +2,14 @@ import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Database } from '../db/index.js';
 import { routine } from '../db/schema.js';
-import { DEFAULT_TASK_SPORTS, sortSports } from './activity-types.js';
+import { logWarn } from '../utils/logger.js';
+import { sortSports } from './activity-types.js';
+import { MAX_ROUTINES, ROUTINE_TRIGGERS, type RoutineInput, type RoutineTrigger } from './routine-fields.js';
 
-/** What starts a routine. */
-export type RoutineTrigger = 'activity_uploaded' | 'whoop_recovery' | 'whoop_sleep';
-
-export const ROUTINE_TRIGGERS: readonly RoutineTrigger[] = ['activity_uploaded', 'whoop_recovery', 'whoop_sleep'];
-
-/**
- * What a new activity routine runs for, and what the analysis always ran
- * for: every kind of ride, run and swim (Intervals.icu activity types, from
- * users/activity-types.ts).
- */
-export const DEFAULT_ROUTINE_SPORTS: readonly string[] = DEFAULT_TASK_SPORTS;
-
-/** How many routines one athlete can have. */
-export const MAX_ROUTINES = 10;
+// The routine's fields live apart from the store, so the browser's task form
+// can use them without bundling the database and crypto.
+export { DEFAULT_ROUTINE_SPORTS, MAX_ROUTINES, ROUTINE_TRIGGERS, parseRoutineUrl } from './routine-fields.js';
+export type { RoutineInput, RoutineTrigger } from './routine-fields.js';
 
 /** A routine the athlete set up, decrypted. */
 export interface SavedRoutine {
@@ -35,18 +27,14 @@ export interface SavedRoutine {
   paused: boolean;
   /** The fire URL. */
   url: string;
+  /** The routine's token; empty when {@link tokenUnreadable}. */
   token: string;
-}
-
-/** A routine's fields, as the settings form sends them. */
-export interface RoutineInput {
-  name: string;
-  trigger: RoutineTrigger;
-  sports: string[];
-  waitForWhoop: boolean;
-  url: string;
-  /** Required for a new routine; on an update, blank keeps the saved one. */
-  token?: string;
+  /**
+   * The saved token couldn't be decrypted (BETTER_AUTH_SECRET changed, or the
+   * row is damaged). No trigger starts the routine until the athlete pastes a
+   * new token under Edit.
+   */
+  tokenUnreadable: boolean;
 }
 
 export type CreateRoutineResult = { status: 'created'; id: string } | { status: 'limit' } | { status: 'no_token' };
@@ -82,9 +70,9 @@ export class RoutineStore {
     return this.decryptAll(rows);
   }
 
-  /** The athlete's routines that a trigger starts: those with the trigger that aren't paused. */
+  /** The athlete's routines that a trigger starts: those with the trigger that aren't paused and have a readable token. */
   async withTrigger(userId: string, trigger: RoutineTrigger): Promise<SavedRoutine[]> {
-    return (await this.list(userId)).filter((r) => r.trigger === trigger && !r.paused);
+    return (await this.list(userId)).filter((r) => r.trigger === trigger && !r.paused && !r.tokenUnreadable);
   }
 
   /** One of the athlete's routines, or null. */
@@ -179,6 +167,7 @@ export class RoutineStore {
     const saved: SavedRoutine[] = [];
     for (const row of rows) {
       if (!isTrigger(row.trigger)) continue;
+      const token = await this.decryptToken(row.id, row.token);
       saved.push({
         id: row.id,
         name: row.name,
@@ -187,25 +176,20 @@ export class RoutineStore {
         waitForWhoop: row.trigger === 'activity_uploaded' && row.waitForWhoop,
         paused: row.paused,
         url: row.url,
-        token: await symmetricDecrypt({ key: this.secret, data: row.token }),
+        token: token ?? '',
+        tokenUnreadable: token === null,
       });
     }
     return saved;
   }
-}
 
-/**
- * Validate a Claude Code routine fire URL. Only the Anthropic API is
- * accepted, since the server POSTs the routine's token to it.
- * @returns the normalized URL, or null when it isn't one.
- */
-export function parseRoutineUrl(raw: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return null;
+  /** A routine's token, or null when it can't be decrypted: one bad row mustn't break the rest. */
+  private async decryptToken(id: string, data: string): Promise<string | null> {
+    try {
+      return await symmetricDecrypt({ key: this.secret, data });
+    } catch (error) {
+      logWarn('Routines', `Couldn't decrypt the token of routine ${id}; it needs a new one`, error);
+      return null;
+    }
   }
-  if (url.protocol !== 'https:' || url.hostname !== 'api.anthropic.com' || !url.pathname.endsWith('/fire')) return null;
-  return url.toString();
 }

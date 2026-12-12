@@ -127,6 +127,9 @@ function RoutineRow({
   if (routine.paused) {
     status = 'paused';
     problem = <p>Paused. Domestique won't start it until you resume it.</p>;
+  } else if (routine.tokenUnreadable) {
+    status = 'attention';
+    problem = <p>Domestique can't read this task's saved token, so the task won't run. Paste a new token under Edit.</p>;
   } else if (isWhoop && !whoopLinked) {
     status = 'attention';
     problem = <p>Connect Whoop to run this task.</p>;
@@ -148,7 +151,7 @@ function RoutineRow({
         </FormDialog>
         <FormDialog
           // A refused run is fixed under Edit, so it's the button to press (unless Resume is).
-          trigger={{ label: 'Edit', icon: 'pen', variant: !routine.paused && run?.outcome === 'rejected' ? 'brand' : 'neutral' }}
+          trigger={{ label: 'Edit', icon: 'pen', variant: !routine.paused && (routine.tokenUnreadable || run?.outcome === 'rejected') ? 'brand' : 'neutral' }}
           label={`Edit ${routine.name}`}
         >
           <RoutineForm

@@ -72,7 +72,7 @@ interface SingleUserOwner {
 type Athlete = Principal | SingleUserOwner;
 
 /** A routine of an athlete, with its fire URL and token; the single-user env routine has no ID. */
-type AthleteRoutine = Omit<SavedRoutine, 'id' | 'paused'> & { id: string | null };
+type AthleteRoutine = Omit<SavedRoutine, 'id' | 'paused' | 'tokenUnreadable'> & { id: string | null };
 
 /**
  * Everything the HTTP routes serve, as web-standard `Request` → `Response`
@@ -533,9 +533,12 @@ function signInMode(
       };
     },
 
-    /** The ones that aren't paused: a paused routine is skipped as if it weren't there. */
+    /**
+     * The ones that aren't paused, and whose token could be read: either is
+     * skipped as if it weren't there (/settings tells the athlete why).
+     */
     async routinesFor(athlete) {
-      return (await routines.list(requireSignedIn(athlete).userId)).filter((r) => !r.paused);
+      return (await routines.list(requireSignedIn(athlete).userId)).filter((r) => !r.paused && !r.tokenUnreadable);
     },
 
     /** Only through the athletes' Whoop links, the owner's included. */

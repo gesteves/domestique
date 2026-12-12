@@ -46,6 +46,11 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # Catches what only the Next.js build sees (server-only modules in a
+      # client bundle, route exports), before the deploy's image build does.
+      - name: Build
+        run: npm run build
+
   notify-test:
     name: Notify test result
     runs-on: ubuntu-latest

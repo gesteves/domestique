@@ -40,9 +40,9 @@ describe('UserSettingsStore', () => {
     expect((await store.get('u2')).trainerroadCalendarUrl).toBeNull();
   });
 
-  it('cannot read settings encrypted with another secret', async () => {
+  it('reads a feed encrypted with another secret as unset, instead of failing', async () => {
     await store.setTrainerRoadCalendarUrl('u1', FEED);
-    await expect(new UserSettingsStore(db, 'another-secret-0123456789abcdefghij').get('u1')).rejects.toThrow();
+    expect(await new UserSettingsStore(db, 'another-secret-0123456789abcdefghij').get('u1')).toEqual({ trainerroadCalendarUrl: null });
   });
 
   it('links each Whoop account to one athlete', async () => {

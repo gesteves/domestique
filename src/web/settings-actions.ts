@@ -19,11 +19,14 @@ export interface SettingsFormState {
 
 const FEED_CHECK_TIMEOUT_MS = 10_000;
 
-/** The web services and the signed-in athlete; throws when signed out. */
+/**
+ * The web services and the signed-in athlete. Someone signed out (or whose
+ * invite was withdrawn) mid-visit is sent to sign in, not shown an error.
+ */
 async function requireViewer() {
   const web = webServices();
   const viewer = await currentViewer();
-  if (!web || !viewer) throw new Error('Not signed in');
+  if (!web || !viewer) redirect('/login');
   return { web, viewer };
 }
 
@@ -88,6 +91,9 @@ export async function saveRoutine(_prev: SettingsFormState, form: FormData): Pro
   const routineId = String(form.get('routineId') ?? '');
   const before = routineId ? await web.routines.get(viewer.userId, routineId) : null;
   if (routineId && !before) return { saved: false, error: 'This task was deleted. Reload the page.' };
+  if (before?.tokenUnreadable && !input.token) {
+    return { saved: false, error: "Domestique can't read the saved token. Paste the trigger's token again." };
+  }
 
   // A task keeps a trigger it already has, even one that's since become unavailable.
   if (before?.trigger !== input.trigger) {
@@ -174,6 +180,9 @@ export async function runRoutine(_prev: RunRoutineFormState, form: FormData): Pr
   const { web, viewer } = await requireViewer();
   const routine = await web.routines.get(viewer.userId, String(form.get('routineId') ?? ''));
   if (!routine) return { error: 'This task was deleted. Reload the page.', needsPermission: false, started: null };
+  if (routine.tokenUnreadable) {
+    return { error: "Domestique can't read this task's saved token. Paste a new token under Edit.", needsPermission: false, started: null };
+  }
 
   const input = String(form.get('activityId') ?? '').trim();
   const activityId = input ? parseActivityId(input) : null;

@@ -2,9 +2,9 @@
 
 import { Fragment, useActionState, useId, useState } from 'react';
 import { runRoutine, saveRoutine, type RunRoutineFormState, type SettingsFormState } from '../web/settings-actions.js';
-import { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routines.js';
+import { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routine-fields.js';
 import { SPORT_GROUPS } from '../users/activity-types.js';
-import { SAVED_TOKEN_MASK } from '../web/routine-form.js';
+import { MAX_NAME_LENGTH, SAVED_TOKEN_MASK } from '../web/routine-form.js';
 import { FormButtons, useDone } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
 import { Notice } from './ui.js';
@@ -83,7 +83,7 @@ export function RoutineForm({
           hint="Just for you, so you can tell your tasks apart."
           name="name"
           required
-          maxlength={60}
+          maxlength={MAX_NAME_LENGTH}
           autocomplete="off"
           value={routine?.name ?? ''}
           placeholder="Workout analysis"

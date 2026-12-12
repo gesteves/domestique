@@ -1,3 +1,4 @@
+import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from '../clients/intervals.js';
 import { WhoopClient } from '../clients/whoop.js';
@@ -314,7 +315,7 @@ export class HistoricalTools {
     const touchesToday = startDate === today || endDate === today;
     const spansToday = startDate < today && endDate > today;
     if (touchesToday || spansToday) {
-      throw new Error(
+      throw new ToolInputError(
         `get_activity_history cannot be used for today's date (${today}); ` +
         `end the range yesterday at the latest, and use get_todays_summary or get_todays_activities for today's data.`
       );
@@ -563,7 +564,7 @@ export class HistoricalTools {
   async getActivityStreams(params: GetActivityStreamsInput): Promise<ActivityStreamsResponse> {
     const meta = await this.intervals.getActivityStreamMetadata(params.activity_id);
     if (meta.unavailable_reason) {
-      throw new Error(`Streams aren't available for this activity: ${meta.unavailable_reason}`);
+      throw new ToolInputError(`Streams aren't available for this activity: ${meta.unavailable_reason}`);
     }
     const activityType = meta.type ?? '';
     const available = availableChannels(meta.stream_types);
@@ -578,17 +579,17 @@ export class HistoricalTools {
     const timeData = streams.find((s) => s.type === 'time')?.data;
     const time = (timeData ?? []).filter((t): t is number => typeof t === 'number');
     if (time.length === 0 || time.length !== (timeData?.length ?? 0)) {
-      throw new Error('This activity has no recorded time stream, so its streams can\'t be read.');
+      throw new ToolInputError('This activity has no recorded time stream, so its streams can\'t be read.');
     }
 
     const { start, end } = resolveStreamWindow(time[time.length - 1], params);
     const range = sampleRange(time, start, end);
     if (!range) {
-      throw new Error('No samples were recorded in that window.');
+      throw new ToolInputError('No samples were recorded in that window.');
     }
     const windowSeconds = end - start;
     if (params.every_second && windowSeconds > MAX_EVERY_SECOND_WINDOW_SECONDS) {
-      throw new Error(
+      throw new ToolInputError(
         `every_second is limited to windows of ${MAX_EVERY_SECOND_WINDOW_SECONDS / 60} minutes or less; narrow the window or use points.`
       );
     }
@@ -744,7 +745,7 @@ export class HistoricalTools {
     if (params.season) {
       const curve = await this.intervals.getAthleteCurve(kind, params.season === 'current' ? 's0' : 's1', type, { gap });
       if (!curve?.start_date || !curve.end_date) {
-        throw new Error(
+        throw new ToolInputError(
           `Intervals.icu has no ${params.season} season for this athlete. Pass oldest/newest instead.`
         );
       }
@@ -756,7 +757,7 @@ export class HistoricalTools {
       };
     }
     if (!params.oldest) {
-      throw new Error('Pass oldest (a start date) or season.');
+      throw new ToolInputError('Pass oldest (a start date) or season.');
     }
     return parseDateRangeInTimezone(params.oldest, params.newest, timezone);
   }

@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Database } from '../db/index.js';
 import { userSettings, whoopConnection } from '../db/schema.js';
+import { logWarn } from '../utils/logger.js';
 
 /** An athlete's own integrations, decrypted. */
 export interface UserSettings {
@@ -20,7 +21,11 @@ export class UserSettingsStore {
     private readonly secret: string
   ) {}
 
-  /** The athlete's settings; empty when they've saved none. */
+  /**
+   * The athlete's settings; empty when they've saved none. A value that
+   * can't be decrypted (BETTER_AUTH_SECRET changed) reads as unset, so the
+   * athlete's tools keep working and /settings offers to add it again.
+   */
   async get(userId: string): Promise<UserSettings> {
     const [row] = await this.db.select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
     if (!row) return EMPTY;
@@ -87,7 +92,13 @@ export class UserSettingsStore {
   }
 
   private async decrypt(value: string | null): Promise<string | null> {
-    return value ? symmetricDecrypt({ key: this.secret, data: value }) : null;
+    if (!value) return null;
+    try {
+      return await symmetricDecrypt({ key: this.secret, data: value });
+    } catch (error) {
+      logWarn('Settings', "Couldn't decrypt a saved setting; treating it as unset", error);
+      return null;
+    }
   }
 }
 

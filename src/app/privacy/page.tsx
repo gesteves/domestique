@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Nav } from '../../components/ui.js';
 
 /** Date shown as "Last updated" on the privacy policy. Bump it whenever the text changes. */
-const PRIVACY_POLICY_UPDATED = 'December 10, 2026';
+const PRIVACY_POLICY_UPDATED = 'December 11, 2026';
 
 const REPO_URL = 'https://github.com/gesteves/domestique';
 
@@ -57,15 +57,16 @@ export default function PrivacyPage() {
         </ul>
         <p className="mt-3">
           Domestique writes to your Intervals.icu account (planned workouts, calendar entries, wellness entries,
-          activity updates, and comments) only when you ask your AI assistant to, or when you sync TrainerRoad
-          workouts.
+          activity updates, and comments) when you ask your AI assistant to, or when you sync TrainerRoad workouts. If
+          you connect Whoop, it also copies your Whoop strain, sleep performance, and recovery into Intervals.icu
+          custom fields automatically, whenever Whoop scores them, for the fields you have created.
         </p>
 
         <H2>How it is used</H2>
         <p>
-          Your data is used only to answer requests from your own AI assistant and, if you turn it on, to start an
-          automated analysis of a newly uploaded workout. It is never sold, used for advertising, or shared with other
-          users of Domestique.
+          Your data is used only to answer requests from your own AI assistant and to run the Claude Code tasks you set
+          up, which start when you upload an activity or when Whoop scores your recovery or sleep. It is never sold,
+          used for advertising, or shared with other users of Domestique.
         </p>
 
         <H2>What is stored</H2>
@@ -85,7 +86,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Anthropic</strong> receives the text of workouts you ask Domestique to create, and of TrainerRoad
-            calendar notes and race descriptions, to convert or categorize them.
+            calendar notes and race descriptions, to convert or categorize them. When one of your Claude Code tasks
+            starts, the task you set up receives what started it (such as the activity's ID, name, sport, and start
+            time, or the date Whoop scored), and reads the rest of your data through Domestique.
           </li>
           <li>
             <strong>Google Maps Platform</strong> receives locations to look up weather, air quality, pollen,
@@ -102,9 +105,10 @@ export default function PrivacyPage() {
 
         <H2>Disconnecting and deletion</H2>
         <p>
-          You can revoke Domestique's access at any time from your Intervals.icu settings or your Whoop account.
-          Revoking access stops all further reads, writes, and webhooks for your account. To have your stored tokens
-          and settings deleted, contact the operator.
+          You can disconnect Whoop, your TrainerRoad calendar, your connected AI apps, and your tasks at any time on
+          Domestique's settings page, or revoke Domestique's access from your Intervals.icu settings or your Whoop
+          account. Revoking access stops all further reads, writes, and webhooks for your account. To have your stored
+          tokens and settings deleted, contact the operator.
         </p>
 
         <H2>Contact</H2>

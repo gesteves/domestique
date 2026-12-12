@@ -115,9 +115,17 @@ describe('RoutineStore', () => {
     expect(await store.list('u1')).toEqual([]);
   });
 
-  it('cannot read tokens encrypted with another secret', async () => {
+  it("marks a token it can't decrypt, keeps the other routines, and leaves it out of triggers", async () => {
     await store.create('u1', analysis);
-    await expect(new RoutineStore(db, 'another-secret-0123456789abcdefghij').list('u1')).rejects.toThrow();
+    const other = new RoutineStore(db, 'another-secret-0123456789abcdefghij');
+    await other.create('u1', { ...analysis, name: 'Readable', token: 'tok-ok' });
+
+    const listed = await other.list('u1');
+    expect(listed.map((r) => [r.name, r.token, r.tokenUnreadable])).toEqual([
+      ['Workout analysis', '', true],
+      ['Readable', 'tok-ok', false],
+    ]);
+    expect((await other.withTrigger('u1', 'activity_uploaded')).map((r) => r.name)).toEqual(['Readable']);
   });
 });
 

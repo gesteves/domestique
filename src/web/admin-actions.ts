@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache.js';
+import { redirect } from 'next/navigation.js';
 import { getConfig } from '../auth/middleware.js';
 import { normalizeAthleteId } from '../auth/allowlist.js';
 import { currentViewer, webServices } from './session.js';
@@ -11,11 +12,15 @@ export interface InviteFormState {
   invited: { athleteId: string; signInUrl: string } | null;
 }
 
-/** The web services, if the current viewer is the owner; throws otherwise. */
+/**
+ * The web services, if the current viewer is the owner. Someone signed out
+ * is sent to sign in; anyone else signed in gets an error.
+ */
 async function requireOwner() {
   const web = webServices();
   const viewer = await currentViewer();
-  if (!web || !viewer?.principal.isOwner) throw new Error('Only the owner can manage invites');
+  if (!web || !viewer) redirect('/login');
+  if (!viewer.principal.isOwner) throw new Error('Only the owner can manage invites');
   return web;
 }
 
