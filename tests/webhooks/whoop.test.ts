@@ -101,7 +101,7 @@ describe('createWhoopWebhookHandler', () => {
     expect(await response.json()).toEqual({ ok: true });
     expect(handler).toHaveBeenCalledExactlyOnceWith(payload(), 'owner');
     expect(resolvePrincipalKey).toHaveBeenCalledWith(USER_ID);
-    expect(redis.ttls.get('whoop:webhook:trace-1')).toBe(300);
+    expect(redis.ttls.get('whoop:webhook:workout.updated:trace-1')).toBe(300);
   });
 
   it('passes the principal of the athlete who linked the Whoop user', async () => {
@@ -179,11 +179,26 @@ describe('createWhoopWebhookHandler', () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
+  it('handles sleep.updated and recovery.updated that share a trace ID', async () => {
+    const recovery = vi.fn().mockResolvedValue(undefined);
+    await start({ 'sleep.updated': [handler], 'recovery.updated': [recovery] });
+    const sleepEvent = payload({ id: 'sleep-1', type: 'sleep.updated' });
+    const recoveryEvent = payload({ id: 'sleep-1', type: 'recovery.updated' });
+
+    expect(await (await post(JSON.stringify(sleepEvent))).json()).toEqual({ ok: true });
+    expect(await (await post(JSON.stringify(recoveryEvent))).json()).toEqual({ ok: true });
+    expect(handler).toHaveBeenCalledExactlyOnceWith(sleepEvent, 'owner');
+    expect(recovery).toHaveBeenCalledExactlyOnceWith(recoveryEvent, 'owner');
+
+    expect(await (await post(JSON.stringify(recoveryEvent))).json()).toEqual({ ok: true, duplicate: true });
+    expect(recovery).toHaveBeenCalledTimes(1);
+  });
+
   it('answers 500 and releases the trace ID when a handler fails', async () => {
     handler.mockRejectedValueOnce(new Error('redis down'));
     await start();
     expect((await post(JSON.stringify(payload()))).status).toBe(500);
-    expect(redis.strings.has('whoop:webhook:trace-1')).toBe(false);
+    expect(redis.strings.has('whoop:webhook:workout.updated:trace-1')).toBe(false);
 
     expect((await post(JSON.stringify(payload()))).status).toBe(200);
     expect(handler).toHaveBeenCalledTimes(2);
