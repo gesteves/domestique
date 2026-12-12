@@ -21,6 +21,8 @@ describe('PlanningTools calendar event lifecycle', () => {
 
     vi.mocked(mockIntervalsClient.getAthleteTimezone).mockResolvedValue('UTC');
 
+    vi.mocked(mockIntervalsClient.getAthleteTimezoneStrict).mockResolvedValue('UTC');
+
     tools = new PlanningTools(mockIntervalsClient, mockTrainerRoadClient);
   });
 

@@ -1,5 +1,6 @@
 import { createHmac } from 'crypto';
 import { secureCompare } from '../auth/middleware.js';
+import { readBodyWithLimit } from '../http/read-body.js';
 import { getRedisClient } from '../utils/redis.js';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
 
@@ -83,14 +84,6 @@ export function isFreshTimestamp(timestampHeader: string, now: number = Date.now
   return Number.isFinite(timestamp) && Math.abs(now - timestamp) <= MAX_TIMESTAMP_SKEW_MS;
 }
 
-/** Read the raw body, or `null` when it is over {@link MAX_BODY_BYTES}. */
-async function readRawBody(req: Request): Promise<Buffer | null> {
-  const declared = Number(req.headers.get('content-length') ?? '0');
-  if (declared > MAX_BODY_BYTES) return null;
-  const raw = Buffer.from(await req.arrayBuffer());
-  return raw.length > MAX_BODY_BYTES ? null : raw;
-}
-
 /**
  * Handler for POST /webhooks/whoop. It reads the raw body itself: the HMAC
  * covers the exact bytes Whoop sent.
@@ -110,7 +103,7 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
     if (!isFreshTimestamp(timestampHeader)) {
       return Response.json({ error: 'Stale or invalid signature timestamp' }, { status: 401 });
     }
-    const rawBody = await readRawBody(req);
+    const rawBody = await readBodyWithLimit(req, MAX_BODY_BYTES);
     if (!rawBody) {
       return Response.json({ error: 'Payload too large' }, { status: 413 });
     }

@@ -1,8 +1,9 @@
 'use client';
 
+import { unstable_rethrow } from 'next/navigation.js';
 import { useActionState, useId, useState, useTransition, type ReactNode } from 'react';
 import type { IconName } from './icons.js';
-import { Button, type ButtonProps } from './ui.js';
+import { Button, Notice, type ButtonProps } from './ui.js';
 import { DialogCloseProvider, toast, useWaEvents } from './wa.js';
 
 /** The button that opens a dialog. */
@@ -110,19 +111,26 @@ function ConfirmForm({
   close: () => void;
 }) {
   const id = useId();
-  const [, submit, pending] = useActionState(async (_: null, form: FormData) => {
-    await action(form);
+  const [failed, submit, pending] = useActionState(async (_: boolean, form: FormData) => {
+    try {
+      await action(form);
+    } catch (error) {
+      // A redirect (e.g. to sign in) is Next.js's to handle, not a failure.
+      unstable_rethrow(error);
+      return true;
+    }
     close();
     if (done) toast(done);
-    return null;
-  }, null);
+    return false;
+  }, false);
   return (
     <>
-      <form id={id} action={submit}>
+      <form id={id} action={submit} className="space-y-4">
         {Object.entries(fields).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={value} />
         ))}
         {detail && <p className="leading-relaxed text-muted">{detail}</p>}
+        {failed && <Notice tone="error">That didn't work. Try again, or reload the page.</Notice>}
       </form>
       <Button slot="footer" appearance="plain" onClick={close}>
         Cancel
@@ -203,7 +211,13 @@ export function ActionButton({
         startTransition(async () => {
           const form = new FormData();
           for (const [name, value] of Object.entries(fields)) form.set(name, value);
-          await action(form);
+          try {
+            await action(form);
+          } catch (error) {
+            unstable_rethrow(error);
+            toast(`${label} didn't work. Try again, or reload the page.`, 'danger');
+            return;
+          }
           if (done) toast(done);
         })
       }

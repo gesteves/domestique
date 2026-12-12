@@ -26,6 +26,7 @@ const analysis: SavedRoutine = {
   paused: false,
   url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
   token: 'secret-token',
+  tokenUnreadable: false,
 };
 const morning: SavedRoutine = { ...analysis, id: 'r2', name: 'Morning check-in', trigger: 'whoop_recovery', sports: [] };
 
@@ -90,6 +91,13 @@ describe('RoutineList', () => {
     expect(button(html, 'Run now')).toContain('variant="neutral"');
     // Every form waits in a closed dialog until its button is pressed.
     expect(html).not.toContain('<form');
+  });
+
+  it("flags a task whose token can't be read and makes Edit the button to press", () => {
+    const html = render({ routines: [{ ...analysis, token: '', tokenUnreadable: true }] });
+    expect(html).toContain('Needs attention');
+    expect(html).toContain("Domestique can't read this task's saved token, so the task won't run. Paste a new token under Edit.");
+    expect(button(html, 'Edit')).toContain('variant="brand"');
   });
 
   it('offers to pause an active task', () => {

@@ -934,6 +934,35 @@ describe('WhoopClient', () => {
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe('1001');
     });
+
+    it('skips pending workouts that have no score key at all', async () => {
+      const { score: _score, ...unscored } = mockWorkouts.records[0];
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            records: [{ ...unscored, id: 2002, score_state: 'PENDING_SCORE' }, mockWorkouts.records[0]],
+          }),
+      });
+
+      const result = await client.getWorkouts('2024-12-15', '2024-12-15');
+
+      expect(result.map((w) => w.id)).toEqual(['1001']);
+    });
+
+    it('skips pending workouts that carry a placeholder score', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            records: [{ ...mockWorkouts.records[0], id: 2003, score_state: 'PENDING_SCORE' }, mockWorkouts.records[0]],
+          }),
+      });
+
+      const result = await client.getWorkouts('2024-12-15', '2024-12-15');
+
+      expect(result.map((w) => w.id)).toEqual(['1001']);
+    });
   });
 
   describe('getWorkoutById', () => {
@@ -1171,6 +1200,36 @@ describe('WhoopClient', () => {
       await expectation;
 
       vi.useRealTimers();
+    });
+  });
+
+  describe('a dead Whoop link', () => {
+    it('asks to reconnect, without calling Whoop, when no refresh token is saved anywhere', async () => {
+      const linkOnly = new WhoopClient({ clientId: 'id', clientSecret: 'secret', tokenScope: 'user-2' } as any);
+      (linkOnly as any).tokens.tokenExpiresAt = 0;
+
+      await expect(linkOnly.getWorkouts('2024-12-15', '2024-12-15')).rejects.toMatchObject({
+        category: 'authentication',
+        isRetryable: false,
+      });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('asks to reconnect when Whoop refuses the refresh token', async () => {
+      (client as any).tokens.tokenExpiresAt = 0;
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        text: () => Promise.resolve('{"error":"invalid_grant"}'),
+      });
+
+      const error = await client.getWorkouts('2024-12-15', '2024-12-15').catch((e) => e);
+
+      expect(error).toMatchObject({ category: 'authentication', isRetryable: false });
+      expect(error.message).toContain('Connect Whoop again');
+      // One refresh attempt: a refused token isn't retried.
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1539,6 +1598,22 @@ describe('WhoopClient', () => {
 
       expect(result).toEqual([]);
       expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("doesn't wait out a reset that's far off", async () => {
+      const freshClient = new WhoopClient(defaultConfig);
+      (freshClient as any).tokens.tokenExpiresAt = Date.now() + 3600000;
+      const limited = () => ({
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: createMockHeaders({ 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': '3600' }),
+        text: () => Promise.resolve(''),
+      });
+      mockFetch.mockResolvedValueOnce(limited());
+
+      await expect(freshClient.getWorkouts('2024-12-15', '2024-12-15')).rejects.toMatchObject({ category: 'rate_limit' });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
     it('should throw error after max rate limit retries', async () => {

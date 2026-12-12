@@ -1,4 +1,5 @@
 import { secureCompare } from '../auth/middleware.js';
+import { readBodyWithLimit } from '../http/read-body.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 
 const SCOPE = 'IntervalsWebhook';
@@ -38,12 +39,8 @@ function isEvent(x: unknown): x is IntervalsWebhookEvent {
  */
 export function createIntervalsWebhookHandler(deps: IntervalsWebhookDeps) {
   return async (req: Request): Promise<Response> => {
-    const declared = Number(req.headers.get('content-length') ?? '0');
-    if (declared > MAX_BODY_BYTES) {
-      return Response.json({ error: 'Payload too large' }, { status: 413 });
-    }
-    const raw = await req.arrayBuffer();
-    if (raw.byteLength > MAX_BODY_BYTES) {
+    const raw = await readBodyWithLimit(req, MAX_BODY_BYTES);
+    if (!raw) {
       return Response.json({ error: 'Payload too large' }, { status: 413 });
     }
 

@@ -1,3 +1,4 @@
+import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { IntervalsClient } from '../clients/intervals.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
@@ -147,13 +148,13 @@ type ExistingEvent = { tags?: string[]; category?: string };
  */
 function assertDomestiqueWorkout(event: ExistingEvent, verb: 'update' | 'delete'): void {
   if (!event.tags?.includes(DOMESTIQUE_TAG)) {
-    throw new Error(
+    throw new ToolInputError(
       `Cannot ${verb} this workout: it was not created by Domestique. ` +
       `Only workouts tagged with "${DOMESTIQUE_TAG}" can be ${verb}d via this tool.`
     );
   }
   if (event.category !== 'WORKOUT') {
-    throw new Error(
+    throw new ToolInputError(
       `Cannot ${verb} this event with the workout tool: it is a ${event.category ?? 'non-workout'} event, not a planned workout. ` +
       `Use the ${verb}_calendar_event tool for other calendar entries.`
     );
@@ -188,13 +189,13 @@ function mergeTags(current: string[], add: string[], remove: string[]): string[]
 /** Guard for the calendar-event tools: Domestique-tagged AND one of their categories. */
 function assertDomestiqueCalendarEvent(event: ExistingEvent, verb: 'update' | 'delete'): void {
   if (!event.tags?.includes(DOMESTIQUE_TAG)) {
-    throw new Error(
+    throw new ToolInputError(
       `Cannot ${verb} this calendar entry: it was not created by Domestique. ` +
       `Only entries tagged with "${DOMESTIQUE_TAG}" can be ${verb}d via this tool.`
     );
   }
   if (!event.category || !(event.category in CALENDAR_API_TO_DISPLAY)) {
-    throw new Error(
+    throw new ToolInputError(
       `Cannot ${verb} this event with the calendar-event tool: it is a ${event.category ?? 'uncategorized'} event. ` +
       `Use the ${verb}_workout tool for planned workouts.`
     );
@@ -347,7 +348,7 @@ export class PlanningTools {
     const typeMap = { cycling: 'Ride', running: 'Run', swimming: 'Swim' } as const;
     const structure = input.structure?.trim();
     if (!structure) {
-      throw new Error('`structure` is required: a plain-language description of the workout.');
+      throw new ToolInputError('`structure` is required: a plain-language description of the workout.');
     }
     const workoutDoc = input.sport === 'swimming'
       ? structure
@@ -378,7 +379,7 @@ export class PlanningTools {
     carbs_per_hour?: number;
     tags?: string[];
   }): Promise<CreateWorkoutResponse> {
-    const timezone = await this.intervals.getAthleteTimezone();
+    const timezone = await this.intervals.getAthleteTimezoneStrict();
     const scheduledDate = resolveScheduledFor(params.scheduled_for, params.start_time, timezone);
 
     // Create the event via API
@@ -459,7 +460,7 @@ export class PlanningTools {
       existingCombined &&
       (description === undefined) !== (structure === undefined)
     ) {
-      throw new Error(
+      throw new ToolInputError(
         'For swim workouts, pass both `description` and `structure` when changing either one: ' +
         'the stored swim text has no reliable boundary between the two, so one cannot be replaced without the other.'
       );
@@ -474,7 +475,7 @@ export class PlanningTools {
     if (structure !== undefined) {
       const trimmedStructure = structure.trim();
       if (!trimmedStructure) {
-        throw new Error(
+        throw new ToolInputError(
           '`structure` is empty: provide a plain-language description of the workout, or omit the field to leave it unchanged.'
         );
       }
@@ -484,7 +485,7 @@ export class PlanningTools {
       const sportType = type ?? existingEvent.type ?? '';
       const sport = sportFromIntervalsType(sportType);
       if (!sport) {
-        throw new Error(
+        throw new ToolInputError(
           `Cannot determine sport from event type "${sportType}". ` +
           `Pass \`type\` ("Run", "Ride", or "Swim") alongside \`structure\`.`
         );
@@ -504,7 +505,7 @@ export class PlanningTools {
     }
 
     if (scheduled_for !== undefined || start_time !== undefined) {
-      const timezone = await this.intervals.getAthleteTimezone();
+      const timezone = await this.intervals.getAthleteTimezoneStrict();
       // A new time alone keeps the existing date.
       const dateSource = scheduled_for ?? existingEvent.start_date_local.slice(0, 10);
       updatePayload.start_date_local = resolveScheduledFor(dateSource, start_time, timezone);
@@ -531,7 +532,7 @@ export class PlanningTools {
 
     // Check if there's anything to update (besides tags)
     if (updatedFields.length === 0) {
-      throw new Error(
+      throw new ToolInputError(
         'No fields provided to update. Specify at least one of: name, description, structure, scheduled_for, start_time, type, indoor, carbs_per_hour, add_tags, remove_tags'
       );
     }
@@ -562,22 +563,22 @@ export class PlanningTools {
    */
   async createCalendarEvent(input: CreateCalendarEventInput): Promise<CalendarEventResponse> {
     const { category: kind, start_date, end_date, name, description, ...options } = input;
-    const timezone = await this.intervals.getAthleteTimezone();
+    const timezone = await this.intervals.getAthleteTimezoneStrict();
     let startDate = parseDateStringInTimezone(start_date, timezone, 'start_date');
     const endDate = end_date ? parseDateStringInTimezone(end_date, timezone, 'end_date') : undefined;
 
     if (endDate && endDate < startDate) {
-      throw new Error('end_date must be on or after start_date');
+      throw new ToolInputError('end_date must be on or after start_date');
     }
     if (endDate && endDate !== startDate && (kind === 'race' || kind === 'weekly_target' || kind === 'season_start')) {
-      throw new Error(`A ${kind} entry is a single day; omit end_date.`);
+      throw new ToolInputError(`A ${kind} entry is a single day; omit end_date.`);
     }
     if (kind === 'race' && (!options.priority || !options.sport)) {
-      throw new Error('A race needs a priority (A, B or C) and a sport.');
+      throw new ToolInputError('A race needs a priority (A, B or C) and a sport.');
     }
     if (kind === 'weekly_target') {
       if (options.load_target === undefined && options.time_target_minutes === undefined && options.distance_target === undefined) {
-        throw new Error('A weekly target needs at least one of load_target, time_target_minutes or distance_target.');
+        throw new ToolInputError('A weekly target needs at least one of load_target, time_target_minutes or distance_target.');
       }
       startDate = mondayOf(startDate);
     }
@@ -630,7 +631,7 @@ export class PlanningTools {
         ?? (existingEvent.category?.startsWith('RACE_') ? (existingEvent.category.slice(5) as RacePriority) : undefined);
       const apiCategory = apiCategoryForKind(kind, priority);
       if (kind === 'race' && !existing.type && !options.sport) {
-        throw new Error('A race needs a sport.');
+        throw new ToolInputError('A race needs a sport.');
       }
       if (apiCategory !== existingEvent.category) {
         updatePayload.category = apiCategory;
@@ -642,7 +643,7 @@ export class PlanningTools {
     Object.assign(updatePayload, payload);
     updatedFields.push(...fields);
 
-    const timezone = await this.intervals.getAthleteTimezone();
+    const timezone = await this.intervals.getAthleteTimezoneStrict();
     let resolvedStart: string | undefined;
     let resolvedEnd: string | undefined;
     if (start_date !== undefined) {
@@ -665,7 +666,7 @@ export class PlanningTools {
     const effectiveStart = resolvedStart ?? existingEvent.start_date_local?.slice(0, 10);
     const effectiveEnd = end_date === '' ? undefined : resolvedEnd ?? existingEvent.end_date_local?.slice(0, 10);
     if (effectiveStart && effectiveEnd && effectiveEnd < effectiveStart) {
-      throw new Error(`end_date (${effectiveEnd}) must be on or after start_date (${effectiveStart})`);
+      throw new ToolInputError(`end_date (${effectiveEnd}) must be on or after start_date (${effectiveStart})`);
     }
 
     if (name !== undefined) {
@@ -678,7 +679,7 @@ export class PlanningTools {
     }
 
     if (updatedFields.length === 0) {
-      throw new Error('No fields provided to update. Specify at least one field to change.');
+      throw new ToolInputError('No fields provided to update. Specify at least one field to change.');
     }
 
     updatePayload.tags = existingEvent.tags;
@@ -744,7 +745,7 @@ export class PlanningTools {
       return result;
     }
 
-    const timezone = await this.intervals.getAthleteTimezone();
+    const timezone = await this.intervals.getAthleteTimezoneStrict();
 
     // Parse date range
     const startDate = parseDateStringInTimezone(
@@ -935,7 +936,7 @@ export class PlanningTools {
     if (gear !== undefined) {
       const found = await this.intervals.findGearByName(gear);
       if (found.id === null) {
-        throw new Error(
+        throw new ToolInputError(
           `No gear named "${gear}" in Intervals.icu. Available: ${found.available.join(', ') || 'none'}`
         );
       }
@@ -949,7 +950,7 @@ export class PlanningTools {
       for (const [name, value] of Object.entries(custom_fields)) {
         const definition = byName.get(name.toLowerCase());
         if (!definition) {
-          throw new Error(
+          throw new ToolInputError(
             `No custom activity field named "${name}". Available: ${definitions.map((d) => d.name).join(', ') || 'none'}`
           );
         }
@@ -959,7 +960,7 @@ export class PlanningTools {
     }
 
     if (updatedFields.length === 0) {
-      throw new Error(
+      throw new ToolInputError(
         'No fields provided to update. Specify at least one of: ' +
           [...Object.keys(fieldMap), 'rpe', 'feel', 'add_tags', 'remove_tags', 'gear', 'custom_fields'].join(', ')
       );
@@ -983,7 +984,7 @@ export class PlanningTools {
     intervals_icu_url: string;
   }> {
     const comment = input.comment.trim();
-    if (!comment) throw new Error('The comment is empty.');
+    if (!comment) throw new ToolInputError('The comment is empty.');
     const result = await this.intervals.addActivityComment(input.activity_id, comment);
     return {
       activity_id: input.activity_id,
@@ -1016,12 +1017,12 @@ export class PlanningTools {
     distance?: string;
     intervals_icu_url: string;
   }> {
-    if (!(input.duration_minutes > 0)) throw new Error('duration_minutes must be greater than zero.');
-    const timezone = await this.intervals.getAthleteTimezone();
+    if (!(input.duration_minutes > 0)) throw new ToolInputError('duration_minutes must be greater than zero.');
+    const timezone = await this.intervals.getAthleteTimezoneStrict();
     const today = getTodayInTimezone(timezone);
     const date = parseDateStringInTimezone(input.date ?? 'today', timezone, 'date');
     if (date > today) {
-      throw new Error(`log_activity records activities that already happened; ${date} is in the future. Use create_workout to plan one.`);
+      throw new ToolInputError(`log_activity records activities that already happened; ${date} is in the future. Use create_workout to plan one.`);
     }
     const time = parseTimeOfDay(input.start_time ?? '12:00');
     const distanceMeters = input.distance ? parseDistanceToMeters(input.distance) : undefined;
@@ -1066,20 +1067,20 @@ export class PlanningTools {
     const { activity_id, intervals, replace_existing_intervals = true } = input;
 
     if (!intervals.length) {
-      throw new Error('At least one interval is required');
+      throw new ToolInputError('At least one interval is required');
     }
 
     // Validate that all intervals have required fields
     for (let i = 0; i < intervals.length; i++) {
       const interval = intervals[i];
       if (typeof interval.start_time !== 'number' || interval.start_time < 0) {
-        throw new Error(`Interval ${i + 1}: start_time must be a non-negative number`);
+        throw new ToolInputError(`Interval ${i + 1}: start_time must be a non-negative number`);
       }
       if (typeof interval.end_time !== 'number' || interval.end_time <= interval.start_time) {
-        throw new Error(`Interval ${i + 1}: end_time must be greater than start_time`);
+        throw new ToolInputError(`Interval ${i + 1}: end_time must be greater than start_time`);
       }
       if (interval.type !== 'WORK' && interval.type !== 'RECOVERY') {
-        throw new Error(`Interval ${i + 1}: type must be 'WORK' or 'RECOVERY'`);
+        throw new ToolInputError(`Interval ${i + 1}: type must be 'WORK' or 'RECOVERY'`);
       }
     }
 
@@ -1100,12 +1101,12 @@ export class PlanningTools {
    * when the record has none, and are reported as skipped otherwise.
    */
   async logWellness(input: LogWellnessInput): Promise<LogWellnessResponse> {
-    const timezone = await this.intervals.getAthleteTimezone();
+    const timezone = await this.intervals.getAthleteTimezoneStrict();
     const today = getTodayInTimezone(timezone);
     const date = parseDateStringInTimezone(input.date ?? 'today', timezone, 'date');
-    if (date > today) throw new Error(`Wellness can't be logged for a future date (${date}).`);
+    if (date > today) throw new ToolInputError(`Wellness can't be logged for a future date (${date}).`);
     if (date < addDaysToYMD(today, -WELLNESS_LOG_MAX_DAYS_BACK)) {
-      throw new Error(`Wellness can only be logged for today or the ${WELLNESS_LOG_MAX_DAYS_BACK} days before; ${date} is older.`);
+      throw new ToolInputError(`Wellness can only be logged for today or the ${WELLNESS_LOG_MAX_DAYS_BACK} days before; ${date} is older.`);
     }
 
     const updates: Record<string, unknown> = {};
@@ -1164,7 +1165,7 @@ export class PlanningTools {
       for (const [name, value] of Object.entries(input.custom_fields)) {
         const definition = byName.get(name.toLowerCase());
         if (!definition) {
-          throw new Error(
+          throw new ToolInputError(
             `No custom wellness field named "${name}". Available: ${definitions.map((d) => d.name).join(', ') || 'none'}`
           );
         }
@@ -1175,7 +1176,7 @@ export class PlanningTools {
 
     if (Object.keys(updates).length === 0) {
       if (skipped.length > 0) return { date, updated_fields: [], skipped_fields: skipped };
-      throw new Error('Nothing to log. Give at least one wellness value.');
+      throw new ToolInputError('Nothing to log. Give at least one wellness value.');
     }
 
     await this.intervals.updateWellness(date, updates);

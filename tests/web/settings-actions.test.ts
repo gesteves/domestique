@@ -1,0 +1,76 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { SavedRoutine } from '../../src/users/routines.js';
+
+// Next's request-bound helpers: redirect throws, as it does in an action.
+vi.mock('next/navigation.js', () => ({
+  redirect: vi.fn((to: string) => {
+    throw Object.assign(new Error(`NEXT_REDIRECT ${to}`), { digest: `NEXT_REDIRECT;replace;${to};307;` });
+  }),
+}));
+vi.mock('next/cache.js', () => ({ revalidatePath: vi.fn() }));
+
+const session = vi.hoisted(() => ({
+  viewer: null as null | { userId: string; name: string; principal: { key: string; athleteId: string; isOwner: boolean } },
+  web: null as null | Record<string, unknown>,
+}));
+vi.mock('../../src/web/session.js', () => ({
+  webServices: () => session.web,
+  currentViewer: async () => session.viewer,
+}));
+
+import { runRoutine, saveRoutine, setRoutinePaused } from '../../src/web/settings-actions.js';
+
+const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
+
+const saved: SavedRoutine = {
+  id: 'r1',
+  name: 'Workout analysis',
+  trigger: 'activity_uploaded',
+  sports: ['Ride'],
+  waitForWhoop: false,
+  paused: false,
+  url: URL_,
+  token: '',
+  tokenUnreadable: true,
+};
+
+function form(fields: Record<string, string | string[]>): FormData {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    for (const v of Array.isArray(value) ? value : [value]) data.append(name, v);
+  }
+  return data;
+}
+
+const routines = { get: vi.fn(), update: vi.fn(), create: vi.fn(), setPaused: vi.fn() };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  session.web = { routines, invalidate: vi.fn() };
+  session.viewer = { userId: 'u1', name: 'Ana', principal: { key: 'u1', athleteId: 'i1', isOwner: false } };
+});
+
+describe('settings actions', () => {
+  it('sends someone signed out to sign in, without touching anything', async () => {
+    session.viewer = null;
+    await expect(setRoutinePaused(form({ routineId: 'r1', paused: 'true' }))).rejects.toThrow('NEXT_REDIRECT /login');
+    expect(routines.setPaused).not.toHaveBeenCalled();
+  });
+
+  it("asks for the token again when editing a task whose saved token can't be read", async () => {
+    routines.get.mockResolvedValue(saved);
+    const result = await saveRoutine(
+      { saved: false, error: null },
+      form({ routineId: 'r1', name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: URL_, token: '' })
+    );
+    expect(result).toEqual({ saved: false, error: "Domestique can't read the saved token. Paste the trigger's token again." });
+    expect(routines.update).not.toHaveBeenCalled();
+  });
+
+  it("won't run a task whose saved token can't be read", async () => {
+    routines.get.mockResolvedValue(saved);
+    const result = await runRoutine({ error: null, needsPermission: false, started: null }, form({ routineId: 'r1', activityId: '' }));
+    expect(result.error).toBe("Domestique can't read this task's saved token. Paste a new token under Edit.");
+    expect(result.started).toBeNull();
+  });
+});

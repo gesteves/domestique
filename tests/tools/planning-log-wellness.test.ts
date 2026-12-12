@@ -14,6 +14,7 @@ describe('PlanningTools logWellness', () => {
     vi.setSystemTime(new Date('2026-05-07T12:00:00Z'));
     intervals = new IntervalsClient({ accessToken: 'test', athleteId: 'test' });
     vi.mocked(intervals.getAthleteTimezone).mockResolvedValue('America/Denver');
+    vi.mocked(intervals.getAthleteTimezoneStrict).mockResolvedValue('America/Denver');
     vi.mocked(intervals.updateWellness).mockResolvedValue({ id: '2026-05-07' } as never);
     vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ id: '2026-05-07' });
     tools = new PlanningTools(intervals, null);
@@ -39,6 +40,13 @@ describe('PlanningTools logWellness', () => {
       updated_fields: ['soreness', 'mood', 'motivation', 'sleep_quality', 'heat_adaptation_score'],
       heat_adaptation_score: '75%',
     });
+  });
+
+  it("doesn't write when the athlete's timezone can't be read", async () => {
+    vi.mocked(intervals.getAthleteTimezoneStrict).mockRejectedValue(new Error('profile unavailable'));
+
+    await expect(tools.logWellness({ soreness: 'high' })).rejects.toThrow('profile unavailable');
+    expect(intervals.updateWellness).not.toHaveBeenCalled();
   });
 
   it('appends comments to the existing ones', async () => {

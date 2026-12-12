@@ -1,3 +1,4 @@
+import { ToolInputError } from '../errors/index.js';
 import { addDaysToYMD } from './tz.js';
 import { formatDistance, formatDuration } from './format-units.js';
 import { parseDistanceToMeters } from './activity-input.js';
@@ -57,7 +58,7 @@ export function kindForApiCategory(category: string | undefined): CalendarEventK
 /** The API category for a kind; races take their category from the priority. */
 export function apiCategoryForKind(kind: CalendarEventKind, priority?: RacePriority): CalendarApiCategory {
   if (kind === 'race') {
-    if (!priority) throw new Error('A race needs a priority (A, B or C).');
+    if (!priority) throw new ToolInputError('A race needs a priority (A, B or C).');
     return `RACE_${priority}`;
   }
   return SIMPLE_KIND_TO_API[kind];
@@ -127,7 +128,7 @@ export function kindFieldsPayload(
   for (const [option, value] of Object.entries(options) as Array<[keyof CalendarEventOptions, unknown]>) {
     if (value === undefined) continue;
     if (!OPTION_KINDS[option].includes(kind)) {
-      throw new Error(`${option} only applies to ${OPTION_KINDS[option].join(', ')} entries, not ${kind}.`);
+      throw new ToolInputError(`${option} only applies to ${OPTION_KINDS[option].join(', ')} entries, not ${kind}.`);
     }
     fields.push(option);
   }

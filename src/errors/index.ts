@@ -32,7 +32,7 @@ export interface ErrorContext {
 /**
  * Source of the error - which API or component caused it.
  */
-export type ErrorSource = 'intervals' | 'whoop' | 'routine' | 'trainerroad' | 'google-weather' | 'google-air-quality' | 'google-pollen' | 'google-elevation' | 'google-geocoding' | 'google-timezone' | 'date_parser';
+export type ErrorSource = 'tool' | 'intervals' | 'whoop' | 'routine' | 'trainerroad' | 'google-weather' | 'google-air-quality' | 'google-pollen' | 'google-elevation' | 'google-geocoding' | 'google-timezone' | 'date_parser';
 
 /**
  * Base error class for all API and tool errors.
@@ -139,6 +139,31 @@ export class DateParseError extends ApiError {
 
   override getHowToFix(): string {
     return "Try using a format like '2024-12-25', 'yesterday', '7 days ago', 'last week', or 'next Monday'.";
+  }
+}
+
+/**
+ * Error thrown when a tool can't do what it was asked because of its input:
+ * a bad combination of arguments, a name that doesn't exist, an entry
+ * Domestique didn't create. The message says what to change. Not retryable
+ * as is, and not reported as an unexpected failure.
+ */
+export class ToolInputError extends ApiError {
+  public override readonly name = 'ToolInputError';
+
+  constructor(message: string) {
+    super(message, 'validation', false, { operation: 'tool call' }, 'tool');
+    if (Error.captureStackTrace) {
+      Error.captureStackTrace(this, ToolInputError);
+    }
+  }
+
+  override getWhatHappened(): string {
+    return "The request couldn't be carried out with the arguments given.";
+  }
+
+  override getHowToFix(): string {
+    return 'Read the message, change the arguments it names, and call the tool again.';
   }
 }
 

@@ -22,6 +22,7 @@ describe('PlanningTools', () => {
 
     // Mock getAthleteTimezone to return UTC
     vi.mocked(mockIntervalsClient.getAthleteTimezone).mockResolvedValue('UTC');
+    vi.mocked(mockIntervalsClient.getAthleteTimezoneStrict).mockResolvedValue('UTC');
     // Default annotations to empty so getUpcomingActivities doesn't choke on auto-mocks.
     vi.mocked(mockIntervalsClient.getAnnotations).mockResolvedValue([]);
     vi.mocked(mockIntervalsClient.getRaces).mockResolvedValue([]);

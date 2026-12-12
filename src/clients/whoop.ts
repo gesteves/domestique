@@ -69,6 +69,12 @@ const MAX_LOCK_WAIT_ATTEMPTS = Math.ceil((LOCK_TTL_SECONDS * 1000) / LOCK_WAIT_I
 const TOKEN_REFRESH_TIMEOUT_MS = 10_000;
 const MAX_RATE_LIMIT_RETRIES = 2;
 const RATE_LIMIT_BUFFER_MS = 500; // Extra buffer when waiting for rate limit reset
+/**
+ * The longest a request waits out a 429 before giving up. Whoop's reset can
+ * be hours away once a daily limit is hit; a tool call or webhook job
+ * shouldn't hang that long.
+ */
+const MAX_RATE_LIMIT_WAIT_MS = 10_000;
 const RATE_LIMIT_WARNING_THRESHOLD = 10; // Warn when fewer than this many requests remain
 
 /**
@@ -249,6 +255,20 @@ export class WhoopApiError extends ApiError {
   }
 
   /**
+   * Create an error for a refresh token Whoop no longer accepts (revoked, or
+   * lost): nothing but connecting Whoop again fixes it.
+   */
+  static reconnectError(reason: string): WhoopApiError {
+    return new WhoopApiError(
+      `Domestique's access to Whoop has expired or was revoked (${reason}). ` +
+        "Connect Whoop again on Domestique's settings page (on a single-user server, run `npm run whoop:auth`).",
+      'authentication',
+      false,
+      { operation: 'refresh authentication token' }
+    );
+  }
+
+  /**
    * Create an error for rate limit exceeded (429) with reset time info.
    */
   static rateLimitError(context: ErrorContext, resetInSeconds?: number): WhoopApiError {
@@ -346,7 +366,8 @@ interface WhoopWorkout {
   timezone_offset: string;
   sport_name: string; // Use this instead of sport_id (deprecated after 09/01/2025)
   score_state: string;
-  score: {
+  /** Present only once score_state is SCORED: missing (or null) before. */
+  score?: {
     strain: number;
     average_heart_rate: number;
     max_heart_rate: number;
@@ -364,6 +385,16 @@ interface WhoopWorkout {
       zone_five_milli: number;
     };
   } | null;
+}
+
+type ScoredWhoopWorkout = WhoopWorkout & { score: NonNullable<WhoopWorkout['score']> };
+
+/**
+ * Whether Whoop has scored a workout. Whoop leaves `score` out until then,
+ * and may send a placeholder while it's PENDING_SCORE: check both.
+ */
+function isScoredWorkout(workout: WhoopWorkout): workout is ScoredWhoopWorkout {
+  return workout.score_state === 'SCORED' && workout.score != null;
 }
 
 interface WhoopBodyMeasurementResponse {
@@ -674,6 +705,9 @@ export class WhoopClient {
     } else if (!this.hasRotated) {
       refreshToken = this.tokens.refreshToken;
       tokenSource = 'config';
+      // Sign-in mode has no config tokens: with nothing in Redis either, the
+      // link is gone. Don't send Whoop an empty token.
+      if (!refreshToken) throw WhoopApiError.reconnectError('no refresh token is saved');
     } else {
       throw WhoopApiError.tokenRefreshError(
         0,
@@ -692,6 +726,7 @@ export class WhoopClient {
     let lastError: Error | null = null;
     let attemptsMade = 0;
     let okResponse: Response | null = null;
+    let rejected = false;
     for (let attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
       attemptsMade = attempt;
       try {
@@ -748,6 +783,7 @@ export class WhoopClient {
 
         // For 400 errors, don't retry - the refresh token is likely invalid
         if (response.status === 400) {
+          rejected = true;
           break;
         }
 
@@ -777,6 +813,14 @@ export class WhoopClient {
     if (okResponse) {
       await this.applyRefreshResponse(okResponse, attemptsMade);
       return;
+    }
+
+    // Whoop refused the refresh token itself: the athlete has to connect
+    // again. That's their link's state, not a server fault, so a warning.
+    if (rejected) {
+      const reconnect = WhoopApiError.reconnectError('Whoop refused the refresh token');
+      logWarn('Whoop', 'Whoop refused the refresh token; the link needs reconnecting', reconnect);
+      throw reconnect;
     }
 
     // All retries exhausted. This is the one place a token refresh is truly
@@ -939,6 +983,8 @@ export class WhoopClient {
       const waitMs = rateLimitInfo
         ? (rateLimitInfo.resetInSeconds * 1000) + RATE_LIMIT_BUFFER_MS
         : INITIAL_RETRY_DELAY_MS * Math.pow(2, attempt);
+      // Too long to wait: fail now with the reset time (below).
+      if (waitMs > MAX_RATE_LIMIT_WAIT_MS) break;
 
       logWarn(
         'Whoop',
@@ -1208,7 +1254,7 @@ export class WhoopClient {
       end: `${endBuffer}T23:59:59.999Z`,
     });
 
-    const scored = workouts.records.filter((w) => w.score !== null);
+    const scored = workouts.records.filter(isScoredWorkout);
     const normalized = await Promise.all(scored.map((w) => this.normalizeWorkout(w)));
     return normalized.filter((w) => isTimestampInLocalDateRange(w.start_time, startDate, endDate, timezone));
   }
@@ -1253,7 +1299,7 @@ export class WhoopClient {
       }
       throw error;
     }
-    if (workout.score_state !== 'SCORED' || !workout.score) {
+    if (!isScoredWorkout(workout)) {
       return { status: 'unscored' };
     }
     return { status: 'scored', workout: await this.normalizeWorkout(workout), strain: workout.score.strain };
@@ -1542,14 +1588,13 @@ export class WhoopClient {
       calories: formatCalories(cycle.score.kilojoule / 4.184),
       steps: cycle.step_count ?? undefined,
       activities: await Promise.all(
-        workouts.filter((w) => w.score !== null).map((w) => this.normalizeWorkout(w))
+        workouts.filter(isScoredWorkout).map((w) => this.normalizeWorkout(w))
       ),
     };
   }
 
-  private async normalizeWorkout(workout: WhoopWorkout): Promise<StrainActivity> {
-    // Callers must filter out unscored workouts (score: null) before calling this.
-    const score = workout.score!;
+  private async normalizeWorkout(workout: ScoredWhoopWorkout): Promise<StrainActivity> {
+    const score = workout.score;
 
     // Use sport_name (sport_id is deprecated after 09/01/2025)
     const sportName =

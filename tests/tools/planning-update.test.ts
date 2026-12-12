@@ -34,6 +34,7 @@ describe('PlanningTools updateWorkout', () => {
 
     // Mock getAthleteTimezone to return UTC
     vi.mocked(mockIntervalsClient.getAthleteTimezone).mockResolvedValue('UTC');
+    vi.mocked(mockIntervalsClient.getAthleteTimezoneStrict).mockResolvedValue('UTC');
 
     tools = new PlanningTools(mockIntervalsClient, mockTrainerRoadClient);
   });

@@ -13,6 +13,7 @@
  * failures also throw and are surfaced to the caller.
  */
 
+import { ToolInputError } from '../errors/index.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
@@ -68,7 +69,7 @@ const ANTHROPIC_TIMEOUT_MS = 60_000;
 export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promise<string> {
   const structure = input.structure.trim();
   if (!structure) {
-    throw new Error('`structure` is empty — provide a plain-language workout description.');
+    throw new ToolInputError('`structure` is empty — provide a plain-language workout description.');
   }
 
   const anthropic = getClient();

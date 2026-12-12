@@ -1,3 +1,4 @@
+import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { baselineRange, fetchWellnessStats } from '../utils/wellness-stats.js';
 import { IntervalsClient } from '../clients/intervals.js';
@@ -330,7 +331,7 @@ export class CurrentTools {
       const offset = daysBetweenYMD(todayInAthleteTz, targetInAthleteTz);
       if (offset < 0 || offset > MAX_FORECAST_OFFSET) {
         const maxDate = addDaysToYMD(todayInAthleteTz, MAX_FORECAST_OFFSET);
-        throw new Error(
+        throw new ToolInputError(
           `Forecast date ${targetInAthleteTz} is outside the supported window (${todayInAthleteTz} through ${maxDate}). The forecast covers today through ${MAX_FORECAST_OFFSET} days from today.`
         );
       }
@@ -339,7 +340,7 @@ export class CurrentTools {
     let baseLocations: { label: string; latitude: number; longitude: number }[];
     if (args.location) {
       if (!this.googleGeocoding) {
-        throw new Error(
+        throw new ToolInputError(
           "Free-text location lookup is not available. Omit the `location` argument to use the user's configured weather locations."
         );
       }
