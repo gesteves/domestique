@@ -288,6 +288,33 @@ describe('per-athlete integrations', () => {
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
     });
 
+    it('skips paused routines, and queues nothing for an athlete whose routines are all paused', async () => {
+      const { userId } = await signInFriend();
+      const deliver = (activityId: string) =>
+        appFetch(`${BASE}/webhooks/intervals`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type: 'ACTIVITY_UPLOADED', activity: { id: activityId } }] }),
+        });
+      const created = await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: FRIEND_ROUTINE, token: 'friend-token' });
+      if (created.status !== 'created') throw new Error('not created');
+      await app.web.routines.setPaused(userId, created.id, true);
+
+      expect(await resolveTarget(userId)).toBeNull();
+      await deliver('i200');
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
+
+      // Another routine still runs; the paused one stays out of it.
+      await app.web.routines.create(userId, { name: 'Ride notes', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: false, url: FRIEND_ROUTINE, token: 'friend-token' });
+      expect((await resolveTarget(userId))?.routines.map((r) => r.name)).toEqual(['Ride notes']);
+
+      // Resumed, it's back.
+      await app.web.routines.setPaused(userId, created.id, false);
+      expect((await resolveTarget(userId))?.routines.map((r) => r.name)).toEqual(['Workout analysis', 'Ride notes']);
+      await deliver('i201');
+      expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i201']]);
+    });
+
     it('queues uploads from athletes who have a routine', async () => {
       const { userId } = await signInFriend();
       const deliver = (athleteId: string, activityId: string) =>

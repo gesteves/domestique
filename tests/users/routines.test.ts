@@ -82,6 +82,24 @@ describe('RoutineStore', () => {
     expect((await store.get('u1', created.id))?.waitForWhoop).toBe(false);
   });
 
+  it('pauses and resumes a routine, leaving it out of its trigger while paused', async () => {
+    const created = await store.create('u1', analysis);
+    if (created.status !== 'created') throw new Error('not created');
+    expect((await store.get('u1', created.id))?.paused).toBe(false);
+
+    expect(await store.setPaused('u1', created.id, true)).toBe(true);
+    expect(await store.get('u1', created.id)).toMatchObject({ paused: true, name: 'Workout analysis', token: 'tok-1' });
+    expect(await store.list('u1')).toHaveLength(1);
+    expect(await store.withTrigger('u1', 'activity_uploaded')).toEqual([]);
+
+    // Editing a paused routine keeps it paused.
+    await store.update('u1', created.id, { ...analysis, name: 'Ride notes', token: undefined });
+    expect((await store.get('u1', created.id))?.paused).toBe(true);
+
+    expect(await store.setPaused('u1', created.id, false)).toBe(true);
+    expect((await store.withTrigger('u1', 'activity_uploaded')).map((r) => r.id)).toEqual([created.id]);
+  });
+
   it("keeps athletes' routines apart", async () => {
     const created = await store.create('u1', analysis);
     if (created.status !== 'created') throw new Error('not created');
@@ -90,7 +108,8 @@ describe('RoutineStore', () => {
     expect(await store.get('u2', created.id)).toBeNull();
     expect(await store.update('u2', created.id, { ...analysis, name: 'Hijacked' })).toBe(false);
     expect(await store.delete('u2', created.id)).toBe(false);
-    expect((await store.get('u1', created.id))?.name).toBe('Workout analysis');
+    expect(await store.setPaused('u2', created.id, true)).toBe(false);
+    expect(await store.get('u1', created.id)).toMatchObject({ name: 'Workout analysis', paused: false });
 
     expect(await store.delete('u1', created.id)).toBe(true);
     expect(await store.list('u1')).toEqual([]);

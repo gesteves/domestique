@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useId, useState, type ReactNode } from 'react';
+import { useActionState, useId, useState, useTransition, type ReactNode } from 'react';
 import type { IconName } from './icons.js';
 import { Button, type ButtonProps } from './ui.js';
 import { DialogCloseProvider, toast, useWaEvents } from './wa.js';
@@ -169,5 +169,46 @@ export function ConfirmButton({
     <TriggeredDialog trigger={{ label, icon, appearance }} label={question}>
       {(close) => <ConfirmForm action={action} confirmLabel={confirmLabel} detail={detail} fields={fields} done={done} close={close} />}
     </TriggeredDialog>
+  );
+}
+
+/**
+ * An action that needs no confirming, such as Pause: the button sends
+ * `action` the fields, then says it's done in a toast.
+ */
+export function ActionButton({
+  action,
+  label,
+  fields = {},
+  done,
+  icon,
+  variant,
+}: {
+  action: (form: FormData) => void | Promise<void>;
+  label: string;
+  /** The fields the action reads. */
+  fields?: Record<string, string>;
+  /** A toast once it's done, e.g. "Task paused." */
+  done?: string;
+  icon?: IconName;
+  variant?: ButtonProps['variant'];
+}) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Button
+      variant={variant}
+      icon={icon}
+      loading={pending}
+      onClick={() =>
+        startTransition(async () => {
+          const form = new FormData();
+          for (const [name, value] of Object.entries(fields)) form.set(name, value);
+          await action(form);
+          if (done) toast(done);
+        })
+      }
+    >
+      {label}
+    </Button>
   );
 }

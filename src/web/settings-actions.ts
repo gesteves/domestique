@@ -112,6 +112,14 @@ export async function saveRoutine(_prev: SettingsFormState, form: FormData): Pro
   return { saved: true, error: null };
 }
 
+/** Pause a task (`paused=true`) or resume it (`paused=false`). */
+export async function setRoutinePaused(form: FormData): Promise<void> {
+  const { web, viewer } = await requireViewer();
+  const routineId = String(form.get('routineId') ?? '');
+  if (routineId) await web.routines.setPaused(viewer.userId, routineId, form.get('paused') === 'true');
+  revalidatePath('/settings');
+}
+
 /** Delete a task. */
 export async function deleteRoutine(form: FormData): Promise<void> {
   const { web, viewer } = await requireViewer();

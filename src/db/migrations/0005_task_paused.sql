@@ -1,0 +1,1 @@
+ALTER TABLE `routine` ADD `paused` integer DEFAULT false NOT NULL;
