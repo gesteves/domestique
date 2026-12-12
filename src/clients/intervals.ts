@@ -993,8 +993,8 @@ export class IntervalsClient {
   private authHeader: string;
 
   // Memoized fetchers for athlete profile/settings data. Each gives
-  // single-flight + cache-on-success. This client lives for the whole process
-  // (shared by every request), so values expire after ATHLETE_SETTINGS_TTL_MS
+  // single-flight + cache-on-success. This client outlives a request (each
+  // athlete's ToolRegistry is cached), so values expire after ATHLETE_SETTINGS_TTL_MS
   // so edits in Intervals.icu (new FTP, zones, timezone, units, weather
   // locations) are picked up without a restart.
   private fetchTimezone = this.buildTimezoneCache();
@@ -1142,20 +1142,17 @@ export class IntervalsClient {
    * @param dateOfBirth - ISO date string (YYYY-MM-DD)
    * @returns Age in years, or undefined if dateOfBirth is not provided
    */
-  private calculateAge(dateOfBirth: string | undefined): number | undefined {
-    if (!dateOfBirth) {
+  /** Age in whole years, as of today where the athlete is (not on the server's clock). */
+  private calculateAge(dateOfBirth: string | undefined, timezone: string | undefined): number | undefined {
+    const birth = dateOfBirth?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!birth) {
       return undefined;
     }
-
-    const birthDate = new Date(dateOfBirth);
-    const today = new Date();
-    let age = today.getFullYear() - birthDate.getFullYear();
-    const monthDiff = today.getMonth() - birthDate.getMonth();
-
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+    const [year, month, day] = getTodayInTimezone(timezone || 'UTC').split('-').map(Number);
+    let age = year - Number(birth[1]);
+    if (month < Number(birth[2]) || (month === Number(birth[2]) && day < Number(birth[3]))) {
       age--;
     }
-
     return age;
   }
 
@@ -1187,7 +1184,7 @@ export class IntervalsClient {
     );
 
     // Calculate age if date of birth is set
-    const age = this.calculateAge(athlete.icu_date_of_birth);
+    const age = this.calculateAge(athlete.icu_date_of_birth, athlete.timezone);
 
     const result: AthleteProfile = {
       id: athlete.id,
@@ -3034,7 +3031,7 @@ export class IntervalsClient {
       average_heart_rate: activity.average_heartrate != null ? formatHR(activity.average_heartrate) : undefined,
       max_heart_rate: activity.max_heartrate != null ? formatHR(activity.max_heartrate) : undefined,
       lthr: activity.lthr != null ? formatHR(activity.lthr) : undefined,
-      hrrc: activity.hrrc,
+      hrrc: activity.hrrc != null ? formatHR(activity.hrrc) : undefined,
       // Intervals.icu `decoupling` is aerobic (Pw:HR / Pa:HR) decoupling, as a percentage
       hr_decoupling: activity.decoupling != null ? formatPercent(activity.decoupling, 1) : undefined,
       efficiency_factor: roundTo(efficiencyFactor, 2),

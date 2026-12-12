@@ -208,6 +208,9 @@ describe('single-user mode', () => {
       expect(body).toContain('Authorization Successful');
       expect(body).toContain('test-auth-code');
       expect(body).toContain('Next steps');
+      // The page shows a live code, so it loads nothing from elsewhere.
+      expect(body).not.toMatch(/<script[^>]+src=/);
+      expect(body).toContain('.hover\\:bg-blue-700:hover');
     });
 
     it('displays an OAuth error', async () => {

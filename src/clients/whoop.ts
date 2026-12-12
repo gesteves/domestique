@@ -1273,7 +1273,8 @@ export class WhoopClient {
         max_heart_rate: formatHR(response.max_heart_rate),
       };
     } catch (error) {
-      logError('Whoop', 'Error fetching body measurements', error);
+      // The client already reported the API error; this is a best-effort degradation.
+      logWarn('Whoop', 'Error fetching body measurements', error);
       return null;
     }
   }

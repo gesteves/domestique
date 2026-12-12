@@ -1,5 +1,5 @@
 import { createClient, RedisClientType } from 'redis';
-import { logDebug, logInfo, logError } from './logger.js';
+import { logDebug, logInfo, logError, logWarn } from './logger.js';
 
 let redisClient: RedisClientType | null = null;
 let connectionPromise: Promise<RedisClientType> | null = null;
@@ -30,8 +30,19 @@ export async function getRedisClient(): Promise<RedisClientType | null> {
     try {
       const client = createClient({ url: redisUrl });
 
+      // The client retries the connection on its own and emits an error for
+      // each try: report the first of an outage, and only log the rest.
+      let reported = false;
       client.on('error', (err) => {
+        if (reported) {
+          logWarn('Redis', 'Client error', err);
+          return;
+        }
+        reported = true;
         logError('Redis', 'Client error', err);
+      });
+      client.on('ready', () => {
+        reported = false;
       });
 
       client.on('connect', () => {

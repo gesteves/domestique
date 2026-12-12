@@ -8,9 +8,9 @@
  *   refetches.
  * - If the fetch rejects, the cache is NOT populated; the next call retries.
  *
- * Note that clients holding these caches live for the whole process (the
- * ToolRegistry is created once at startup and shared by every request), so
- * anything the user can edit — FTP, zones, timezone, unit preferences —
+ * Note that clients holding these caches outlive a request (each athlete's
+ * ToolRegistry is cached across requests, see users/registry-cache.ts), so
+ * anything the athlete can edit — FTP, zones, timezone, unit preferences —
  * should pass a TTL so edits are picked up without a restart.
  */
 export function memoize<T>(fetcher: () => Promise<T>, ttlMs?: number): () => Promise<T> {

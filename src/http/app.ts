@@ -533,12 +533,9 @@ function signInMode(
       };
     },
 
-    /**
-     * The ones that aren't paused, and whose token could be read: either is
-     * skipped as if it weren't there (/settings tells the athlete why).
-     */
+    /** The active ones: paused tasks and unreadable tokens are skipped. */
     async routinesFor(athlete) {
-      return (await routines.list(requireSignedIn(athlete).userId)).filter((r) => !r.paused && !r.tokenUnreadable);
+      return routines.active(requireSignedIn(athlete).userId);
     },
 
     /** Only through the athletes' Whoop links, the owner's included. */

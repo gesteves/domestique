@@ -216,7 +216,7 @@ const WorkoutSummaryZ = z.object({
 
   average_heart_rate: z.string().optional().describe('Average heart rate across the entire activity'),
   max_heart_rate: z.string().optional().describe('Peak heart rate reached during the activity'),
-  hrrc: z.number().optional().describe('Heart rate recovery, the largest HR drop over 60s starting from at least threshold'),
+  hrrc: z.string().optional().describe('Heart rate recovery, the largest HR drop over 60s starting from at least threshold'),
 
   average_speed: z.string().optional().describe('Average speed during the activity'),
   max_speed: z.string().optional().describe('Maximum speed during the activity'),
