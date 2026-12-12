@@ -26,6 +26,7 @@ const analysis: SavedRoutine = {
   paused: false,
   url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire',
   token: 'secret-token',
+  needsSetup: false,
   tokenUnreadable: false,
 };
 const morning: SavedRoutine = { ...analysis, id: 'r2', name: 'Morning check-in', trigger: 'whoop_recovery', sports: [] };
@@ -63,6 +64,20 @@ describe('RoutineList', () => {
     expect(html).toContain('Delete');
     expect(html).toContain('Add task');
     expect(html).not.toContain('secret-token');
+  });
+
+  it("links each task's name to its own page", () => {
+    const html = render();
+    expect(html).toContain('<a href="/settings/tasks/r1" class="hover:underline">Workout analysis</a>');
+    expect(html).toContain('<a href="/settings/tasks/r2" class="hover:underline">Morning check-in</a>');
+  });
+
+  it('flags a task Claude added until it has its URL and token, and offers no Run now', () => {
+    const html = render({ routines: [{ ...analysis, url: null, token: '', needsSetup: true }] });
+    expect(html).toContain('Claude added this task. Add its trigger URL and token under Edit to finish setting it up.');
+    expect(html).toContain('Needs attention');
+    expect(() => button(html, 'Run now')).toThrow('No Run now button');
+    expect(button(html, 'Edit')).toContain('variant="brand"');
   });
 
   it('calls a task for every sport one for each activity', () => {

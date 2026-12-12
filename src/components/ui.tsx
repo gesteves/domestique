@@ -151,23 +151,34 @@ export function ServiceList({ children }: { children: ReactNode }) {
   );
 }
 
-/** One service or task: its name and status, what's set up, and what can be done. */
+/**
+ * One service or task: its name and status, what's set up, and what can be
+ * done. With `href`, the name links to its own page.
+ */
 export function ServiceRow({
   id,
   name,
   status,
+  href,
   children,
 }: {
   id: string;
   name: string;
   status: Status;
+  href?: string;
   children?: ReactNode;
 }) {
   return (
     <div role="group" aria-labelledby={id} className="px-5 py-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 id={id} className="text-lg font-bold">
-          {name}
+          {href ? (
+            <a href={href} className="hover:underline">
+              {name}
+            </a>
+          ) : (
+            name
+          )}
         </h3>
         <StatusBadge status={status} />
       </div>

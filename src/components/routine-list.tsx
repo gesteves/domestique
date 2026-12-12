@@ -4,6 +4,7 @@ import { INTERVALS_SPORTS, SPORT_GROUPS } from '../users/activity-types.js';
 import { MAX_ROUTINES } from '../users/routines.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
 import type { TriggerAvailability } from '../web/task-availability.js';
+import { routineSettingsPath } from '../web/urls.js';
 import { deleteRoutine, setRoutinePaused } from '../web/settings-actions.js';
 import { ActivityLink } from './activity-link.js';
 import { ActionButton, ConfirmButton, FormDialog } from './confirm-button.js';
@@ -160,7 +161,7 @@ function RoutineRow({
   const headingId = `task-${routine.id}`;
 
   return (
-    <ServiceRow id={headingId} name={routine.name} status={status}>
+    <ServiceRow id={headingId} name={routine.name} status={status} href={routineSettingsPath(routine.id)}>
       <p className="text-muted">{triggerSentence(routine, whoopLinked)}</p>
       {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
       <Actions>
