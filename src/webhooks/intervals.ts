@@ -7,6 +7,9 @@ const SCOPE = 'IntervalsWebhook';
 /** Largest body accepted. Events can carry whole activity objects, so this is roomier than Whoop's. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
+/** Longest event JSON written by `LOG_INTERVALS_WEBHOOKS`; the rest is cut. */
+const MAX_LOGGED_EVENT_CHARS = 16 * 1024;
+
 /** One event of an Intervals.icu webhook delivery. */
 export interface IntervalsWebhookEvent {
   athlete_id: string;
@@ -24,6 +27,37 @@ export interface IntervalsWebhookDeps {
    * (enqueue, don't process). A throw answers 500.
    */
   onEvent: (event: IntervalsWebhookEvent) => Promise<void>;
+}
+
+/** Whether `LOG_INTERVALS_WEBHOOKS=true` asks for each event's full JSON in the logs. */
+export function isIntervalsWebhookLoggingEnabled(): boolean {
+  return process.env.LOG_INTERVALS_WEBHOOKS === 'true';
+}
+
+/**
+ * An Intervals.icu event's other top-level fields, for logs: scalars as
+ * `key=value` (cut short), objects by their keys, arrays by their length.
+ */
+export function describeEventFields(event: Record<string, unknown>): string {
+  const fields = Object.entries(event)
+    .filter(([key]) => key !== 'athlete_id' && key !== 'type')
+    .map(([key, value]) => {
+      if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) {
+        return `${key}=${String(value).slice(0, 200)}`;
+      }
+      if (Array.isArray(value)) return `${key}=(array of ${value.length})`;
+      if (typeof value === 'object') return `${key}={${Object.keys(value).join(',')}}`;
+      return `${key}=(${typeof value})`;
+    });
+  return fields.length > 0 ? fields.join(', ') : '(no other fields)';
+}
+
+/** An event as JSON for the logs, cut at `MAX_LOGGED_EVENT_CHARS`. */
+function eventJson(event: Record<string, unknown>): string {
+  const json = JSON.stringify(event);
+  return json.length > MAX_LOGGED_EVENT_CHARS
+    ? `${json.slice(0, MAX_LOGGED_EVENT_CHARS)}… (cut, ${json.length} characters in all)`
+    : json;
 }
 
 function isEvent(x: unknown): x is IntervalsWebhookEvent {
@@ -65,7 +99,8 @@ export function createIntervalsWebhookHandler(deps: IntervalsWebhookDeps) {
         logWarn(SCOPE, 'Skipping a malformed event');
         continue;
       }
-      logInfo(SCOPE, `${event.type} for athlete ${event.athlete_id}`);
+      logInfo(SCOPE, `${event.type} for athlete ${event.athlete_id}: ${describeEventFields(event)}`);
+      if (isIntervalsWebhookLoggingEnabled()) logInfo(SCOPE, `${event.type} payload: ${eventJson(event)}`);
       await deps.onEvent({ ...event, athlete_id: String(event.athlete_id) });
     }
     return Response.json({ ok: true });

@@ -1,5 +1,13 @@
-import { describe, it, expect, vi } from 'vitest';
-import { createIntervalsWebhookHandler, MAX_BODY_BYTES } from '../../src/webhooks/intervals.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+vi.mock('../../src/utils/logger.js', () => ({ logInfo: vi.fn(), logWarn: vi.fn() }));
+
+import { logInfo } from '../../src/utils/logger.js';
+import {
+  createIntervalsWebhookHandler,
+  describeEventFields,
+  MAX_BODY_BYTES,
+} from '../../src/webhooks/intervals.js';
 
 function post(body: unknown, headers: Record<string, string> = {}) {
   return new Request('http://localhost/webhooks/intervals', {
@@ -74,5 +82,52 @@ describe('createIntervalsWebhookHandler', () => {
     await expect(
       handle(post({ secret: 'hook-secret', events: [{ athlete_id: 'i1', type: 'ACTIVITY_UPLOADED' }] }))
     ).rejects.toThrow('redis down');
+  });
+
+  describe('logging', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.mocked(logInfo).mockClear();
+    });
+
+    const fitness = {
+      athlete_id: 'i1',
+      type: 'FITNESS_UPDATED',
+      timestamp: '2026-12-13T18:00:00Z',
+      records: [{ id: '2026-12-13', ctl: 60 }],
+      athlete: { id: 'i1', name: 'Test' },
+    };
+
+    it('logs each event with a summary of its fields', async () => {
+      const { handle } = setup();
+      await handle(post({ secret: 'hook-secret', events: [fitness] }));
+      expect(logInfo).toHaveBeenCalledWith(
+        'IntervalsWebhook',
+        'FITNESS_UPDATED for athlete i1: timestamp=2026-12-13T18:00:00Z, records=(array of 1), athlete={id,name}'
+      );
+      expect(logInfo).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs each event's full JSON when LOG_INTERVALS_WEBHOOKS is on", async () => {
+      vi.stubEnv('LOG_INTERVALS_WEBHOOKS', 'true');
+      const { handle } = setup();
+      await handle(post({ secret: 'hook-secret', events: [fitness] }));
+      expect(logInfo).toHaveBeenCalledWith('IntervalsWebhook', `FITNESS_UPDATED payload: ${JSON.stringify(fitness)}`);
+    });
+
+    it('cuts a very long payload', async () => {
+      vi.stubEnv('LOG_INTERVALS_WEBHOOKS', 'true');
+      const { handle } = setup();
+      await handle(
+        post({ secret: 'hook-secret', events: [{ athlete_id: 'i1', type: 'ACTIVITY_UPDATED', note: 'x'.repeat(20000) }] })
+      );
+      const line = vi.mocked(logInfo).mock.calls.map((c) => c[1]).find((m) => m.includes('payload'))!;
+      expect(line).toMatch(/… \(cut, \d+ characters in all\)$/);
+      expect(line.length).toBeLessThan(17 * 1024);
+    });
+
+    it('describes an event with no other fields', () => {
+      expect(describeEventFields({ athlete_id: 'i1', type: 'APP_SCOPE_CHANGED' })).toBe('(no other fields)');
+    });
   });
 });
