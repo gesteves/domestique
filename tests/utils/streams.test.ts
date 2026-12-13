@@ -20,6 +20,9 @@ describe('streams utils', () => {
       'power', 'heart_rate', 'speed', 'pace', 'position',
     ]);
     expect(availableChannels(undefined)).toEqual([]);
+    expect(availableChannels(['time', 'stance_time', 'vertical_ratio', 'left_right_balance', 'right_pedal_smoothness', 'core_temperature'])).toEqual([
+      'core_temperature', 'ground_contact_time', 'vertical_ratio', 'left_right_balance', 'pedal_smoothness_right',
+    ]);
   });
 
   describe('resolveStreamWindow', () => {
@@ -87,6 +90,53 @@ describe('streams utils', () => {
     it('labels running cadence in steps', () => {
       expect(buildChannelOutputs('cadence', { type: 'cadence', data: [170, 172, 180, 180] }, buckets, 'Run')[0].unit).toBe('spm');
       expect(buildChannelOutputs('cadence', { type: 'cadence', data: [90, 90, 90, 90] }, buckets, 'Ride')[0].unit).toBe('rpm');
+    });
+
+    it('converts running dynamics from millimeters, ignoring zeros from stops', () => {
+      expect(buildChannelOutputs('ground_contact_time', { type: 'stance_time', data: [260, 0, 250, 270] }, buckets, 'Run')).toEqual([
+        { name: 'ground_contact_time', unit: 'ms', values: [260, 260] },
+      ]);
+      expect(buildChannelOutputs('vertical_oscillation', { type: 'vertical_oscillation', data: [87, 87, 90, 0] }, buckets, 'Run')).toEqual([
+        { name: 'vertical_oscillation', unit: 'cm', values: [8.7, 9] },
+      ]);
+      expect(buildChannelOutputs('step_length', { type: 'step_length', data: [1044, 1044, 0, 0] }, buckets, 'Run')).toEqual([
+        { name: 'step_length', unit: 'm', values: [1.04, null] },
+      ]);
+      runWithUnitPreferences(IMPERIAL, () => {
+        expect(buildChannelOutputs('vertical_oscillation', { type: 'vertical_oscillation', data: [87, 87, 90, 90] }, buckets, 'Run')).toEqual([
+          { name: 'vertical_oscillation', unit: 'in', values: [3.4, 3.5] },
+        ]);
+        expect(buildChannelOutputs('step_length', { type: 'step_length', data: [1044, 1044, 1000, 1000] }, buckets, 'Run')).toEqual([
+          { name: 'step_length', unit: 'ft', values: [3.43, 3.28] },
+        ]);
+      });
+    });
+
+    it("reports pedal balance as the left leg's share, like ground contact balance", () => {
+      // Intervals.icu stores the right leg's share.
+      expect(buildChannelOutputs('left_right_balance', { type: 'left_right_balance', data: [46, 47, 0, 50] }, buckets, 'Ride')).toEqual([
+        { name: 'left_right_balance', unit: '% left', values: [53.5, 50] },
+      ]);
+      expect(buildChannelOutputs('ground_contact_balance', { type: 'stance_time_balance', data: [52, 52.2, 51, 51] }, buckets, 'Run')).toEqual([
+        { name: 'ground_contact_balance', unit: '% left', values: [52.1, 51] },
+      ]);
+      expect(buildChannelOutputs('torque_effectiveness_left', { type: 'left_torque_effectiveness', data: [77, 78, 0, 0] }, buckets, 'Ride')).toEqual([
+        { name: 'torque_effectiveness_left', unit: '%', values: [77.5, null] },
+      ]);
+    });
+
+    it('converts core and skin temperature, and reports respiration rate', () => {
+      runWithUnitPreferences(IMPERIAL, () => {
+        expect(buildChannelOutputs('core_temperature', { type: 'core_temperature', data: [38, 38, 39, 39] }, buckets, 'Ride')).toEqual([
+          { name: 'core_temperature', unit: '°F', values: [100.4, 102.2] },
+        ]);
+      });
+      expect(buildChannelOutputs('skin_temperature', { type: 'skin_temperature', data: [31, 31.4, 32, 32] }, buckets, 'Ride')).toEqual([
+        { name: 'skin_temperature', unit: '°C', values: [31.2, 32] },
+      ]);
+      expect(buildChannelOutputs('respiration_rate', { type: 'respiration', data: [35, 36, 40, 0] }, buckets, 'Ride')).toEqual([
+        { name: 'respiration_rate', unit: 'breaths/min', values: [35.5, 40] },
+      ]);
     });
 
     it('splits position into latitude and longitude', () => {
