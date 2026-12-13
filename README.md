@@ -2,6 +2,10 @@
 
 A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com), [TrainerRoad](https://www.trainerroad.com) and [Garmin Connect](https://connect.garmin.com) to provide unified access to fitness data across all activities and sports.
 
+<img width="2358" height="1564" alt="Screenshot 2026-12-13 at 10-29-39 Last ride - Claude" src="https://github.com/user-attachments/assets/4f52e036-2d20-4b12-8c28-902ae059a0fa" />
+
+<img width="2358" height="1564" alt="Screenshot 2026-12-13 at 10-30-01 Last ride - Claude" src="https://github.com/user-attachments/assets/12bf6ad9-675c-43f1-9f76-270bf9aca001" />
+
 ## Features
 
 - Completed workouts from Intervals.icu with matched Whoop strain and Garmin Training Effect
@@ -16,7 +20,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 - Interactive charts in Claude and other MCP Apps hosts for workouts, training load, best-effort curves and today's summary
 
-**Note:** Workouts imported from Strava can't be analyzed due to API restrictions. Sync them from Zwift, Garmin Connect, Dropbox, etc. instead.
+**Note:** Workouts imported from Strava can't be analyzed due to API restrictions. Sync them from Zwift, Garmin Connect, Dropbox, etc. instead, or use [Strava's own MCP](https://support.strava.com/en-us/articles/15401531-how-do-i-connect-strava-to-an-ai-assistant) as an alternative.
 
 ## Available Tools
 
