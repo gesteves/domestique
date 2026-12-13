@@ -1030,6 +1030,58 @@ describe('IntervalsClient', () => {
       expect(result.gear).toBe('Salsa Journeyman');
     });
 
+    it('summarizes running dynamics, pedaling and CORE streams in one streams call, skipping them in bulk lists', async () => {
+      const activity = {
+        ...mockActivity,
+        avg_lr_balance: 46.45,
+        stream_types: ['time', 'watts', 'stance_time', 'vertical_ratio', 'left_right_balance', 'respiration', 'core_temperature'],
+      };
+      const dynamicsStreams = [
+        { type: 'time', data: [0, 1, 2] },
+        { type: 'stance_time', data: [260, 0, 264] },
+        { type: 'vertical_ratio', data: [8.1, 8.3, 0] },
+        { type: 'left_right_balance', data: [46, 47, 46] },
+        { type: 'respiration', data: [35, 36, 37] },
+        { type: 'core_temperature', data: [38.1, 38.3, 38.4] },
+      ];
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        const body = pathname.endsWith('/streams') && searchParams.getAll('types').includes('stance_time')
+          ? dynamicsStreams
+          : pathname.endsWith('/streams')
+            ? []
+            : pathname.endsWith('/activities')
+              ? [activity]
+              : pathname.startsWith('/api/v1/activity/')
+              ? activity
+              : pathname.endsWith('/sport-settings')
+                ? mockSportSettings
+                : pathname.endsWith('/custom-item')
+                  ? []
+                  : { athlete: { id: 'i12345', timezone: 'UTC' } };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+      const result = await client.getActivity('i113367711');
+
+      const dynamicsCalls = mockFetch.mock.calls.filter(([url]) => new URL(url as string).searchParams.getAll('types').includes('stance_time'));
+      expect(dynamicsCalls).toHaveLength(1);
+      expect(new URL(dynamicsCalls[0][0] as string).searchParams.getAll('types')).toEqual([
+        'time', 'stance_time', 'vertical_ratio', 'left_right_balance', 'respiration', 'core_temperature',
+      ]);
+      expect(result.running_dynamics).toEqual({ ground_contact_time: '262 ms', vertical_ratio: '8.2%' });
+      expect(result.pedaling).toEqual({ balance: { left: '53.5%', right: '46.5%' } });
+      expect(result.average_respiration_rate).toBe('36.0 breaths/min');
+      expect(result.median_core_temperature).toBe('38.3 °C');
+      expect(result.max_core_temperature).toBe('38.4 °C');
+
+      mockFetch.mockClear();
+      const listed = await client.getActivities('2024-12-15', '2024-12-15', undefined, { skipExpensiveCalls: true });
+      expect(listed).toHaveLength(1);
+      expect(listed[0].running_dynamics).toBeUndefined();
+      expect(mockFetch.mock.calls.some(([url]) => (url as string).includes('stance_time'))).toBe(false);
+    });
+
     it('omits gear when its id is not in the gear list', async () => {
       const activity = { ...mockActivity, gear: { id: 'gone' } };
       mockFetch.mockImplementation(async (url: string) => {

@@ -1,6 +1,7 @@
 import type { Period } from '../utils/tz.js';
+import type { RunningDynamics, PedalingMetrics } from '../utils/dynamics-metrics.js';
 
-export type { Period };
+export type { Period, RunningDynamics, PedalingMetrics };
 
 // Normalized activity types across platforms
 export type ActivityType =
@@ -126,6 +127,14 @@ export interface NormalizedWorkout {
   // Heat metrics
   max_heat_strain_index?: number; // Maximum heat strain index during the activity
   median_heat_strain_index?: number; // Median heat strain index during the activity
+
+  // CORE body temperature, respiration, running dynamics and pedaling (detail views)
+  median_core_temperature?: string;
+  max_core_temperature?: string;
+  median_skin_temperature?: string;
+  average_respiration_rate?: string; // e.g., "35.0 breaths/min"
+  running_dynamics?: RunningDynamics;
+  pedaling?: PedalingMetrics;
 
   // Ambient temperature metrics
   min_ambient_temperature?: string; // e.g., "18.0 °C"

@@ -201,6 +201,24 @@ const GarminMatchedDataZ = z.object({
 // it with the fields that need extra per-activity calls (intervals, weather)
 // and is returned by get_workout_details and get_todays_activities.
 
+const LeftRightZ = z.object({
+  left: z.string().optional().describe('Left side'),
+  right: z.string().optional().describe('Right side'),
+});
+
+const RunningDynamicsZ = z.object({
+  ground_contact_time: z.string().optional().describe('Average time each foot spends on the ground per step'),
+  ground_contact_balance: LeftRightZ.optional().describe("Each foot's share of ground contact time; 50/50 is even"),
+  vertical_oscillation: z.string().optional().describe('Average bounce: how far the torso rises and falls each step'),
+  vertical_ratio: z.string().optional().describe('Vertical oscillation as a share of step length; lower is more efficient'),
+});
+
+const PedalingMetricsZ = z.object({
+  balance: LeftRightZ.optional().describe("Each leg's share of power; 50/50 is even"),
+  torque_effectiveness: LeftRightZ.optional().describe('Share of each pedal stroke that drives the pedal forward rather than resisting it; higher is better'),
+  pedal_smoothness: LeftRightZ.optional().describe('Average power over peak power within each pedal stroke; higher means a more even stroke'),
+});
+
 const WorkoutSummaryZ = z.object({
   id: z.string().optional().describe('Unique ID of the completed activity in Intervals.icu'),
   start_time: z.string().optional().describe("Activity start time in the user's local timezone"),
@@ -311,6 +329,12 @@ const WorkoutSummaryZ = z.object({
   heat_zones: z.array(HeatZoneZ).optional().describe('Heat zone objects based on the Heat Strain Index (HSI). Only present when heat strain data from a CORE body temperature sensor is available.'),
   max_heat_strain_index: z.number().optional().describe('Maximum Heat Strain Index (HSI) reached during the activity, recorded by a CORE body temperature sensor'),
   median_heat_strain_index: z.number().optional().describe('Median Heat Strain Index (HSI) throughout the activity, recorded by a CORE body temperature sensor'),
+  median_core_temperature: z.string().optional().describe('Median core body temperature during the activity, recorded by a CORE sensor'),
+  max_core_temperature: z.string().optional().describe('Highest core body temperature during the activity, recorded by a CORE sensor'),
+  median_skin_temperature: z.string().optional().describe('Median skin temperature during the activity, recorded by a CORE sensor'),
+  average_respiration_rate: z.string().optional().describe("Average breathing rate, estimated by the athlete's watch or heart rate strap"),
+  running_dynamics: RunningDynamicsZ.optional().describe('Running form averages, recorded by a running dynamics pod, heart rate strap or watch. Only in detailed views, not history lists'),
+  pedaling: PedalingMetricsZ.optional().describe('Pedaling averages, recorded by dual-sided power meter pedals. Only in detailed views, not history lists'),
 
   min_ambient_temperature: z.string().optional().describe("Minimum ambient temperature during the activity (water for swimming, air otherwise), recorded by the user's watch or bike computer"),
   max_ambient_temperature: z.string().optional().describe('Maximum ambient temperature during the activity'),

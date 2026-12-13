@@ -100,6 +100,7 @@ import {
   calculateTemperatureMetrics,
   parseTemperatureStreams,
 } from '../utils/temperature-metrics.js';
+import { calculateDynamicsMetrics, DYNAMICS_STREAM_TYPES, type DynamicsMetrics } from '../utils/dynamics-metrics.js';
 import { IntervalsApiError, type ErrorContext } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
 import { httpRequestJson, httpRequestVoid } from './http.js';
@@ -534,6 +535,7 @@ interface IntervalsActivity {
 
   // Stream types available for this activity
   stream_types?: string[]; // e.g., ["time", "watts", "heartrate", "temp", "heat_strain_index"]
+  avg_lr_balance?: number | null; // right leg's share of power, as recorded in the FIT file
 
   // Interval summary (from single activity endpoint)
   interval_summary?: string[]; // e.g., ["2x 5m 133w", "3x 10m 202w"]
@@ -2058,6 +2060,23 @@ export class IntervalsClient {
   }
 
   /**
+   * Summarize the activity's running dynamics, pedaling, respiration and CORE
+   * core/skin temperature streams. Empty when it recorded none of them or the
+   * streams can't be read.
+   */
+  private async getActivityDynamicsMetrics(activity: IntervalsActivity): Promise<DynamicsMetrics> {
+    const types = DYNAMICS_STREAM_TYPES.filter((t) => activity.stream_types?.includes(t));
+    if (types.length === 0) return {};
+    try {
+      const streams = await this.getActivityStreams(activity.id, types);
+      return calculateDynamicsMetrics(streams, activity.avg_lr_balance);
+    } catch (error) {
+      logWarn('Intervals', `Couldn't summarize dynamics streams for ${activity.id}`, error);
+      return {};
+    }
+  }
+
+  /**
    * Normalize a raw interval from the API
    */
   private normalizeInterval(
@@ -2921,6 +2940,13 @@ export class IntervalsClient {
       tempMetrics = await this.getActivityTemperatureMetrics(activity.id);
     }
 
+    // Summaries of running dynamics, pedaling, respiration and CORE streams,
+    // from one streams call for whichever of them the activity recorded.
+    let dynamicsMetrics: DynamicsMetrics = {};
+    if (!options?.skipExpensiveCalls) {
+      dynamicsMetrics = await this.getActivityDynamicsMetrics(activity);
+    }
+
     // Fetch notes for this activity
     // Skip if skipExpensiveCalls is true (for bulk operations like activity totals)
     let notes: WorkoutNote[] | undefined;
@@ -3096,6 +3122,12 @@ export class IntervalsClient {
       heat_zones: heatMetrics?.zones,
       max_heat_strain_index: heatMetrics?.max_heat_strain_index,
       median_heat_strain_index: heatMetrics?.median_heat_strain_index,
+      median_core_temperature: dynamicsMetrics.median_core_temperature,
+      max_core_temperature: dynamicsMetrics.max_core_temperature,
+      median_skin_temperature: dynamicsMetrics.median_skin_temperature,
+      average_respiration_rate: dynamicsMetrics.average_respiration_rate,
+      running_dynamics: dynamicsMetrics.running_dynamics,
+      pedaling: dynamicsMetrics.pedaling,
 
       // Conditions: weather (outdoor, single-activity requests), ambient temperature, altitude
       weather_description: weatherDescription,

@@ -12,6 +12,7 @@ import { isStepLikeActivity } from './format-units.js';
 const KM_TO_MILES = 0.621371192;
 const METERS_TO_FEET = 3.2808399;
 const METERS_TO_YARDS = 1.0936133;
+const MM_TO_INCHES = 0.0393700787;
 
 /** Channels the streams tool accepts, in output order. */
 export const STREAM_CHANNELS = [
@@ -25,6 +26,19 @@ export const STREAM_CHANNELS = [
   'distance',
   'temperature',
   'heat_strain_index',
+  'core_temperature',
+  'skin_temperature',
+  'respiration_rate',
+  'ground_contact_time',
+  'ground_contact_balance',
+  'vertical_oscillation',
+  'vertical_ratio',
+  'step_length',
+  'left_right_balance',
+  'torque_effectiveness_left',
+  'torque_effectiveness_right',
+  'pedal_smoothness_left',
+  'pedal_smoothness_right',
   'position',
 ] as const;
 
@@ -45,6 +59,19 @@ export const STREAM_TYPE_BY_CHANNEL: Record<StreamChannel, string> = {
   distance: 'distance',
   temperature: 'temp',
   heat_strain_index: 'heat_strain_index',
+  core_temperature: 'core_temperature',
+  skin_temperature: 'skin_temperature',
+  respiration_rate: 'respiration',
+  ground_contact_time: 'stance_time',
+  ground_contact_balance: 'stance_time_balance',
+  vertical_oscillation: 'vertical_oscillation',
+  vertical_ratio: 'vertical_ratio',
+  step_length: 'step_length',
+  left_right_balance: 'left_right_balance',
+  torque_effectiveness_left: 'left_torque_effectiveness',
+  torque_effectiveness_right: 'right_torque_effectiveness',
+  pedal_smoothness_left: 'left_pedal_smoothness',
+  pedal_smoothness_right: 'right_pedal_smoothness',
   position: 'latlng',
 };
 
@@ -125,14 +152,22 @@ export function buildBuckets(first: number, last: number, points: number): Array
   return buckets;
 }
 
-/** Mean of the recorded (non-null, finite) values in a bucket, or null if there are none. */
-export function bucketMean(data: Array<number | null> | null | undefined, [from, to]: [number, number]): number | null {
+/**
+ * Mean of the recorded (non-null, finite) values in a bucket, or null if there
+ * are none. With `skipZeros`, zeros count as not recorded: running dynamics and
+ * pedaling metrics read 0 whenever the athlete stops or coasts.
+ */
+export function bucketMean(
+  data: Array<number | null> | null | undefined,
+  [from, to]: [number, number],
+  skipZeros = false
+): number | null {
   if (!data) return null;
   let sum = 0;
   let n = 0;
   for (let i = from; i <= to && i < data.length; i++) {
     const v = data[i];
-    if (typeof v === 'number' && Number.isFinite(v)) {
+    if (typeof v === 'number' && Number.isFinite(v) && !(skipZeros && v === 0)) {
       sum += v;
       n++;
     }
@@ -160,6 +195,16 @@ export function buildChannelOutputs(
   const imperial = prefs.system === 'imperial';
   const isSwim = activityType.toLowerCase().includes('swim');
   const mean = (data = stream.data) => buckets.map((b) => bucketMean(data, b));
+  const meanRecorded = () => buckets.map((b) => bucketMean(stream.data, b, true));
+  const celsiusOrFahrenheit = (name: string) => {
+    const fahrenheit = prefs.temperature === 'fahrenheit';
+    return [{
+      name,
+      unit: fahrenheit ? '°F' : '°C',
+      values: mean().map((v) => round(v == null ? null : fahrenheit ? (v * 9) / 5 + 32 : v, 1)),
+    }];
+  };
+  const percent = (name: string, decimals: number) => [{ name, unit: '%', values: meanRecorded().map((v) => round(v, decimals)) }];
 
   switch (channel) {
     case 'power':
@@ -216,16 +261,48 @@ export function buildChannelOutputs(
         values: last.map((v) => round(v == null ? null : (v / 1000) * (imperial ? KM_TO_MILES : 1), 2)),
       }];
     }
-    case 'temperature': {
-      const fahrenheit = prefs.temperature === 'fahrenheit';
-      return [{
-        name: 'temperature',
-        unit: fahrenheit ? '°F' : '°C',
-        values: mean().map((v) => round(v == null ? null : fahrenheit ? (v * 9) / 5 + 32 : v, 1)),
-      }];
-    }
+    case 'temperature':
+    case 'core_temperature':
+    case 'skin_temperature':
+      return celsiusOrFahrenheit(channel);
     case 'heat_strain_index':
       return [{ name: 'heat_strain_index', unit: 'HSI', values: mean().map((v) => round(v, 1)) }];
+    case 'respiration_rate':
+      return [{ name: 'respiration_rate', unit: 'breaths/min', values: meanRecorded().map((v) => round(v, 1)) }];
+    case 'ground_contact_time':
+      return [{ name: 'ground_contact_time', unit: 'ms', values: meanRecorded().map((v) => round(v, 0)) }];
+    case 'ground_contact_balance':
+      // Intervals.icu stores the left foot's share, as Garmin does.
+      return [{ name: 'ground_contact_balance', unit: '% left', values: meanRecorded().map((v) => round(v, 1)) }];
+    case 'vertical_oscillation':
+      // Recorded in millimeters.
+      return [{
+        name: 'vertical_oscillation',
+        unit: imperial ? 'in' : 'cm',
+        values: meanRecorded().map((v) => round(v == null ? null : imperial ? v * MM_TO_INCHES : v / 10, 1)),
+      }];
+    case 'vertical_ratio':
+      return percent('vertical_ratio', 1);
+    case 'step_length':
+      // Recorded in millimeters.
+      return [{
+        name: 'step_length',
+        unit: imperial ? 'ft' : 'm',
+        values: meanRecorded().map((v) => round(v == null ? null : (v / 1000) * (imperial ? METERS_TO_FEET : 1), 2)),
+      }];
+    case 'left_right_balance':
+      // Intervals.icu stores the right leg's share (the FIT file's value);
+      // report the left leg's, like ground contact balance.
+      return [{
+        name: 'left_right_balance',
+        unit: '% left',
+        values: meanRecorded().map((v) => round(v == null ? null : 100 - v, 1)),
+      }];
+    case 'torque_effectiveness_left':
+    case 'torque_effectiveness_right':
+    case 'pedal_smoothness_left':
+    case 'pedal_smoothness_right':
+      return percent(channel, 1);
     case 'position':
       return [
         { name: 'latitude', unit: '°', values: mean(stream.data).map((v) => round(v, 5)) },
