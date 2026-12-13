@@ -18,13 +18,15 @@ export const invite = sqliteTable('invite', {
 
 /**
  * An athlete's own integrations, beyond Intervals.icu. The TrainerRoad feed
- * URL embeds a private token, so it's encrypted with `BETTER_AUTH_SECRET`.
+ * URL embeds a private token and the Garmin personal API key is a credential,
+ * so both are encrypted with `BETTER_AUTH_SECRET`.
  */
 export const userSettings = sqliteTable('user_settings', {
   userId: text('user_id')
     .primaryKey()
     .references(() => user.id, { onDelete: 'cascade' }),
   trainerroadCalendarUrl: text('trainerroad_calendar_url'),
+  garminApiKey: text('garmin_api_key'),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()
     .$defaultFn(() => new Date())

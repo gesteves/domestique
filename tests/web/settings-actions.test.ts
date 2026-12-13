@@ -18,7 +18,10 @@ vi.mock('../../src/web/session.js', () => ({
   currentViewer: async () => session.viewer,
 }));
 
-import { runRoutine, saveRoutine, setRoutinePaused } from '../../src/web/settings-actions.js';
+const garmin = vi.hoisted(() => ({ verifyGarminKey: vi.fn(), forgetGarminToken: vi.fn() }));
+vi.mock('../../src/web/garmin-check.js', () => garmin);
+
+import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, setRoutinePaused } from '../../src/web/settings-actions.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -44,10 +47,11 @@ function form(fields: Record<string, string | string[]>): FormData {
 }
 
 const routines = { get: vi.fn(), update: vi.fn(), create: vi.fn(), setPaused: vi.fn() };
+const settings = { setGarminApiKey: vi.fn() };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  session.web = { routines, invalidate: vi.fn() };
+  session.web = { routines, settings, invalidate: vi.fn() };
   session.viewer = { userId: 'u1', name: 'Ana', principal: { key: 'u1', athleteId: 'i1', isOwner: false } };
 });
 
@@ -108,5 +112,41 @@ describe('admin actions', () => {
 
     expect(directory.removeInvite).toHaveBeenCalledWith('i2');
     expect(invalidate).toHaveBeenCalledWith('user-2');
+  });
+});
+
+describe('Garmin key', () => {
+  const INITIAL = { saved: false, error: null };
+
+  it('asks for a key when the field is blank', async () => {
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '   ' }))).toEqual({ saved: false, error: 'Paste your Garmin API key.' });
+    expect(garmin.verifyGarminKey).not.toHaveBeenCalled();
+  });
+
+  it("doesn't save a key Garmin rejects, or one it couldn't check", async () => {
+    garmin.verifyGarminKey.mockResolvedValue('rejected');
+    expect((await saveGarminApiKey(INITIAL, form({ apiKey: 'bad' }))).error).toMatch(/Garmin didn't accept that key/);
+
+    garmin.verifyGarminKey.mockResolvedValue('unreachable');
+    expect((await saveGarminApiKey(INITIAL, form({ apiKey: 'key' }))).error).toMatch(/Couldn't reach Garmin Connect/);
+
+    expect(settings.setGarminApiKey).not.toHaveBeenCalled();
+  });
+
+  it('saves a trimmed key Garmin accepts, drops the old cached token, and rebuilds the tools', async () => {
+    garmin.verifyGarminKey.mockResolvedValue(null);
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '  good-key  ' }))).toEqual({ saved: true, error: null });
+
+    expect(garmin.verifyGarminKey).toHaveBeenCalledWith('good-key');
+    expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', 'good-key');
+    expect(garmin.forgetGarminToken).toHaveBeenCalledWith('u1');
+    expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
+  });
+
+  it('removes the key and its cached token', async () => {
+    await removeGarminApiKey();
+    expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', null);
+    expect(garmin.forgetGarminToken).toHaveBeenCalledWith('u1');
+    expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
   });
 });

@@ -57,6 +57,13 @@
       "when": 1797111825509,
       "tag": "0007_task_quiet_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797181483685,
+      "tag": "0008_garmin_api_key",
+      "breakpoints": true
     }
   ]
 }

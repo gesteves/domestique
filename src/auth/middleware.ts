@@ -159,6 +159,10 @@ export function getConfig() {
           trainerRoad: process.env.TRAINERROAD_CALENDAR_URL
             ? { calendarUrl: process.env.TRAINERROAD_CALENDAR_URL }
             : null,
+          // Garmin Connect personal API key, for Training Effect and VO2max.
+          garmin: process.env.GARMIN_PERSONAL_API_KEY
+            ? { apiKey: process.env.GARMIN_PERSONAL_API_KEY }
+            : null,
           // The Claude Code routine fired for each new swim, ride, or run,
           // started from the Whoop webhook.
           workoutAnalysis:

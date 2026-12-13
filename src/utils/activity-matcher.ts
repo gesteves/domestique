@@ -76,17 +76,25 @@ function getMatchingTimestamp(workout: NormalizedWorkout): string {
   return workout.start_time;
 }
 
+/** What matching needs from another platform's activity (Whoop, Garmin). */
+interface MatchCandidate {
+  id: string;
+  /** ISO 8601 with a UTC offset or Z */
+  start_time: string;
+  activity_type: ActivityType;
+}
+
 /**
- * Find the best matching Whoop activity for a workout.
+ * Find the best matching Whoop (or Garmin) activity for a workout.
  * Returns high confidence matches only (timestamp within 5 minutes + compatible
  * activity type), choosing the closest start time and preferring an exact type
  * match over an 'Other' wildcard. Optionally excludes already-used activity IDs.
  */
-function findBestMatch(
+function findBestMatch<T extends MatchCandidate>(
   workout: NormalizedWorkout,
-  whoopActivities: StrainActivity[],
+  whoopActivities: T[],
   excludeIds?: Set<string>
-): StrainActivity | null {
+): T | null {
   // Skip matching for unavailable workouts (e.g., Strava-only)
   if (workout.unavailable || !workout.activity_type) {
     return null;
@@ -97,7 +105,7 @@ function findBestMatch(
 
   // Pick the *closest* eligible candidate, preferring an exact type match over
   // an 'Other' wildcard, rather than the first one in list order.
-  let best: StrainActivity | null = null;
+  let best: T | null = null;
   let bestRank: [number, number] | null = null; // [wildcard ? 1 : 0, |Δt| ms]
   for (const activity of whoopActivities) {
     if (excludeIds?.has(activity.id)) continue;
@@ -181,6 +189,31 @@ export function findMatchingWhoopActivity(
   whoopActivities: StrainActivity[]
 ): StrainActivity | null {
   return findBestMatch(workout, whoopActivities);
+}
+
+/**
+ * Find the Garmin Connect activity for an Intervals.icu workout, by the same
+ * rules as {@link findMatchingWhoopActivity}. Zwift and other uploads match
+ * too: Garmin lists them with their own start times.
+ *
+ * A workout's start time carries the athlete's home offset even when it was
+ * recorded elsewhere, so an activity away from home is off by the time zone
+ * difference. When the instants don't match, this compares wall-clock start
+ * times instead, which both platforms keep as recorded.
+ */
+export function findMatchingGarminActivity<T extends MatchCandidate & { local_start_time?: string }>(
+  workout: NormalizedWorkout,
+  garminActivities: T[]
+): T | null {
+  const byInstant = findBestMatch(workout, garminActivities);
+  if (byInstant) return byInstant;
+
+  const offset = /([+-]\d{2}:\d{2}|Z)$/.exec(workout.start_time)?.[1];
+  if (!offset) return null;
+  const byWallClock = garminActivities
+    .filter((a) => a.local_start_time)
+    .map((a) => ({ ...a, start_time: `${a.local_start_time}${offset}`, original: a }));
+  return findBestMatch(workout, byWallClock)?.original ?? null;
 }
 
 /**

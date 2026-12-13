@@ -527,8 +527,8 @@ function signInMode(
     athleteForKey: (key) => users.principalForKey(key),
 
     /**
-     * Intervals.icu uses the athlete's OAuth token; TrainerRoad and Whoop
-     * come from their settings.
+     * Intervals.icu uses the athlete's OAuth token; TrainerRoad, Whoop, and
+     * Garmin come from their settings.
      */
     async toolsConfigFor(athlete) {
       const principal = requireSignedIn(athlete);
@@ -541,6 +541,7 @@ function signInMode(
         intervals: { athleteId: principal.athleteId, accessToken: token },
         whoop: whoopLinked && config.whoop ? { ...config.whoop, tokenScope: scope } : null,
         trainerroad: saved.trainerroadCalendarUrl ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope } : null,
+        garmin: saved.garminApiKey ? { apiKey: saved.garminApiKey, tokenScope: scope } : null,
         settings: {
           routines: new RoutineManager({
             routines,
@@ -626,6 +627,8 @@ function singleUserMode(config: Config, single: NonNullable<Config['single']>): 
         // The owner's Whoop tokens live under the original, unscoped keys.
         whoop: config.whoop ? { ...config.whoop } : null,
         trainerroad: single.trainerRoad ? { calendarUrl: single.trainerRoad.calendarUrl } : null,
+        // The owner's cached Garmin token lives under the original, unscoped key.
+        garmin: single.garmin ? { apiKey: single.garmin.apiKey } : null,
       };
     },
 

@@ -78,6 +78,24 @@ vi.mock('../../src/clients/whoop.js', () => ({
   }),
 }));
 
+vi.mock('../../src/clients/garmin.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/clients/garmin.js')>()),
+  GarminClient: vi.fn().mockImplementation(function () {
+    return {
+      getActivities: vi.fn().mockResolvedValue([
+        {
+          id: '42',
+          start_time: `${today}T14:00:10Z`,
+          activity_type: 'Cycling',
+          training_effect: { aerobic: 3.6, anaerobic: 0, label: 'Tempo', aerobic_benefit: 'Improving tempo', anaerobic_benefit: 'No anaerobic benefit' },
+        },
+      ]),
+      getActivityDetail: vi.fn().mockResolvedValue({ stamina: { start: '93%', end: '70%', min: '68%' }, impact_load: '9.4 km' }),
+      getLatestVO2max: vi.fn().mockResolvedValue({ running: { value: '50.6 mL/kg/min', date: '2024-12-06' } }),
+    };
+  }),
+}));
+
 vi.mock('../../src/clients/trainerroad.js', () => ({
   TrainerRoadClient: vi.fn().mockImplementation(function () {
     return {
@@ -111,6 +129,7 @@ describe('tool output validates against its outputSchema', () => {
       intervals: { accessToken: 'k', athleteId: 'i1' },
       whoop: { accessToken: 'a', refreshToken: 'r', clientId: 'c', clientSecret: 's' },
       trainerroad: { calendarUrl: 'https://example.com/cal.ics' },
+      garmin: { apiKey: 'garmin-key' },
     });
     registry.registerTools(server as unknown as Parameters<typeof registry.registerTools>[0]);
   });
@@ -136,11 +155,14 @@ describe('tool output validates against its outputSchema', () => {
   it('get_todays_activities', async () => {
     const out = await call('get_todays_activities');
     expect(Object.keys(out)).toEqual(expect.arrayContaining(['current_time', 'overview', 'workouts']));
+    const [workout] = (out.workouts as { completed: Array<Record<string, unknown>> }).completed;
+    expect(workout.garmin).toMatchObject({ activity_id: '42', training_effect: { label: 'Tempo' }, stamina: { end: '70%' } });
   });
 
   it('get_athlete_profile', async () => {
     const out = await call('get_athlete_profile');
     expect(out.whoop_body_measurements).toMatchObject({ max_heart_rate: '190 bpm' });
+    expect(out.garmin_vo2max).toEqual({ running: { value: '50.6 mL/kg/min', date: 'Friday, December 6, 2024' } });
   });
 
   it('get_training_load_trends', async () => {

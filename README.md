@@ -1,10 +1,10 @@
 # Domestique
 
-A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com) and [TrainerRoad](https://www.trainerroad.com) to provide unified access to fitness data across all activities and sports.
+A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com), [TrainerRoad](https://www.trainerroad.com) and [Garmin Connect](https://connect.garmin.com) to provide unified access to fitness data across all activities and sports.
 
 ## Features
 
-- Completed workouts from Intervals.icu with matched Whoop strain
+- Completed workouts from Intervals.icu with matched Whoop strain and Garmin Training Effect
 - Recovery, HRV, sleep, and strain from Whoop
 - Planned workouts from TrainerRoad and Intervals.icu
 - Sync TrainerRoad running workouts to Intervals.icu (for Zwift/Garmin)
@@ -25,12 +25,12 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `get_todays_activities` - Today's completed and planned workouts with full per-workout detail, plus race and calendar annotations (sick/injured/holiday/notes).
 
 ### Profile & Settings
-- `get_athlete_profile` - Athlete profile, unit preferences, age, location, seasons, gear, custom wellness fields, and Whoop body measurements.
+- `get_athlete_profile` - Athlete profile, unit preferences, age, location, seasons, gear, custom wellness fields, Whoop body measurements, and Garmin's running and cycling VO2max.
 - `get_sports_settings` - FTP, zones, and thresholds per sport.
 
 ### Historical/Trends
 - `get_strain_history` - Whoop strain, steps, and activities over a date range.
-- `get_activity_history` - Past completed workouts with matched Whoop strain and calendar annotations.
+- `get_activity_history` - Past completed workouts with matched Whoop strain, Garmin Training Effect, and calendar annotations.
 - `get_recovery_trends` - HRV, sleep, and recovery patterns over time.
 - `get_wellness_trends` - Daily Intervals.icu wellness metrics, including custom fields, over a date range, with averages and spread.
 - `get_activity_totals` - Aggregated totals over a date range: duration, distance, training load, zone distributions by sport, and wellness averages, optionally by week, month or year.
@@ -66,7 +66,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ### Analysis
 - `get_training_load_trends` - CTL, ATL, TSB, ramp rate, ACWR, and estimated FTP by sport over time, daily or weekly, projected forward from planned workouts.
-- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, and matched Whoop strain, plus stats for any section of it and power vs. heart rate.
+- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, matched Whoop strain, and Garmin's Training Effect, stamina and running impact, plus stats for any section of it and power vs. heart rate.
 - `get_activity_streams` - Recorded second-by-second data (power, heart rate, cadence, speed, altitude, GPS, and more) for all or part of a workout.
 
 ### Performance Curves
@@ -130,6 +130,9 @@ For Whoop integration:
 For TrainerRoad (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
 - `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL.
 
+For Garmin (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
+- `GARMIN_PERSONAL_API_KEY` - A Garmin Connect [personal API key](https://connect.garmin.com/app/settings/personalApiToken). Adds Garmin's Training Effect to completed workouts (Zwift and other uploads included), stamina and running impact on Garmin recordings, and running and cycling VO2max. Keys expire after the period chosen when creating them.
+
 For the workout analysis routine (single-user mode; needs Whoop and Redis; in sign-in mode, each athlete saves theirs on `/settings`):
 - `WORKOUT_ANALYSIS_ROUTINE_URL` - The fire URL of the Claude Code routine that analyzes a completed workout. Each run starts with a message like `Intervals.icu activity i123 was uploaded.`, followed by the activity's ID, name, sport and start time as JSON.
 - `WORKOUT_ANALYSIS_ROUTINE_TOKEN` - The routine's bearer token.
@@ -147,7 +150,7 @@ For Anthropic API integration:
 - `ANTHROPIC_TOKEN_COUNTER_MODEL` - Optional override for the model used by dev-only debug token counting. Defaults to `claude-haiku-4-5`.
 
 For error reporting (optional):
-- `BUGSNAG_API_KEY` - Reports errors, including upstream API failures (Intervals.icu, Whoop, TrainerRoad, Google), to Bugsnag. API keys and other credentials in request URLs are redacted.
+- `BUGSNAG_API_KEY` - Reports errors, including upstream API failures (Intervals.icu, Whoop, TrainerRoad, Garmin, Google), to Bugsnag. API keys and other credentials in request URLs are redacted.
 
 ### Sign-in mode
 
@@ -159,7 +162,7 @@ Everyone signs in with Intervals.icu, the owner included, and MCP connectors aut
 
 The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
 
-On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
+On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL and Garmin personal API key, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
 
 | Trigger | Runs |
 |---|---|
@@ -169,7 +172,7 @@ On `/settings`, each athlete copies the connector URL, sees and disconnects the 
 
 Claude can manage tasks too, through the routine tools above. A task Claude adds has no trigger URL or token, since tools never see them: Claude gives you a link to the task's page (`/settings/tasks/<id>`), and the task doesn't run until you paste them there.
 
-Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can have quiet hours, in the athlete's Intervals.icu time zone: a trigger then doesn't start it, though the same trigger after they end still does (Whoop scoring the recovery again, say). Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, and when each task last ran or why it didn't. The feed URL and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
+Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can have quiet hours, in the athlete's Intervals.icu time zone: a trigger then doesn't start it, though the same trigger after they end still does (Whoop scoring the recovery again, say). Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, the latest Garmin activity, and when each task last ran or why it didn't. The feed URL, Garmin key and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
 
 ### Whoop
 

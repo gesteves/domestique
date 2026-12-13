@@ -81,6 +81,7 @@ describe('auth/middleware', () => {
     'REDIS_URL',
     'INTERVALS_WEBHOOK_SECRET',
     'TRAINERROAD_CALENDAR_URL',
+    'GARMIN_PERSONAL_API_KEY',
     'WORKOUT_ANALYSIS_ROUTINE_URL',
     'WORKOUT_ANALYSIS_ROUTINE_TOKEN',
     'PORT',
@@ -194,6 +195,7 @@ describe('auth/middleware', () => {
         MCP_AUTH_TOKEN: 'mcp-token',
         INTERVALS_API_KEY: 'api-key',
         TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/calendar/ical/x',
+        GARMIN_PERSONAL_API_KEY: 'garmin-key',
         WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire',
         WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
       });
@@ -204,6 +206,7 @@ describe('auth/middleware', () => {
       useEnv(
         {
           TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/calendar/ical/x',
+          GARMIN_PERSONAL_API_KEY: 'garmin-key',
           WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire',
           WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
         },
@@ -216,6 +219,7 @@ describe('auth/middleware', () => {
         mcpAuthToken: 'mcp-token',
         intervalsApiKey: 'api-key',
         trainerRoad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
+        garmin: { apiKey: 'garmin-key' },
         workoutAnalysis: { url: 'https://api.anthropic.com/v1/claude_code/routines/x/fire', token: 'routine-token' },
       });
     });
