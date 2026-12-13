@@ -293,7 +293,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   }
 
   // Intervals.icu webhook receiver (sign-in mode): ACTIVITY_UPLOADED starts
-  // the athlete's activity routines.
+  // the athlete's activity routines; other event types are only logged.
   let intervalsWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   if (config.intervalsWebhookSecret && web) {
     const { directory } = web;
@@ -305,7 +305,6 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           // The athlete changed or removed Domestique's access in
           // Intervals.icu. Drop their cached tools so the next request reads
           // their token afresh; /settings checks the access itself.
-          logInfo('IntervalsWebhook', `App scope changed for athlete ${event.athlete_id}: ${describeEventFields(event)}`);
           const principal = await directory.principalForAthlete(event.athlete_id);
           if (principal) web.invalidate(principal.key);
           return;
@@ -669,21 +668,6 @@ function challengeResponse(error: unknown): Response {
   }
   logError('Auth', 'Access token verification failed', error);
   return Response.json({ error: 'Internal server error' }, { status: 500 });
-}
-
-/**
- * An Intervals.icu event's other top-level fields, for logs: scalars as
- * `key=value` (cut short), anything else by name only.
- */
-function describeEventFields(event: Record<string, unknown>): string {
-  const fields = Object.entries(event)
-    .filter(([key]) => key !== 'athlete_id' && key !== 'type')
-    .map(([key, value]) =>
-      value === null || ['string', 'number', 'boolean'].includes(typeof value)
-        ? `${key}=${String(value).slice(0, 200)}`
-        : `${key}=(${Array.isArray(value) ? 'array' : typeof value})`
-    );
-  return fields.length > 0 ? fields.join(', ') : '(no other fields)';
 }
 
 const APP_KEY = Symbol.for('domestique.app');
