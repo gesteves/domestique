@@ -80,7 +80,6 @@ interface GarminSearchActivity {
   activityId: number;
   activityName?: string | null;
   startTimeGMT?: string;
-  startTimeLocal?: string;
   activityType?: { typeKey?: string };
   isParent?: boolean;
   aerobicTrainingEffect?: number | null;
@@ -120,8 +119,6 @@ export interface GarminActivity {
   name?: string;
   /** ISO 8601 in UTC, comparable with Intervals.icu start times */
   start_time: string;
-  /** Wall-clock start where the activity happened, YYYY-MM-DDTHH:mm:ss */
-  local_start_time?: string;
   activity_type: ActivityType;
   training_effect?: GarminTrainingEffect;
 }
@@ -369,7 +366,6 @@ function normalizeSearchActivity(raw: GarminSearchActivity): GarminActivity | nu
     id: String(raw.activityId),
     ...(raw.activityName ? { name: raw.activityName } : {}),
     start_time: `${raw.startTimeGMT.replace(' ', 'T')}Z`,
-    ...(raw.startTimeLocal ? { local_start_time: raw.startTimeLocal.replace(' ', 'T') } : {}),
     activity_type: GARMIN_TYPE_MAP[typeKey] ?? normalizeActivityType(typeKey),
     ...(trainingEffect ? { training_effect: trainingEffect } : {}),
   };

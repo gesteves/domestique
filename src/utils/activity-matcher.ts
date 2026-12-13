@@ -195,25 +195,12 @@ export function findMatchingWhoopActivity(
  * Find the Garmin Connect activity for an Intervals.icu workout, by the same
  * rules as {@link findMatchingWhoopActivity}. Zwift and other uploads match
  * too: Garmin lists them with their own start times.
- *
- * A workout's start time carries the athlete's home offset even when it was
- * recorded elsewhere, so an activity away from home is off by the time zone
- * difference. When the instants don't match, this compares wall-clock start
- * times instead, which both platforms keep as recorded.
  */
-export function findMatchingGarminActivity<T extends MatchCandidate & { local_start_time?: string }>(
+export function findMatchingGarminActivity<T extends MatchCandidate>(
   workout: NormalizedWorkout,
   garminActivities: T[]
 ): T | null {
-  const byInstant = findBestMatch(workout, garminActivities);
-  if (byInstant) return byInstant;
-
-  const offset = /([+-]\d{2}:\d{2}|Z)$/.exec(workout.start_time)?.[1];
-  if (!offset) return null;
-  const byWallClock = garminActivities
-    .filter((a) => a.local_start_time)
-    .map((a) => ({ ...a, start_time: `${a.local_start_time}${offset}`, original: a }));
-  return findBestMatch(workout, byWallClock)?.original ?? null;
+  return findBestMatch(workout, garminActivities);
 }
 
 /**
