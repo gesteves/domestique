@@ -968,7 +968,7 @@ describe('IntervalsClient', () => {
         device_name: 'Garmin Edge 840',
         tags: ['race-sim'],
         FormScore: 40, // mapped field: stays out of custom_fields
-        WhoopWorkoutStrain: 14.567,
+        WhoopWorkoutStrain: 14.567, // Domestique's Whoop copy: stays out (tools read Whoop live)
         GutFeel: 'good',
         Undefined: 3, // no definition: left out
       };
@@ -1003,10 +1003,7 @@ describe('IntervalsClient', () => {
       expect(result.device).toBe('Garmin Edge 840');
       expect(result.tags).toEqual(['race-sim']);
       expect(result.form_score).toBe(40);
-      expect(result.custom_fields).toEqual([
-        { name: 'Whoop Strain', value: 14.57 },
-        { name: 'Gut Feel', value: 'good' },
-      ]);
+      expect(result.custom_fields).toEqual([{ name: 'Gut Feel', value: 'good' }]);
     });
 
     it('resolves an activity gear id to its name from the gear list', async () => {
@@ -2990,9 +2987,11 @@ describe('IntervalsClient', () => {
         '/custom-item': [
           { id: 1, type: 'INPUT_FIELD', name: 'Caffeine', content: { code: 'Caffeine', units: 'mg' } },
           { id: 2, type: 'ACTIVITY_FIELD', name: 'Gut Feel', content: { code: 'GutFeel' } },
+          { id: 3, type: 'INPUT_FIELD', name: 'Whoop Recovery', content: { code: 'WhoopRecovery', units: '%' } },
         ],
         '/wellness': [
-          { id: '2024-12-14', weight: 74.5, Caffeine: 200, CoreHeatAdaptationScore: 40 },
+          // WhoopRecovery is Domestique's Whoop copy: stays out (tools read Whoop live)
+          { id: '2024-12-14', weight: 74.5, Caffeine: 200, CoreHeatAdaptationScore: 40, WhoopRecovery: 82 },
         ],
       });
 

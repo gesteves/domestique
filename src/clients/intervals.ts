@@ -105,6 +105,7 @@ import { IntervalsApiError, type ErrorContext } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
 import { httpRequestJson, httpRequestVoid } from './http.js';
 import { logApiCall, logWarn } from '../utils/logger.js';
+import { WHOOP_FIELD_CODES } from '../webhooks/whoop-fields.js';
 import { memoize } from '../utils/memo.js';
 import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js';
 import { subDays, format, parseISO } from 'date-fns';
@@ -1279,12 +1280,14 @@ export class IntervalsClient {
   /**
    * Get the athlete's custom wellness fields (custom items of type
    * INPUT_FIELD) with the code they're stored under on wellness records.
+   * Leaves out the Whoop sync's copies (see {@link WHOOP_FIELD_CODES}), so
+   * the tools neither show nor write them.
    */
   async getWellnessCustomFields(): Promise<CustomFieldDefinition[]> {
     const items = await this.fetchCustomItemsCached();
     return items.flatMap((item) => {
       const code = item.content?.code;
-      if (item.type !== 'INPUT_FIELD' || typeof code !== 'string' || !code || !item.name) return [];
+      if (item.type !== 'INPUT_FIELD' || typeof code !== 'string' || !code || !item.name || WHOOP_FIELD_CODES.has(code)) return [];
       const units = item.content?.units;
       return [{ code, name: item.name, ...(typeof units === 'string' && units.trim() ? { units: units.trim() } : {}) }];
     });
@@ -1326,15 +1329,17 @@ export class IntervalsClient {
 
   /**
    * Get the athlete's custom activity fields (type ACTIVITY_FIELD) with the
-   * code they're stored under on activities. Memoized; returns [] on error so
-   * activity normalization never fails because of it.
+   * code they're stored under on activities. Leaves out the Whoop sync's
+   * copies (see {@link WHOOP_FIELD_CODES}), so the tools neither show nor
+   * write them. Memoized; returns [] on error so activity normalization never
+   * fails because of it.
    */
   async getActivityCustomFields(): Promise<CustomFieldDefinition[]> {
     try {
       const items = await this.fetchCustomItemsCached();
       return items.flatMap((item) => {
         const code = item.content?.code;
-        if (item.type !== 'ACTIVITY_FIELD' || typeof code !== 'string' || !code || !item.name) return [];
+        if (item.type !== 'ACTIVITY_FIELD' || typeof code !== 'string' || !code || !item.name || WHOOP_FIELD_CODES.has(code)) return [];
         const units = item.content?.units;
         return [{ code, name: item.name, ...(typeof units === 'string' && units.trim() ? { units: units.trim() } : {}) }];
       });

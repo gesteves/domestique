@@ -96,3 +96,11 @@ export const WHOOP_FIELDS: readonly WhoopField[] = [
     },
   },
 ];
+
+/**
+ * Codes of the fields the Whoop sync writes, for the athlete to see in
+ * Intervals.icu. Domestique's tools read Whoop live, so they neither show
+ * nor write these copies: a copy can be stale (Whoop rescored a workout
+ * after the sync gave up) and would show the same metric twice.
+ */
+export const WHOOP_FIELD_CODES: ReadonlySet<string> = new Set(WHOOP_FIELDS.map((f) => f.code));
