@@ -91,7 +91,7 @@ import {
   formatHydration,
 } from '../utils/format-units.js';
 import { getTodayInTimezone, addDaysToYMD, buildPeriod } from '../utils/tz.js';
-import { localStringToISO8601WithTimezone } from '../utils/date-formatting.js';
+import { formatToISO8601WithTimezone, localStringToISO8601WithTimezone } from '../utils/date-formatting.js';
 import {
   calculateHeatMetrics,
   parseHeatStrainStreams,
@@ -1002,6 +1002,18 @@ export function estimatedFtpBySport(
       return { sport: sport === 'other' ? info.type! : sport, eftp: formatPower(info.eftp!) };
     });
   return rows.length > 0 ? rows : undefined;
+}
+
+/**
+ * When an activity started, in the athlete's timezone. `start_date` is the
+ * true instant; `start_date_local` is the clock where it was recorded, which
+ * is off by the time difference for an activity away from home (a ride in
+ * Portland for an athlete in Denver), so it's only the fallback.
+ */
+function activityStartTime(activity: Pick<IntervalsActivity, 'start_date' | 'start_date_local'>, timezone: string): string {
+  return activity.start_date
+    ? formatToISO8601WithTimezone(activity.start_date, timezone)
+    : localStringToISO8601WithTimezone(activity.start_date_local, timezone);
 }
 
 /**
@@ -2833,7 +2845,7 @@ export class IntervalsClient {
       const timezone = await this.getAthleteTimezone();
       return {
         id: activity.id,
-        start_time: localStringToISO8601WithTimezone(activity.start_date_local, timezone),
+        start_time: activityStartTime(activity, timezone),
         // The stub still carries the type and name, which is enough to bucket
         // it by sport (e.g. in activity totals).
         ...(activity.type ? { activity_type: normalizeActivityType(activity.type) } : {}),
@@ -3008,7 +3020,7 @@ export class IntervalsClient {
     return {
       // Identity
       id: activity.id,
-      start_time: localStringToISO8601WithTimezone(activity.start_date_local, timezone),
+      start_time: activityStartTime(activity, timezone),
       activity_type: activity.type ? normalizeActivityType(activity.type) : 'Other',
       name: activity.name,
       description: activity.description,

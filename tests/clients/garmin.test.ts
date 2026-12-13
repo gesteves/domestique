@@ -32,7 +32,6 @@ const ZWIFT_RIDE = {
   activityId: 111,
   activityName: 'Zwift - TrainerRoad: Geiger',
   startTimeGMT: '2026-11-21 23:01:13',
-  startTimeLocal: '2026-11-21 16:01:13',
   activityType: { typeKey: 'virtual_ride' },
   isParent: false,
   aerobicTrainingEffect: 4.999999,
@@ -175,7 +174,6 @@ describe('GarminClient', () => {
           id: '111',
           name: 'Zwift - TrainerRoad: Geiger',
           start_time: '2026-11-21T23:01:13Z',
-          local_start_time: '2026-11-21T16:01:13',
           activity_type: 'Cycling',
           training_effect: {
             aerobic: 5,

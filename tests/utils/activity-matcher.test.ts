@@ -383,20 +383,4 @@ describe('findMatchingGarminActivity', () => {
     const garmin = [{ id: 'g1', start_time: '2026-11-21T23:01:13Z', activity_type: 'Cycling' as const }];
     expect(findMatchingGarminActivity(workout('2026-11-21T16:01:13-07:00', 'Cycling'), garmin)?.id).toBe('g1');
   });
-
-  it("falls back to wall-clock time for an activity recorded outside the athlete's home time zone", () => {
-    // A run in Portland (UTC-8) for an athlete whose Intervals.icu time zone is Mountain (UTC-7).
-    const garmin = [
-      { id: 'g1', start_time: '2026-12-06T15:07:13Z', local_start_time: '2026-12-06T07:07:13', activity_type: 'Running' as const },
-    ];
-    const match = findMatchingGarminActivity(workout('2026-12-06T07:07:13-07:00'), garmin);
-    expect(match).toBe(garmin[0]);
-  });
-
-  it('still requires a compatible sport on the wall-clock fallback', () => {
-    const garmin = [
-      { id: 'g1', start_time: '2026-12-06T15:07:13Z', local_start_time: '2026-12-06T07:07:13', activity_type: 'Cycling' as const },
-    ];
-    expect(findMatchingGarminActivity(workout('2026-12-06T07:07:13-07:00'), garmin)).toBeNull();
-  });
 });

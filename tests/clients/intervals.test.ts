@@ -1030,6 +1030,31 @@ describe('IntervalsClient', () => {
       expect(result.gear).toBe('Salsa Journeyman');
     });
 
+    it("gives an activity recorded away from home its true start, in the athlete's timezone", async () => {
+      // A Peloton ride in Portland (PST) for an athlete in Denver (MST): the
+      // local clock read 5:38, but it started at 6:38 Denver time.
+      const activity = { ...mockActivity, start_date_local: '2026-12-05T05:38:07', start_date: '2026-12-05T13:38:07Z' };
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname } = new URL(url);
+        const body = pathname.endsWith('/activities')
+          ? [activity]
+          : pathname.endsWith('/streams')
+            ? []
+            : pathname.startsWith('/api/v1/activity/')
+              ? activity
+              : pathname.endsWith('/sport-settings')
+                ? mockSportSettings
+                : pathname.endsWith('/custom-item')
+                  ? []
+                  : { athlete: { id: 'i12345', timezone: 'America/Denver' } };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+      expect((await client.getActivity('i220970244')).start_time).toBe('2026-12-05T06:38:07-07:00');
+      const [listed] = await client.getActivities('2026-12-05', '2026-12-05', undefined, { skipExpensiveCalls: true });
+      expect(listed.start_time).toBe('2026-12-05T06:38:07-07:00');
+    });
+
     it('summarizes running dynamics, pedaling and CORE streams in one streams call, skipping them in bulk lists', async () => {
       const activity = {
         ...mockActivity,
