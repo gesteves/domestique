@@ -2,6 +2,7 @@ import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { baselineRange, fetchWellnessStats } from '../utils/wellness-stats.js';
 import { IntervalsClient } from '../clients/intervals.js';
+import type { GarminClient } from '../clients/garmin.js';
 import { WhoopClient } from '../clients/whoop.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { GoogleWeatherClient } from '../clients/google-weather.js';
@@ -13,7 +14,7 @@ import { GoogleTimezoneClient } from '../clients/google-timezone.js';
 import { fromZonedTime } from 'date-fns-tz';
 import { parseDateRangeInTimezone, getTodayInTimezone, parseDateStringInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
 import { getCurrentTimeInTimezone } from '../utils/date-formatting.js';
-import { DOMESTIQUE_TAG, enrichWorkoutsWithWhoop, fetchAndMergePlannedWorkouts, withZoneTimesOnly } from '../utils/workout-utils.js';
+import { DOMESTIQUE_TAG, enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { assembleLocationForecast, assembleFutureLocationForecast, compactLocationForecast, dailyForecastSummary } from '../utils/weather.js';
@@ -84,7 +85,8 @@ export class CurrentTools {
     private googlePollen: GooglePollenClient | null = null,
     private googleElevation: GoogleElevationClient | null = null,
     private googleGeocoding: GoogleGeocodingClient | null = null,
-    private googleTimezone: GoogleTimezoneClient | null = null
+    private googleTimezone: GoogleTimezoneClient | null = null,
+    private garmin: GarminClient | null = null
   ) {}
 
   /**
@@ -430,8 +432,14 @@ export class CurrentTools {
       opts?.skipExpensiveCalls ? { skipExpensiveCalls: true } : undefined
     );
 
-    // Enrich with matched Whoop data
-    const enrichedWorkouts = await enrichWorkoutsWithWhoop(workouts, this.whoop, today, today);
+    // Enrich with matched Whoop strain and Garmin Training Effect
+    const enrichedWorkouts = await enrichCompletedWorkouts(
+      workouts,
+      { whoop: this.whoop, garmin: this.garmin },
+      today,
+      today,
+      { garminDetail: !opts?.skipExpensiveCalls }
+    );
 
     return {
       current_time: currentDateTime,
@@ -635,16 +643,23 @@ export class CurrentTools {
           return null;
         });
     const whoop = this.whoop;
-    const [profile, whoopBody, seasons, gear, wellnessFields] = await Promise.all([
+    const garmin = this.garmin;
+    const [profile, whoopBody, seasons, gear, wellnessFields, garminVO2max] = await Promise.all([
       this.intervals.getAthleteProfile(),
       whoop ? optional('Whoop body measurements', () => whoop.getBodyMeasurements()) : Promise.resolve(null),
       optional('seasons', () => this.intervals.getSeasons()),
       optional('gear', () => this.intervals.getGear()),
       optional('custom wellness fields', () => this.intervals.getWellnessCustomFields()),
+      garmin
+        ? optional('Garmin VO2max', async () =>
+            garmin.getLatestVO2max(getTodayInTimezone(await this.intervals.getAthleteTimezone()))
+          )
+        : Promise.resolve(null),
     ]);
     return {
       ...profile,
       ...(whoopBody ? { whoop_body_measurements: whoopBody } : {}),
+      ...(garminVO2max && Object.keys(garminVO2max).length > 0 ? { garmin_vo2max: garminVO2max } : {}),
       ...(seasons?.length ? { seasons } : {}),
       ...(gear?.length ? { gear } : {}),
       ...(wellnessFields?.length

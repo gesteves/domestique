@@ -4,6 +4,7 @@ import {
   IntervalsClient,
   WhoopClient,
   TrainerRoadClient,
+  GarminClient,
   GoogleWeatherClient,
   GoogleAirQualityClient,
   GooglePollenClient,
@@ -103,7 +104,7 @@ import { viewUri, type ViewName } from './views.js';
 import { formatResponseDates } from '../utils/date-formatting.js';
 import { type HintGenerator, generateHints } from '../utils/hints.js';
 import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.js';
-import type { CreateWorkoutInput, IntervalsConfig, TrainerRoadConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput, WhoopConfig } from '../types/index.js';
+import type { CreateWorkoutInput, GarminConfig, IntervalsConfig, TrainerRoadConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput, WhoopConfig } from '../types/index.js';
 import {
   trainerroadSyncHint,
   activityHistoryHints,
@@ -274,6 +275,7 @@ export interface ToolsConfig {
   intervals: IntervalsConfig;
   whoop?: WhoopConfig | null;
   trainerroad?: TrainerRoadConfig | null;
+  garmin?: GarminConfig | null;
   googleWeather?: { apiKey: string } | null;
   googleAirQuality?: { apiKey: string } | null;
   googlePollen?: { apiKey: string } | null;
@@ -306,6 +308,7 @@ export class ToolRegistry {
     const trainerroadClient = config.trainerroad
       ? new TrainerRoadClient(config.trainerroad)
       : null;
+    const garminClient = config.garmin ? new GarminClient(config.garmin) : null;
     const googleWeatherClient = config.googleWeather
       ? new GoogleWeatherClient(config.googleWeather)
       : null;
@@ -342,9 +345,10 @@ export class ToolRegistry {
       googlePollenClient,
       googleElevationClient,
       googleGeocodingClient,
-      googleTimezoneClient
+      googleTimezoneClient,
+      garminClient
     );
-    this.historicalTools = new HistoricalTools(intervalsClient, whoopClient, trainerroadClient);
+    this.historicalTools = new HistoricalTools(intervalsClient, whoopClient, trainerroadClient, garminClient);
     this.planningTools = new PlanningTools(intervalsClient, trainerroadClient);
     this.settingsTools = config.settings ? new SettingsTools(config.settings, whoopClient) : null;
   }
@@ -411,7 +415,7 @@ export class ToolRegistry {
     register({
       name: 'get_todays_summary',
       title: "Today's Summary",
-      description: `One-shot snapshot of the user's status today, grouped by question: \`overview\` (training phase, races, calendar annotations, planned vs. completed workout counts and TSS), \`readiness\` (Whoop recovery and sleep alongside Intervals.icu wellness, with a 42-day \`baseline\` of HRV, resting HR and sleep to judge today against), \`load\` (CTL/ATL/TSB and Whoop day strain), \`workouts\` (planned and completed, with matched Whoop strain), and a compact \`weather\` forecast for the user's configured locations. \`data_status\` explains any missing section (not configured, fetch failed, or no data yet). Always prefer this for any "today's" data question — recovery, sleep, strain, workouts, or readiness — over assembling the same picture from individual tools. Completed workouts come in the list shape; call \`get_workout_details\` (or the today's-activities tool) for intervals, notes, and weather. State changes throughout the day, so re-call rather than relying on a previous response. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE}`,
+      description: `One-shot snapshot of the user's status today, grouped by question: \`overview\` (training phase, races, calendar annotations, planned vs. completed workout counts and TSS), \`readiness\` (Whoop recovery and sleep alongside Intervals.icu wellness, with a 42-day \`baseline\` of HRV, resting HR and sleep to judge today against), \`load\` (CTL/ATL/TSB and Whoop day strain), \`workouts\` (planned and completed, with matched Whoop strain and Garmin Training Effect), and a compact \`weather\` forecast for the user's configured locations. \`data_status\` explains any missing section (not configured, fetch failed, or no data yet). Always prefer this for any "today's" data question — recovery, sleep, strain, workouts, or readiness — over assembling the same picture from individual tools. Completed workouts come in the list shape; call \`get_workout_details\` (or the today's-activities tool) for intervals, notes, and weather. State changes throughout the day, so re-call rather than relying on a previous response. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE}`,
       inputSchema: {},
       outputSchema: schemas.todaysSummaryOutputSchema,
       annotations: READ_ONLY,
@@ -435,7 +439,7 @@ export class ToolRegistry {
     register({
       name: 'get_todays_activities',
       title: "Today's Activities",
-      description: `Today's activity-and-event data only: the same \`overview\` and \`workouts\` blocks as the today's-snapshot tool, but with full per-activity detail on completed workouts (intervals, notes, weather, zones, heat zones) and matched Whoop strain. Races are single-discipline races from Intervals.icu and triathlons from the TrainerRoad calendar; annotations are sickness, injury, holiday, and freeform notes from Intervals.icu and TrainerRoad overlapping today. Use this when the user asks specifically about today's training and you need that per-workout depth but not recovery, sleep, wellness, fitness, or weather. Pass \`type\` to narrow to a single event category ('workouts' or 'races'). Re-call as the day progresses; cached results go stale. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE}`,
+      description: `Today's activity-and-event data only: the same \`overview\` and \`workouts\` blocks as the today's-snapshot tool, but with full per-activity detail on completed workouts (intervals, notes, weather, zones, heat zones), matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected. Races are single-discipline races from Intervals.icu and triathlons from the TrainerRoad calendar; annotations are sickness, injury, holiday, and freeform notes from Intervals.icu and TrainerRoad overlapping today. Use this when the user asks specifically about today's training and you need that per-workout depth but not recovery, sleep, wellness, fitness, or weather. Pass \`type\` to narrow to a single event category ('workouts' or 'races'). Re-call as the day progresses; cached results go stale. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE}`,
       inputSchema: {
         type: z.enum(['workouts', 'races']).optional().describe("Filter to a single event type. Omit to return all event types."),
       },
@@ -449,7 +453,7 @@ export class ToolRegistry {
     register({
       name: 'get_athlete_profile',
       title: 'Athlete Profile',
-      description: `Returns the athlete's static profile from Intervals.icu — name, location, timezone, gender, date of birth, age, unit preferences, season start dates, gear with lifetime totals, and custom wellness fields — plus Whoop's height, weight, and max HR when Whoop is connected. Useful for personalizing references to the user (e.g., distinguishing their workout notes from a coach's), framing age-relative fitness or HR zones, and confirming the unit system in use. Domestique already formats every unit-bearing field server-side per the athlete's preferences, so do not re-convert returned values unless asked.`,
+      description: `Returns the athlete's static profile from Intervals.icu — name, location, timezone, gender, date of birth, age, unit preferences, season start dates, gear with lifetime totals, and custom wellness fields — plus Whoop's height, weight, and max HR when Whoop is connected, and Garmin's latest running and cycling VO2max estimates when Garmin is connected. Useful for personalizing references to the user (e.g., distinguishing their workout notes from a coach's), framing age-relative fitness or HR zones, and confirming the unit system in use. Domestique already formats every unit-bearing field server-side per the athlete's preferences, so do not re-convert returned values unless asked.`,
       inputSchema: {},
       outputSchema: schemas.athleteProfileOutputSchema,
       annotations: READ_ONLY,
@@ -492,7 +496,7 @@ export class ToolRegistry {
     register({
       name: 'get_activity_history',
       title: 'Activity History',
-      description: `Completed workouts and fitness activities in a past date range, with comprehensive summary metrics and matched Whoop strain. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. **Never** pass today's date — past dates only. ${STRAVA_LIMITATION_NOTE}`,
+      description: `Completed workouts and fitness activities in a past date range, with comprehensive summary metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. **Never** pass today's date — past dates only. ${STRAVA_LIMITATION_NOTE}`,
       inputSchema: {
         oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago"). Cannot be today.'),
         newest: z.string().optional().describe('End date (defaults to yesterday). Cannot be today.'),
@@ -509,7 +513,7 @@ export class ToolRegistry {
     register({
       name: 'get_workout_details',
       title: 'Workout Details',
-      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/HR/cadence, interval groups, athlete and coach notes, weather, power/pace/HR/heat zones, and matched Whoop strain — all in one call. Activity IDs are surfaced anywhere completed workouts are listed (past-range history queries, today's-snapshot tools, etc.). Returns substantially more data than a history list entry, so call only when the user wants depth on a specific workout. For a stretch that isn't an interval (a climb, the last 20 minutes), pass \`from_minute\`/\`to_minute\` or \`last_minutes\` to get \`segment\` stats for it; set \`include_power_hr\` for the power-to-HR ratio per half and decoupling. For second-by-second data, use \`get_activity_streams\`. ${STRAVA_LIMITATION_NOTE}`,
+      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/HR/cadence, interval groups, athlete and coach notes, weather, power/pace/HR/heat zones, matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected — all in one call. Activity IDs are surfaced anywhere completed workouts are listed (past-range history queries, today's-snapshot tools, etc.). Returns substantially more data than a history list entry, so call only when the user wants depth on a specific workout. For a stretch that isn't an interval (a climb, the last 20 minutes), pass \`from_minute\`/\`to_minute\` or \`last_minutes\` to get \`segment\` stats for it; set \`include_power_hr\` for the power-to-HR ratio per half and decoupling. For second-by-second data, use \`get_activity_streams\`. ${STRAVA_LIMITATION_NOTE}`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID (e.g., "i111325719")'),
         from_minute: z.number().min(0).optional().describe('Also return stats for a section of the workout starting at this minute'),

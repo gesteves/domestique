@@ -166,6 +166,31 @@ const WhoopMatchedDataZ = z.object({
 }).passthrough();
 
 // ============================================
+// Garmin matched data (embedded in workouts)
+// ============================================
+
+const GarminTrainingEffectZ = z.object({
+  aerobic: z.number().optional().describe("Garmin's aerobic Training Effect (0-5): 0-0.9 no benefit, 1-1.9 minor, 2-2.9 maintaining, 3-3.9 improving, 4-4.9 highly improving, 5 overreaching"),
+  anaerobic: z.number().optional().describe("Garmin's anaerobic Training Effect, on the same 0-5 scale as aerobic"),
+  label: z.string().optional().describe("Garmin's call on the session's primary benefit (e.g. Recovery, Aerobic Base, Tempo, Lactate Threshold, VO2 Max, Anaerobic Capacity, Sprint)"),
+  aerobic_benefit: z.string().optional().describe("Garmin's one-line reading of the aerobic effect (e.g. Highly impacting tempo)"),
+  anaerobic_benefit: z.string().optional().describe("Garmin's one-line reading of the anaerobic effect"),
+}).passthrough();
+
+const GarminMatchedDataZ = z.object({
+  activity_id: z.string().describe('Garmin Connect activity ID of the match. For a multisport race, the ID of this leg'),
+  training_effect: GarminTrainingEffectZ.optional().describe("Garmin's Training Effect: its own estimate, from heart rate against Garmin's profile of the athlete, of what the session trained. Computed for uploads (Zwift, other apps) as well as Garmin recordings. Independent of Intervals.icu load and TSS, and it tops out at 5 on long sessions"),
+  stamina: z.object({
+    start: z.string().optional().describe('Potential stamina at the start'),
+    end: z.string().optional().describe('Potential stamina at the end'),
+    min: z.string().optional().describe('Lowest available stamina during the activity'),
+  }).passthrough().optional().describe("Garmin's stamina estimate, as a share of the athlete's potential. Only from Garmin devices that track it, and only in single-workout views"),
+  step_speed_loss: z.string().optional().describe('Average speed lost on each footstrike, from a Garmin watch that measures it. Lower is more efficient. Only in single-workout views'),
+  impact_load: z.string().optional().describe("Garmin's estimate of the mechanical load of a run on the body, as an equivalent distance. Only in single-workout views"),
+  url: z.string().describe('Garmin Connect page for the matched activity'),
+}).passthrough();
+
+// ============================================
 // Workout (summary vs detail)
 // ============================================
 //
@@ -310,6 +335,10 @@ const WorkoutSummaryZ = z.object({
   // Whoop match data — present in summary too because matching is cheap and high-signal
   whoop: WhoopMatchedDataZ.nullable().optional().describe('Matched Whoop activity data. Null when Whoop is not configured or no match was found'),
   whoop_unavailable: z.boolean().optional().describe('True when the Whoop fetch failed for this date range; absence does not mean no Whoop activity'),
+
+  // Garmin match data — Training Effect in every view; stamina and running impact in single-workout views
+  garmin: GarminMatchedDataZ.nullable().optional().describe('Matched Garmin Connect activity data. Absent when Garmin is not connected; null when no match was found'),
+  garmin_unavailable: z.boolean().optional().describe('True when the Garmin fetch failed for this date range; absence does not mean no Garmin activity'),
 }).passthrough();
 
 const WorkoutDetailZ = WorkoutSummaryZ.extend({
@@ -870,6 +899,11 @@ const LocationForecastZ = z.object({
 // Tool output schemas (the raw shapes consumed by registerTool)
 // ============================================
 
+const GarminVO2maxReadingZ = z.object({
+  value: z.string().describe('VO2max estimate'),
+  date: z.string().describe('Date Garmin last updated the estimate'),
+}).passthrough();
+
 export const athleteProfileOutputSchema = {
   id: z.string().optional().describe('Unique ID of the athlete in Intervals.icu'),
   name: z.string().optional().describe("Athlete's name"),
@@ -882,6 +916,10 @@ export const athleteProfileOutputSchema = {
   age: z.number().optional().describe('Current age in years. Only present if date_of_birth is set'),
   unit_preferences: UnitPreferencesZ.optional().describe("Athlete's preferred units, sourced from Intervals.icu. Tool responses are already formatted in these units; use them for narrative consistency when restating values"),
   whoop_body_measurements: WhoopBodyMeasurementsZ.optional().describe('Height, weight, and max heart rate as recorded by Whoop. Only present when Whoop is connected'),
+  garmin_vo2max: z.object({
+    running: GarminVO2maxReadingZ.optional().describe("Garmin's running VO2max estimate"),
+    cycling: GarminVO2maxReadingZ.optional().describe("Garmin's cycling VO2max estimate, from rides with power, indoor rides included"),
+  }).passthrough().optional().describe("Garmin's latest VO2max estimate for each sport over the past year. Only present when Garmin is connected"),
   seasons: z.array(z.object({
     name: z.string().describe('Season name'),
     start_date: z.string().describe('Date the season starts; it runs until the next season starts'),

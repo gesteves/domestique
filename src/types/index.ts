@@ -232,6 +232,38 @@ export interface WhoopMatchedData {
 export interface WorkoutWithWhoop extends NormalizedWorkout {
   whoop: WhoopMatchedData | null;
   whoop_unavailable?: boolean;
+  /** Matched Garmin Connect activity; null when Garmin isn't set up or nothing matched */
+  garmin?: GarminMatchedData | null;
+  /** True when the Garmin fetch failed, so a missing match means nothing */
+  garmin_unavailable?: boolean;
+}
+
+/**
+ * Garmin's Training Effect for one activity: Garmin's own estimate, from heart
+ * rate against its profile of the athlete, of what the session trained. Scale
+ * 0–5 for each of aerobic and anaerobic.
+ */
+export interface GarminTrainingEffect {
+  aerobic?: number;
+  anaerobic?: number;
+  /** Garmin's primary benefit, e.g. "Tempo", "VO2 Max" */
+  label?: string;
+  /** e.g. "Highly improving tempo" */
+  aerobic_benefit?: string;
+  anaerobic_benefit?: string;
+}
+
+/** Garmin Connect activity data matched to an Intervals.icu workout. */
+export interface GarminMatchedData {
+  activity_id: string;
+  training_effect?: GarminTrainingEffect;
+  /** Stamina as a percentage of potential, from Garmin devices that track it */
+  stamina?: { start?: string; end?: string; min?: string };
+  /** Speed lost on each footstrike, as a percentage */
+  step_speed_loss?: string;
+  /** Mechanical load on the body, as an equivalent distance */
+  impact_load?: string;
+  url: string;
 }
 
 // ============================================
@@ -830,6 +862,16 @@ export interface WhoopConfig {
   tokenScope?: string;
 }
 
+export interface GarminConfig {
+  /** The athlete's Garmin Connect personal API key */
+  apiKey: string;
+  /**
+   * Whose key this is, namespacing the cached access token in Redis. Omitted
+   * for the owner, whose token uses the original un-namespaced key.
+   */
+  tokenScope?: string;
+}
+
 export interface TrainerRoadConfig {
   calendarUrl: string;
   /**
@@ -1008,6 +1050,20 @@ export interface AthleteProfile {
   gear?: GearItem[];
   /** Custom wellness fields defined in Intervals.icu */
   custom_wellness_fields?: Array<{ name: string; units?: string }>;
+  /** Garmin's latest VO2max estimates by sport. Only present when Garmin is connected */
+  garmin_vo2max?: GarminVO2max;
+}
+
+/** One sport's latest Garmin VO2max estimate. */
+export interface GarminVO2maxReading {
+  value: string;
+  /** Date Garmin last updated it, YYYY-MM-DD */
+  date: string;
+}
+
+export interface GarminVO2max {
+  running?: GarminVO2maxReading;
+  cycling?: GarminVO2maxReading;
 }
 
 // Sport settings response for get_sports_settings tool

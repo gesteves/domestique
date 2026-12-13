@@ -42,6 +42,7 @@ const SINGLE_USER_ENV: Record<string, string> = {
   MCP_AUTH_TOKEN: TOKEN,
   INTERVALS_API_KEY: 'api-key',
   TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/calendar/ical/x',
+  GARMIN_PERSONAL_API_KEY: 'garmin-key',
   WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire',
   WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
   WHOOP_CLIENT_ID: 'whoop-client',
@@ -133,6 +134,8 @@ describe('single-user mode', () => {
           // The owner's Whoop tokens live under the original, unscoped keys.
           whoop: { clientId: 'whoop-client', clientSecret: WHOOP_SECRET },
           trainerroad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
+          // The owner's Garmin token lives under the original, unscoped key.
+          garmin: { apiKey: 'garmin-key' },
         })
       );
       // No database, so no routine or settings tools.

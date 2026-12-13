@@ -1,7 +1,8 @@
 import { logWarn } from './logger.js';
-import { findMatchingWhoopActivity } from './activity-matcher.js';
+import { findMatchingGarminActivity, findMatchingWhoopActivity } from './activity-matcher.js';
 import type { IntervalsClient } from '../clients/intervals.js';
 import type { WhoopClient } from '../clients/whoop.js';
+import { garminActivityUrl, type GarminClient, type GarminActivityDetail } from '../clients/garmin.js';
 import type { TrainerRoadClient } from '../clients/trainerroad.js';
 import type {
   PlannedWorkout,
@@ -9,6 +10,7 @@ import type {
   StrainActivity,
   WhoopMatchedData,
   WorkoutWithWhoop,
+  GarminMatchedData,
   ActivityType,
 } from '../types/index.js';
 
@@ -115,6 +117,76 @@ export async function enrichWorkoutsWithWhoop(
   }
 }
 
+/**
+ * Enrich completed workouts with everything matched from other platforms:
+ * Whoop strain and, when the athlete set up Garmin, Garmin's Training Effect.
+ * The two fetches run in parallel. `garminDetail` adds Garmin's per-activity
+ * extras (stamina, step speed loss, impact load), one request per matched
+ * activity, so only single-workout views ask for it.
+ */
+export async function enrichCompletedWorkouts(
+  workouts: NormalizedWorkout[],
+  sources: { whoop: WhoopClient | null; garmin?: GarminClient | null },
+  startDate: string,
+  endDate: string,
+  opts: { garminDetail?: boolean } = {}
+): Promise<WorkoutWithWhoop[]> {
+  const [withWhoop, garminFields] = await Promise.all([
+    enrichWorkoutsWithWhoop(workouts, sources.whoop, startDate, endDate),
+    sources.garmin
+      ? matchGarminActivities(workouts, sources.garmin, startDate, endDate, opts.garminDetail ?? false)
+      : Promise.resolve(null),
+  ]);
+  if (!garminFields) return withWhoop;
+  return withWhoop.map((w, i) => attachMatched(w, garminFields[i]));
+}
+
+/**
+ * Garmin fields for each workout, in order. On a Garmin fetch failure every
+ * workout gets `garmin_unavailable: true`, so "no match" and "couldn't check"
+ * stay distinguishable, the same as Whoop.
+ */
+async function matchGarminActivities(
+  workouts: NormalizedWorkout[],
+  garmin: GarminClient,
+  startDate: string,
+  endDate: string,
+  detail: boolean
+): Promise<Pick<WorkoutWithWhoop, 'garmin' | 'garmin_unavailable'>[]> {
+  if (workouts.length === 0) return [];
+  let activities;
+  try {
+    activities = await garmin.getActivities(startDate, endDate);
+  } catch (error) {
+    logWarn('WorkoutUtils', 'Error fetching Garmin activities for matching', error);
+    return workouts.map(() => ({ garmin: null, garmin_unavailable: true }));
+  }
+
+  const matches = workouts.map((w) => findMatchingGarminActivity(w, activities));
+  const details = await Promise.all(
+    matches.map(async (match): Promise<GarminActivityDetail | null> => {
+      if (!detail || !match) return null;
+      try {
+        return await garmin.getActivityDetail(match.id);
+      } catch (error) {
+        logWarn('WorkoutUtils', `Error fetching Garmin activity ${match.id} detail`, error);
+        return null;
+      }
+    })
+  );
+
+  return matches.map((match, i) => {
+    if (!match) return { garmin: null };
+    const data: GarminMatchedData = {
+      activity_id: match.id,
+      ...(match.training_effect ? { training_effect: match.training_effect } : {}),
+      ...(details[i] ?? {}),
+      url: garminActivityUrl(match.id),
+    };
+    return { garmin: data };
+  });
+}
+
 /** Provenance/link fields that should stay at the end of a workout object. */
 const TRAILING_WORKOUT_KEYS = ['source', 'intervals_icu_url', 'garmin_connect_url', 'zwift_url', 'strava_url'] as const;
 
@@ -127,7 +199,12 @@ function attachWhoop(
   workout: NormalizedWorkout,
   whoopFields: Pick<WorkoutWithWhoop, 'whoop' | 'whoop_unavailable'>
 ): WorkoutWithWhoop {
-  const body: Record<string, unknown> = { ...workout };
+  return attachMatched(workout, whoopFields);
+}
+
+/** Insert matched-platform fields just before a workout's provenance and links. */
+function attachMatched<W extends NormalizedWorkout, F extends object>(workout: W, fields: F): W & F {
+  const body: Record<string, unknown> = { ...(workout as object) };
   const trailing: Record<string, unknown> = {};
   for (const key of TRAILING_WORKOUT_KEYS) {
     if (key in body) {
@@ -135,7 +212,7 @@ function attachWhoop(
       delete body[key];
     }
   }
-  return { ...body, ...whoopFields, ...trailing } as WorkoutWithWhoop;
+  return { ...body, ...fields, ...trailing } as W & F;
 }
 
 /**

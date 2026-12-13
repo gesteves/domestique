@@ -1,0 +1,1 @@
+ALTER TABLE `user_settings` ADD `garmin_api_key` text;

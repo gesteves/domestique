@@ -4,6 +4,7 @@ import {
   areWorkoutsSimilar,
   matchWhoopActivity,
   enrichWorkoutsWithWhoop,
+  enrichCompletedWorkouts,
   normalizeActivityTypeToSport,
   sportToActivityType,
   fetchAndMergePlannedWorkouts,
@@ -11,6 +12,7 @@ import {
 import { IntervalsClient } from '../../src/clients/intervals.js';
 import { WhoopClient } from '../../src/clients/whoop.js';
 import { TrainerRoadClient } from '../../src/clients/trainerroad.js';
+import type { GarminClient, GarminActivity } from '../../src/clients/garmin.js';
 import type { PlannedWorkout, NormalizedWorkout, StrainActivity } from '../../src/types/index.js';
 
 vi.mock('../../src/clients/intervals.js');
@@ -271,6 +273,116 @@ describe('workout-utils', () => {
       expect(result).toHaveLength(1);
       expect(result[0].whoop).toBeNull();
       expect(result[0].whoop_unavailable).toBeUndefined();
+    });
+  });
+
+  describe('enrichCompletedWorkouts', () => {
+    const workout = (overrides: Partial<NormalizedWorkout> = {}): NormalizedWorkout => ({
+      id: 'i1',
+      start_time: '2026-11-21T16:01:13-07:00',
+      activity_type: 'Cycling',
+      source: 'intervals.icu',
+      intervals_icu_url: 'https://intervals.icu/activities/i1',
+      zwift_url: 'https://www.zwift.com/activity/1',
+      ...overrides,
+    } as NormalizedWorkout);
+
+    const zwiftRide: GarminActivity = {
+      id: '111',
+      name: 'Zwift - TrainerRoad: Geiger',
+      start_time: '2026-11-21T23:01:13Z',
+      activity_type: 'Cycling',
+      training_effect: { aerobic: 5, anaerobic: 3, label: 'VO2 Max' },
+    };
+
+    function fakeGarmin(activities: GarminActivity[] | Error, detail = vi.fn().mockResolvedValue({ stamina: { start: '100%', end: '76%' } })) {
+      return {
+        getActivities: activities instanceof Error ? vi.fn().mockRejectedValue(activities) : vi.fn().mockResolvedValue(activities),
+        getActivityDetail: detail,
+      } as unknown as GarminClient & { getActivities: ReturnType<typeof vi.fn>; getActivityDetail: ReturnType<typeof vi.fn> };
+    }
+
+    it('leaves the garmin block out entirely when Garmin is not connected', async () => {
+      const [result] = await enrichCompletedWorkouts([workout()], { whoop: null, garmin: null }, '2026-11-21', '2026-11-21');
+      expect(result).not.toHaveProperty('garmin');
+      expect(result.whoop).toBeNull();
+    });
+
+    it("matches a Zwift upload by start time and adds Garmin's Training Effect before the links", async () => {
+      const garmin = fakeGarmin([zwiftRide]);
+      const [result] = await enrichCompletedWorkouts([workout()], { whoop: null, garmin }, '2026-11-21', '2026-11-21');
+
+      expect(result.garmin).toEqual({
+        activity_id: '111',
+        training_effect: { aerobic: 5, anaerobic: 3, label: 'VO2 Max' },
+        url: 'https://connect.garmin.com/modern/activity/111',
+      });
+      expect(garmin.getActivityDetail).not.toHaveBeenCalled();
+      const keys = Object.keys(result);
+      expect(keys.indexOf('garmin')).toBeGreaterThan(keys.indexOf('whoop'));
+      expect(keys.slice(-3)).toEqual(['source', 'intervals_icu_url', 'zwift_url']);
+    });
+
+    it('adds the per-activity detail only when asked', async () => {
+      const garmin = fakeGarmin([zwiftRide]);
+      const [result] = await enrichCompletedWorkouts([workout()], { whoop: null, garmin }, '2026-11-21', '2026-11-21', {
+        garminDetail: true,
+      });
+      expect(garmin.getActivityDetail).toHaveBeenCalledWith('111');
+      expect(result.garmin).toMatchObject({ stamina: { start: '100%', end: '76%' }, url: expect.any(String) });
+    });
+
+    it('keeps the Training Effect when the detail request fails', async () => {
+      const garmin = fakeGarmin([zwiftRide], vi.fn().mockRejectedValue(new Error('boom')));
+      const [result] = await enrichCompletedWorkouts([workout()], { whoop: null, garmin }, '2026-11-21', '2026-11-21', {
+        garminDetail: true,
+      });
+      expect(result.garmin?.training_effect?.aerobic).toBe(5);
+      expect(result.garmin).not.toHaveProperty('stamina');
+    });
+
+    it('matches each leg of a multisport race to its own Garmin activity', async () => {
+      const legs: GarminActivity[] = [
+        { id: '832', start_time: '2026-09-20T14:26:00Z', activity_type: 'Swimming', training_effect: { aerobic: 3.5 } },
+        { id: '835', start_time: '2026-09-20T15:02:39Z', activity_type: 'Cycling', training_effect: { aerobic: 4.8 } },
+        { id: '837', start_time: '2026-09-20T17:47:11Z', activity_type: 'Running', training_effect: { aerobic: 5 } },
+      ];
+      const result = await enrichCompletedWorkouts(
+        [
+          workout({ id: 'bike', start_time: '2026-09-20T08:02:39-07:00', activity_type: 'Cycling' }),
+          workout({ id: 'run', start_time: '2026-09-20T10:47:11-07:00', activity_type: 'Running' }),
+        ],
+        { whoop: null, garmin: fakeGarmin(legs) },
+        '2026-09-20',
+        '2026-09-20'
+      );
+      expect(result.map((w) => w.garmin?.activity_id)).toEqual(['835', '837']);
+    });
+
+    it('sets garmin to null when nothing matches, and flags garmin_unavailable when the fetch fails', async () => {
+      const [unmatched] = await enrichCompletedWorkouts(
+        [workout({ activity_type: 'Running' })],
+        { whoop: null, garmin: fakeGarmin([zwiftRide]) },
+        '2026-11-21',
+        '2026-11-21'
+      );
+      expect(unmatched.garmin).toBeNull();
+      expect(unmatched.garmin_unavailable).toBeUndefined();
+
+      const [failed] = await enrichCompletedWorkouts(
+        [workout()],
+        { whoop: null, garmin: fakeGarmin(new Error('Garmin down')) },
+        '2026-11-21',
+        '2026-11-21'
+      );
+      expect(failed.garmin).toBeNull();
+      expect(failed.garmin_unavailable).toBe(true);
+    });
+
+    it("doesn't call Garmin for an empty list", async () => {
+      const garmin = fakeGarmin([zwiftRide]);
+      expect(await enrichCompletedWorkouts([], { whoop: null, garmin }, '2026-11-21', '2026-11-21')).toEqual([]);
+      expect(garmin.getActivities).not.toHaveBeenCalled();
     });
   });
 

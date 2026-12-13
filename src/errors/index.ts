@@ -32,7 +32,7 @@ export interface ErrorContext {
 /**
  * Source of the error - which API or component caused it.
  */
-export type ErrorSource = 'tool' | 'intervals' | 'whoop' | 'routine' | 'trainerroad' | 'google-weather' | 'google-air-quality' | 'google-pollen' | 'google-elevation' | 'google-geocoding' | 'google-timezone' | 'date_parser';
+export type ErrorSource = 'tool' | 'intervals' | 'whoop' | 'routine' | 'trainerroad' | 'garmin' | 'google-weather' | 'google-air-quality' | 'google-pollen' | 'google-elevation' | 'google-geocoding' | 'google-timezone' | 'date_parser';
 
 /**
  * Base error class for all API and tool errors.
@@ -307,6 +307,93 @@ export class IntervalsApiError extends ApiError {
  */
 export function isMissingCustomFieldError(error: unknown): error is IntervalsApiError {
   return error instanceof IntervalsApiError && error.statusCode === 422;
+}
+
+/**
+ * Error thrown when Garmin Connect personal API calls fail.
+ */
+export class GarminApiError extends ApiError {
+  public override readonly name = 'GarminApiError';
+
+  constructor(
+    message: string,
+    category: ErrorCategory,
+    isRetryable: boolean,
+    context: ErrorContext,
+    statusCode?: number,
+    public readonly responseBody?: string
+  ) {
+    super(message, category, isRetryable, context, 'garmin', statusCode);
+
+    if (Error.captureStackTrace) {
+      Error.captureStackTrace(this, GarminApiError);
+    }
+  }
+
+  /**
+   * Create an error from an HTTP response status code.
+   */
+  static fromHttpStatus(statusCode: number, context: ErrorContext, responseBody?: string): GarminApiError {
+    const isRetryable = statusCode >= 500 || statusCode === 429;
+    let category: ErrorCategory;
+    let message: string;
+
+    switch (statusCode) {
+      case 401:
+      case 403:
+        category = 'authentication';
+        message = 'Garmin Connect rejected the request. Please try again in a moment.';
+        break;
+      case 404:
+        category = 'not_found';
+        message = "I couldn't find that in Garmin Connect.";
+        break;
+      case 429:
+        category = 'rate_limit';
+        message = 'Garmin Connect is temporarily limiting requests. Please try again in a few seconds.';
+        break;
+      default:
+        if (statusCode >= 500) {
+          category = 'service_unavailable';
+          message = 'Garmin Connect is temporarily unavailable. Please try again shortly.';
+        } else {
+          category = 'internal';
+          message = `An unexpected error occurred with Garmin Connect (${statusCode}).`;
+        }
+    }
+
+    return new GarminApiError(message, category, isRetryable, context, statusCode, responseBody);
+  }
+
+  /**
+   * Garmin refused the personal API key itself: it expired, was deleted, or
+   * was pasted wrong. Only a new key fixes it.
+   */
+  static keyRejected(context: ErrorContext, statusCode?: number, responseBody?: string): GarminApiError {
+    return new GarminApiError(
+      "Garmin Connect didn't accept the personal API key. It may have expired or been deleted. " +
+        "Create a new key in Garmin Connect and add it on Domestique's settings page " +
+        '(on a single-user server, update GARMIN_PERSONAL_API_KEY).',
+      'authentication',
+      false,
+      context,
+      statusCode,
+      responseBody
+    );
+  }
+
+  /**
+   * Create an error for network/connection issues.
+   */
+  static networkError(context: ErrorContext, originalError?: Error): GarminApiError {
+    const errorDetail = originalError?.message ? `: ${originalError.message}` : '';
+    return new GarminApiError(
+      `I'm having trouble connecting to Garmin Connect${errorDetail}. This is usually temporary. Please try again in a moment.`,
+      'network',
+      true,
+      context
+    );
+  }
 }
 
 /**

@@ -99,6 +99,26 @@ describe('CurrentTools', () => {
       vi.useRealTimers();
     });
 
+    it("adds Garmin's Training Effect, with per-activity detail only for the full view", async () => {
+      vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockWorkouts);
+      vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);
+      const garmin = {
+        getActivities: vi.fn().mockResolvedValue([
+          { id: '7', start_time: '2024-12-15T10:00:20Z', activity_type: 'Cycling', training_effect: { aerobic: 4.2 } },
+        ]),
+        getActivityDetail: vi.fn().mockResolvedValue({ stamina: { end: '70%' } }),
+      };
+      const withGarmin = new CurrentTools(mockIntervalsClient, mockWhoopClient, mockTrainerRoadClient, null, null, null, null, null, null, garmin as never);
+
+      const summary = await withGarmin.getTodaysCompletedWorkouts({ skipExpensiveCalls: true });
+      expect(summary.workouts[0].garmin).toMatchObject({ activity_id: '7', training_effect: { aerobic: 4.2 } });
+      expect(garmin.getActivityDetail).not.toHaveBeenCalled();
+
+      const full = await withGarmin.getTodaysCompletedWorkouts();
+      expect(full.workouts[0].garmin).toMatchObject({ stamina: { end: '70%' } });
+      expect(garmin.getActivityDetail).toHaveBeenCalledWith('7');
+    });
+
     it('should include current_time in user timezone', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2024-12-15T10:30:45Z'));
@@ -2336,6 +2356,20 @@ describe('CurrentTools', () => {
 
       const toolsWithoutWhoop = new CurrentTools(mockIntervalsClient, null, mockTrainerRoadClient);
       expect(await toolsWithoutWhoop.getAthleteProfile()).toEqual(profile);
+    });
+
+    it("adds Garmin's latest VO2max by sport when Garmin is connected, and leaves it out when the call fails", async () => {
+      vi.mocked(mockIntervalsClient.getAthleteProfile).mockResolvedValue(profile);
+      vi.mocked(mockIntervalsClient.getAthleteTimezone).mockResolvedValue('UTC');
+      vi.mocked(mockWhoopClient.getBodyMeasurements).mockResolvedValue(body);
+      const vo2max = { running: { value: '50.6 mL/kg/min', date: '2026-12-06' }, cycling: { value: '51.0 mL/kg/min', date: '2026-12-11' } };
+      const garmin = { getLatestVO2max: vi.fn().mockResolvedValue(vo2max) };
+      const withGarmin = new CurrentTools(mockIntervalsClient, mockWhoopClient, mockTrainerRoadClient, null, null, null, null, null, null, garmin as never);
+
+      expect((await withGarmin.getAthleteProfile()).garmin_vo2max).toEqual(vo2max);
+
+      garmin.getLatestVO2max.mockRejectedValue(new Error('Garmin down'));
+      expect(await withGarmin.getAthleteProfile()).not.toHaveProperty('garmin_vo2max');
     });
   });
 });

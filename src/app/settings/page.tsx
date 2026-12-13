@@ -6,7 +6,7 @@ import { ConfirmButton, FormDialog } from '../../components/confirm-button.js';
 import { CopyField } from '../../components/copy-field.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { AddWhoopFieldsForm, TrainerRoadForm } from '../../components/settings-forms.js';
+import { AddWhoopFieldsForm, GarminForm, TrainerRoadForm } from '../../components/settings-forms.js';
 import { RoutineList } from '../../components/routine-list.js';
 import { Actions, Button, EmptyState, Nav, Notice, PageHeading, Section, ServiceList, ServiceRow } from '../../components/ui.js';
 import { FlashToast } from '../../components/wa.js';
@@ -17,11 +17,13 @@ import { currentViewer, webServices, type Viewer } from '../../web/session.js';
 import {
   disconnectApp,
   disconnectWhoop,
+  removeGarminApiKey,
   removeTrainerRoadCalendar,
 } from '../../web/settings-actions.js';
 import { readIntervalsProfile, type IntervalsProfile } from '../../web/intervals-check.js';
 import { TimezoneNote } from '../../components/timezone-note.js';
 import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
+import { checkGarmin, GARMIN_LOOKBACK_DAYS } from '../../web/garmin-check.js';
 import { missingWhoopFields } from '../../web/whoop-fields.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
 import { mcpConnectorUrl } from '../../web/urls.js';
@@ -302,6 +304,84 @@ function TrainerRoad({ calendarUrl, scope }: { calendarUrl: string | null; scope
   );
 }
 
+/** Garmin, once its activities have been read with the saved key. */
+async function GarminRow({ apiKey, scope }: { apiKey: string; scope: string | undefined }) {
+  const check = await checkGarmin(apiKey, scope);
+  const rejected = !check.ok && check.problem === 'rejected';
+  return (
+    <ServiceRow id="svc-garmin" name="Garmin" status={check.ok ? 'connected' : 'attention'}>
+      {!check.ok ? (
+        rejected ? (
+          <p>
+            Garmin no longer accepts your API key. It may have expired or been deleted. Create a new one in Garmin
+            Connect and replace it here.
+          </p>
+        ) : (
+          <p>Couldn't reach Garmin Connect just now. Your key is saved.</p>
+        )
+      ) : check.latest ? (
+        <p>
+          Latest activity: <strong>{check.latest.name}</strong>, <LocalDate iso={check.latest.startTime} weekday />.
+          {check.latest.trainingEffect?.aerobic != null && (
+            <>
+              {' '}
+              Training Effect {check.latest.trainingEffect.aerobic.toFixed(1)}
+              {check.latest.trainingEffect.label ? `, ${check.latest.trainingEffect.label}` : ''}.
+            </>
+          )}
+        </p>
+      ) : (
+        <p>Your key works. Garmin has no activities from the past {GARMIN_LOOKBACK_DAYS} days.</p>
+      )}
+      <GarminActions rejected={rejected} />
+    </ServiceRow>
+  );
+}
+
+function GarminActions({ rejected }: { rejected?: boolean }) {
+  return (
+    <Actions>
+      {/* A key Garmin stopped accepting is fixed by replacing it, so it's the button to press. */}
+      <FormDialog trigger={{ label: 'Replace key', icon: 'key', variant: rejected ? 'brand' : 'neutral' }} label="Replace your Garmin API key">
+        <GarminForm configured />
+      </FormDialog>
+      <ConfirmButton
+        action={removeGarminApiKey}
+        label="Disconnect"
+        question="Disconnect Garmin?"
+        done="Garmin disconnected."
+        detail="Domestique deletes your API key and stops reading Training Effect and VO2max from Garmin. To revoke the key itself, delete it in Garmin Connect."
+      />
+    </Actions>
+  );
+}
+
+function Garmin({ apiKey, scope }: { apiKey: string | null; scope: string | undefined }) {
+  if (!apiKey) {
+    return (
+      <ServiceRow id="svc-garmin" name="Garmin" status="off">
+        <p className="text-muted">
+          Adds Garmin's Training Effect to your workouts, Zwift and other uploads included, and your running and
+          cycling VO2max.
+        </p>
+        <GarminForm configured={false} />
+      </ServiceRow>
+    );
+  }
+  return (
+    <Suspense
+      fallback={
+        <ServiceRow id="svc-garmin" name="Garmin" status="checking">
+          <p className="text-muted">Reading your Garmin activities…</p>
+          <GarminActions />
+        </ServiceRow>
+      }
+    >
+      <GarminRow apiKey={apiKey} scope={scope} />
+    </Suspense>
+  );
+}
+
 /** The signed-in athlete's connector URL, connected apps and services. */
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const web = webServices();
@@ -355,6 +435,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               athleteId={principal.athleteId}
             />
             <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
+            <Garmin apiKey={settings.garminApiKey} scope={scope} />
           </ServiceList>
         </Section>
 

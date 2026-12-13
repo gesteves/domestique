@@ -4,9 +4,10 @@ import { withViewData } from '../utils/response-builder.js';
 import { curveViewSeries, paceUnit, type CurveViewData } from '../utils/curve-view.js';
 import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from '../clients/intervals.js';
 import { WhoopClient } from '../clients/whoop.js';
+import type { GarminClient } from '../clients/garmin.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
-import { enrichWorkoutsWithWhoop, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
+import { enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../utils/training-load.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
@@ -289,7 +290,8 @@ export class HistoricalTools {
   constructor(
     private intervals: IntervalsClient,
     private whoop: WhoopClient | null,
-    private trainerroad: TrainerRoadClient | null = null
+    private trainerroad: TrainerRoadClient | null = null,
+    private garmin: GarminClient | null = null
   ) {}
 
   /**
@@ -354,7 +356,9 @@ export class HistoricalTools {
     ]);
     const workouts = params.type === 'races'
       ? []
-      : sortChronologically(await enrichWorkoutsWithWhoop(rawWorkouts, this.whoop, startDate, endDate))
+      : sortChronologically(
+          await enrichCompletedWorkouts(rawWorkouts, { whoop: this.whoop, garmin: this.garmin }, startDate, endDate)
+        )
           .map(withZoneTimesOnly);
     return { period: buildPeriod(startDate, endDate), workouts, annotations };
   }
@@ -535,7 +539,13 @@ export class HistoricalTools {
   async getWorkoutDetails(activityId: string): Promise<WorkoutWithWhoop> {
     const workout = await this.intervals.getActivity(activityId);
     const workoutDate = workout.start_time.split('T')[0];
-    const [enriched] = await enrichWorkoutsWithWhoop([workout], this.whoop, workoutDate, workoutDate);
+    const [enriched] = await enrichCompletedWorkouts(
+      [workout],
+      { whoop: this.whoop, garmin: this.garmin },
+      workoutDate,
+      workoutDate,
+      { garminDetail: true }
+    );
     return enriched;
   }
 

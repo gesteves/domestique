@@ -7,9 +7,11 @@ import { logWarn } from '../utils/logger.js';
 /** An athlete's own integrations, decrypted. */
 export interface UserSettings {
   trainerroadCalendarUrl: string | null;
+  /** Garmin Connect personal API key */
+  garminApiKey: string | null;
 }
 
-const EMPTY: UserSettings = { trainerroadCalendarUrl: null };
+const EMPTY: UserSettings = { trainerroadCalendarUrl: null, garminApiKey: null };
 
 /**
  * Per-athlete settings and Whoop links, in the database. Secrets are
@@ -29,12 +31,20 @@ export class UserSettingsStore {
   async get(userId: string): Promise<UserSettings> {
     const [row] = await this.db.select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
     if (!row) return EMPTY;
-    return { trainerroadCalendarUrl: await this.decrypt(row.trainerroadCalendarUrl) };
+    return {
+      trainerroadCalendarUrl: await this.decrypt(row.trainerroadCalendarUrl),
+      garminApiKey: await this.decrypt(row.garminApiKey),
+    };
   }
 
   /** Save or (with null) remove the TrainerRoad calendar feed URL. */
   async setTrainerRoadCalendarUrl(userId: string, url: string | null): Promise<void> {
     await this.upsert(userId, { trainerroadCalendarUrl: await this.encrypt(url) });
+  }
+
+  /** Save or (with null) remove the Garmin Connect personal API key. */
+  async setGarminApiKey(userId: string, key: string | null): Promise<void> {
+    await this.upsert(userId, { garminApiKey: await this.encrypt(key) });
   }
 
   /** The Whoop user ID the athlete linked, or null. */

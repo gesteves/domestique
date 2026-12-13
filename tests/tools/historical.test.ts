@@ -870,6 +870,29 @@ describe('HistoricalTools', () => {
       expect(mockWhoopClient.getWorkouts).toHaveBeenCalledWith('2024-12-10', '2024-12-10');
     });
 
+    it("adds Garmin's Training Effect and per-activity detail when Garmin is connected", async () => {
+      vi.mocked(mockIntervalsClient.getActivity).mockResolvedValue(mockWorkoutDetails);
+      vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);
+      const garmin = {
+        getActivities: vi.fn().mockResolvedValue([
+          { id: '99', start_time: '2024-12-10T10:00:30Z', activity_type: 'Cycling', training_effect: { aerobic: 3.6, label: 'Tempo' } },
+        ]),
+        getActivityDetail: vi.fn().mockResolvedValue({ stamina: { start: '93%', end: '70%', min: '68%' } }),
+      };
+      const withGarmin = new HistoricalTools(mockIntervalsClient, mockWhoopClient, null, garmin as never);
+
+      const result = await withGarmin.getWorkoutDetails('i12345');
+
+      expect(garmin.getActivities).toHaveBeenCalledWith('2024-12-10', '2024-12-10');
+      expect(garmin.getActivityDetail).toHaveBeenCalledWith('99');
+      expect(result.garmin).toEqual({
+        activity_id: '99',
+        training_effect: { aerobic: 3.6, label: 'Tempo' },
+        stamina: { start: '93%', end: '70%', min: '68%' },
+        url: 'https://connect.garmin.com/modern/activity/99',
+      });
+    });
+
     it('should return workout details without optional fields', async () => {
       const minimalWorkout: NormalizedWorkout = {
         id: 'i12346',

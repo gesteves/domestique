@@ -161,11 +161,13 @@ describe('per-athlete integrations', () => {
       const settings = app.web.settings;
       await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: FRIEND_ROUTINE, token: 'friend-token' });
       await settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/friend');
+      await settings.setGarminApiKey(userId, 'friend-garmin-key');
 
       await resolveTarget(userId);
       expect(registryConfigs.at(-1)).toMatchObject({
         intervals: { athleteId: 'i2', accessToken: 'icu-i2' },
         trainerroad: { calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/friend', cacheScope: userId },
+        garmin: { apiKey: 'friend-garmin-key', tokenScope: userId },
         whoop: null,
       });
 
@@ -182,7 +184,7 @@ describe('per-athlete integrations', () => {
 
       await resolveTarget(userId);
 
-      expect(registryConfigs.at(-1)).toMatchObject({ trainerroad: null, whoop: null });
+      expect(registryConfigs.at(-1)).toMatchObject({ trainerroad: null, garmin: null, whoop: null });
     });
 
     it('has no tools for the owner before they sign in, whatever the environment says', async () => {
@@ -203,12 +205,14 @@ describe('per-athlete integrations', () => {
       });
 
       await app.web.settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/saved');
+      await app.web.settings.setGarminApiKey(userId, 'owner-garmin-key');
       await app.web.settings.saveWhoopConnection(userId, 100);
       app.web.invalidate('owner');
       const target = await resolveTarget('owner');
 
       expect(registryConfigs.at(-1)).toMatchObject({
         trainerroad: { calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/saved', cacheScope: undefined },
+        garmin: { apiKey: 'owner-garmin-key', tokenScope: undefined },
         whoop: { clientId: 'whoop-client', tokenScope: undefined },
       });
       expect(target?.routines).toHaveLength(1);

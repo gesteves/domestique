@@ -165,6 +165,14 @@ export async function closeRedis(): Promise<void> {
   }
 }
 
+/**
+ * Redis key for one athlete's cached Garmin access token. Without a scope
+ * (the owner) it's un-namespaced, matching the other owner keys.
+ */
+export function garminTokenKey(scope?: string): string {
+  return scope ? `garmin:${scope}:access_token` : 'garmin:access_token';
+}
+
 // Whoop token-specific helpers
 //
 // Every helper takes an optional token scope: the athlete whose Whoop account

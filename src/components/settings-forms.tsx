@@ -3,6 +3,7 @@
 import { useActionState, useId } from 'react';
 import {
   addWhoopFields,
+  saveGarminApiKey,
   saveTrainerRoadCalendar,
   type SettingsFormState,
   type WhoopFieldsFormState,
@@ -35,6 +36,41 @@ export function TrainerRoadForm({ configured }: { configured: boolean }) {
         ></wa-input>
       </form>
       <FormButtons formId={formId} label={configured ? 'Replace link' : 'Connect TrainerRoad'} icon={configured ? undefined : 'plug'} pending={pending} />
+    </>
+  );
+}
+
+/** Where athletes create a Garmin Connect personal API key. */
+const GARMIN_KEY_PAGE = 'https://connect.garmin.com/app/settings/personalApiToken';
+
+/** Connect Garmin with a personal API key, or replace the saved one. */
+export function GarminForm({ configured }: { configured: boolean }) {
+  const [state, action, pending] = useActionState(saveGarminApiKey, INITIAL);
+  useDone(state, state.saved, configured ? 'API key replaced.' : 'Garmin connected.');
+  const formId = useId();
+  return (
+    <>
+      <form id={formId} action={action} className="space-y-4">
+        {state.error && <Notice tone="error">{state.error}</Notice>}
+        <p className="text-muted">
+          Create a key on the{' '}
+          <a href={GARMIN_KEY_PAGE} target="_blank" rel="noreferrer" className="underline">
+            Personal API page
+          </a>{' '}
+          in Garmin Connect. Keys last as long as you choose, and Garmin emails you a week before one expires.
+        </p>
+        <wa-input
+          suppressHydrationWarning
+          label={configured ? 'New API key' : 'API key'}
+          hint="Garmin shows the key only once. It's stored encrypted."
+          name="apiKey"
+          type="password"
+          required
+          autocomplete="off"
+          spellcheck={false}
+        ></wa-input>
+      </form>
+      <FormButtons formId={formId} label={configured ? 'Replace key' : 'Connect Garmin'} icon={configured ? undefined : 'plug'} pending={pending} />
     </>
   );
 }
