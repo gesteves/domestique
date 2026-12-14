@@ -4,7 +4,7 @@ Intervals.icu documents its webhooks only briefly. This file records what delive
 
 **How to capture more:** in sign-in mode, set `LOG_INTERVALS_WEBHOOKS=true` on the server. Then tick the event types you want in the Intervals.icu app's webhook settings and watch `fly logs -a domestique | grep IntervalsWebhook`. Each event is logged as a field summary, plus its full JSON (cut at 16 KB). Domestique answers every delivery with 200 and ignores types it doesn't handle, so ticking extra types is safe.
 
-**Domestique handles** only `ACTIVITY_UPLOADED` (starts upload routines) and `APP_SCOPE_CHANGED` (drops the athlete's cached tools). See `src/http/app.ts` and `src/webhooks/intervals.ts`.
+**Domestique handles** `ACTIVITY_UPLOADED` (stamps the Stride plan's intervals and starts upload routines), `ACTIVITY_UPDATED` (with `ACTIVITY_UPLOADED`, copies RPE and feel to Stride), `SPORT_SETTINGS_UPDATED` (syncs thresholds with Stride) and `APP_SCOPE_CHANGED` (drops the athlete's cached tools). See `src/http/app.ts` and `src/webhooks/intervals.ts`.
 
 ## Delivery envelope
 
@@ -38,6 +38,20 @@ All the `activity` keys seen:
 `CarbIntakeRate`, `analyzed`, `athlete_max_hr`, `average_altitude`, `average_cadence`, `average_heartrate`, `average_speed`, `average_step_length`, `average_stride`, `calories`, `commute`, `created`, `device_name`, `distance`, `elapsed_time`, `external_id`, `file_sport_index`, `file_type`, `gap`, `gap_model`, `gap_zone_times`, `group`, `has_heartrate`, `has_segments`, `has_weather`, `hr_load`, `hr_load_type`, `icu_athlete_id`, `icu_atl`, `icu_cooldown_time`, `icu_ctl`, `icu_distance`, `icu_ftp`, `icu_hr_zone_times`, `icu_hr_zones`, `icu_ignore_hr`, `icu_ignore_power`, `icu_ignore_time`, `icu_intensity`, `icu_lap_count`, `icu_median_time_delta`, `icu_power_zones`, `icu_recording_time`, `icu_resting_hr`, `icu_rolling_ftp`, `icu_rolling_ftp_delta`, `icu_rolling_p_max`, `icu_rolling_w_prime`, `icu_sweet_spot_max`, `icu_sweet_spot_min`, `icu_sync_date`, `icu_training_load`, `icu_training_load_data`, `icu_warmup_time`, `icu_weight`, `id`, `ignore_pace`, `ignore_velocity`, `interval_summary`, `lthr`, `max_altitude`, `max_heartrate`, `max_speed`, `min_altitude`, `moving_time`, `name`, `p30s_exponent`, `pace`, `pace_load`, `pace_load_type`, `pace_zone_times`, `pace_zones`, `polarization_index`, `race`, `route_id`, `skyline_chart_bytes`, `source`, `start_date`, `start_date_local`, `stream_types`, `threshold_pace`, `tiz_order`, `total_elevation_gain`, `total_elevation_loss`, `trainer`, `trimp`, `type`, `use_elevation_correction`, `use_gap_zone_times`.
 
 **Not sent for Strava activities.** The Intervals.icu webhook settings say so, and Strava imports arrive as stubs with no data.
+
+### `ACTIVITY_UPDATED`
+
+**Observed:** 2026-12-14, after editing a Zwift run's RPE, feel and carbs on the web.
+
+`activity` has the same shape as `ACTIVITY_UPLOADED`'s, read after the change, so it carries the activity's current RPE and feel. Each save fired its own event: two edits 4 s apart arrived as two events, differing only in the field changed (`carbs_ingested` 1, then 0). Nothing marks what changed.
+
+```json
+{ "athlete_id": "i123456", "type": "ACTIVITY_UPDATED", "timestamp": "2026-12-14T22:09:22.423+00:00",
+  "activity": { "id": "i1000001", "type": "VirtualRun", "start_date_local": "2026-12-13T17:22:49",
+                "icu_rpe": 3, "feel": 1, "session_rpe": 91, "carbs_ingested": 1, … } }
+```
+
+Keys seen here but not in the `ACTIVITY_UPLOADED` above, most likely because they had no value yet at upload: `carbs_ingested`, `feel`, `gear`, `icu_chat_id`, `icu_rpe`, `session_rpe`, `strava_id`, and custom activity fields such as `WhoopWorkoutStrain`.
 
 ### `FITNESS_UPDATED`
 
@@ -109,7 +123,5 @@ Keys seen on each profile: `activity_charts`, `activity_field_ids`, `athlete_id`
 Sent when the athlete changes or removes Domestique's access in Intervals.icu. Its payload hasn't been captured yet.
 
 ## Not yet observed
-
-`ACTIVITY_UPDATED` is handled (it starts the RPE and feel sync to Stride) on the assumption that it carries `activity.id` like `ACTIVITY_UPLOADED`. Capture one to confirm, and to see whether it fires for every change (renames, re-analysis, intervals) or only some.
 
 Any other event type in the Intervals.icu app's webhook settings, and the payload of `APP_SCOPE_CHANGED`. When you capture one, add a section above.
