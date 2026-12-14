@@ -1,5 +1,7 @@
 import { RedisRetryQueue, type RetryMeta, type RetryOutcome } from './redis-retry-queue.js';
 import { syncEffortFromIntervals, syncEffortFromStride, type EffortSyncTarget } from './effort-sync.js';
+import { syncThresholds, type ThresholdSyncTarget } from './threshold-sync.js';
+import { OWNER_PRINCIPAL_KEY } from './routine-queue.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 
 const SCOPE = 'StrideSync';
@@ -14,10 +16,22 @@ const RETRY_WINDOW_MS = 6 * 60 * 60 * 1000;
  * What a queued change is:
  * - `effort_from_stride`: a Stride session (ID `act_…`) whose RPE or feel may have changed.
  * - `effort_from_icu`: an Intervals.icu activity whose RPE or feel may have changed.
+ * - `thresholds`: a threshold may have changed in either app. One member per
+ *   athlete (ID `all`), so a burst of changes is one sync and two syncs of
+ *   the same athlete never run at once.
  */
-export type StrideSyncKind = 'effort_from_stride' | 'effort_from_icu';
+export type StrideSyncKind = 'effort_from_stride' | 'effort_from_icu' | 'thresholds';
 
-const KINDS: readonly StrideSyncKind[] = ['effort_from_stride', 'effort_from_icu'];
+const KINDS: readonly StrideSyncKind[] = ['effort_from_stride', 'effort_from_icu', 'thresholds'];
+
+/** The ID of an athlete's one `thresholds` member. */
+export const THRESHOLDS_ID = 'all';
+
+/** Both apps' clients, as every kind of sync uses them. */
+export type StrideSyncTarget = {
+  intervals: EffortSyncTarget['intervals'] & ThresholdSyncTarget['intervals'];
+  stride: EffortSyncTarget['stride'] & ThresholdSyncTarget['stride'];
+};
 
 /**
  * Queue member: `<principal key>|<kind>|<ID>`. Principal keys, kinds and
@@ -39,14 +53,14 @@ export interface StrideSyncQueueDeps {
    * The Intervals.icu and Stride clients of a principal, or null when the
    * athlete is gone or no longer has Stride. Resolved at attempt time.
    */
-  resolveTarget: (principalKey: string) => Promise<EffortSyncTarget | null>;
+  resolveTarget: (principalKey: string) => Promise<StrideSyncTarget | null>;
   /** Clock, for tests. */
   now?: () => number;
 }
 
 /**
- * Keeps what athletes record in Stride and Intervals.icu in step: RPE and
- * feel, both ways. Webhooks from either app only enqueue; a sweep reads
+ * Keeps what athletes record in Stride and Intervals.icu in step, both
+ * ways: RPE and feel, and thresholds. Webhooks from either app only enqueue; a sweep reads
  * both apps' current values and fills in what one is missing, retrying
  * while the other app hasn't got its copy of the session yet. The queue
  * stores no payloads, since each attempt reads the apps afresh.
@@ -111,6 +125,8 @@ export class StrideSyncQueue {
         return syncEffortFromStride(target, parsed.id, meta.firstSeenAt, this.now());
       case 'effort_from_icu':
         return syncEffortFromIntervals(target, parsed.id, meta.firstSeenAt, this.now());
+      case 'thresholds':
+        return syncThresholds(target, parsed.principalKey === OWNER_PRINCIPAL_KEY ? undefined : parsed.principalKey);
     }
   }
 }

@@ -30,6 +30,8 @@ export interface StrideConnectDeps {
   clientSecret: string;
   /** Called after an athlete's Stride link changes, to rebuild their tools. */
   onChanged(principalKey: string): void;
+  /** Called after an athlete connects Stride, once their tools are rebuilt. */
+  onConnected?(principalKey: string): void;
 }
 
 /**
@@ -108,6 +110,7 @@ export function createStrideConnect(deps: StrideConnectDeps) {
           throw new Error('Stride tokens could not be saved to Redis');
         }
         deps.onChanged(principal.key);
+        deps.onConnected?.(principal.key);
         logInfo('StrideConnect', `Stride connected for ${principal.isOwner ? 'the owner' : `athlete ${principal.athleteId}`}`);
         return settingsRedirect('connected');
       } catch (error) {
