@@ -69,7 +69,8 @@ function isEvent(x: unknown): x is IntervalsWebhookEvent {
 /**
  * Handler for POST /webhooks/intervals. Intervals.icu sends
  * `{ secret, events: [...] }`; the secret, set per app in Intervals.icu, is
- * the only proof the delivery came from Intervals.icu.
+ * the only proof the delivery came from Intervals.icu. What each event type
+ * carries is recorded in docs/intervals-icu-webhooks.md.
  */
 export function createIntervalsWebhookHandler(deps: IntervalsWebhookDeps) {
   return async (req: Request): Promise<Response> => {
