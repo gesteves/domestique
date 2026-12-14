@@ -208,8 +208,32 @@ export class IntervalsApiError extends ApiError {
     context: ErrorContext,
     responseBody?: string
   ): IntervalsApiError {
-    const { category, isRetryable, message } = IntervalsApiError.categorizeStatus(statusCode, context);
+    const categorized = IntervalsApiError.categorizeStatus(statusCode, context);
+    const { category, isRetryable } = categorized;
+    const message = statusCode === 422 ? IntervalsApiError.validationMessage(context, responseBody) : categorized.message;
     return new IntervalsApiError(message, category, isRetryable, context, statusCode, responseBody);
+  }
+
+  /**
+   * A 422 in Intervals.icu's own words when its body has them. The custom
+   * field hint is kept for an unknown field, or when there's nothing to quote.
+   */
+  private static validationMessage(context: ErrorContext, responseBody?: string): string {
+    let detail: string | undefined;
+    try {
+      const parsed: unknown = responseBody ? JSON.parse(responseBody) : undefined;
+      if (parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string') {
+        detail = (parsed as { error: string }).error.trim() || undefined;
+      }
+    } catch {
+      // Not JSON: nothing to quote.
+    }
+    const base = `Intervals.icu rejected the ${context.operation} request (422)`;
+    const hint =
+      `This commonly means a referenced custom field hasn't been created in Intervals.icu — ` +
+      `add it under Settings → Custom Fields.`;
+    if (!detail) return `${base}. ${hint}`;
+    return /unknown field/i.test(detail) ? `${base}: ${detail}. ${hint}` : `${base}: ${detail}`;
   }
 
   /**
