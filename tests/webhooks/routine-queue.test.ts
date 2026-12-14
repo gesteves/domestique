@@ -66,8 +66,10 @@ function queued(client: { fire: ReturnType<typeof vi.fn> }, overrides: Partial<Q
   };
 }
 
-/** What the routine gets for the default activity. */
-const RIDE_TEXT = activityUploadedMessage(icuActivity());
+const DENVER = 'America/Denver';
+
+/** What the routine gets for the default activity, fired at `now`. */
+const rideText = (now: number) => activityUploadedMessage(icuActivity(), { now, timezone: DENVER });
 
 /** A routine's latest run. */
 const lastRun = async (id: string) => (await lastRoutineRuns([id])).get(id) ?? null;
@@ -97,7 +99,8 @@ function setup() {
     getActivities: vi.fn().mockResolvedValue([icuActivity()]),
     getOwnActivitySummary: vi.fn().mockResolvedValue(icuActivity()),
     // START + HOUR is 09:00 there.
-    getAthleteTimezoneStrict: vi.fn().mockResolvedValue('America/Denver'),
+    getAthleteTimezoneStrict: vi.fn().mockResolvedValue(DENVER),
+    getAthleteTimezone: vi.fn().mockResolvedValue(DENVER),
     // Spies only: the queue must never write to Intervals.icu.
     updateActivity: vi.fn(),
     updateWellness: vi.fn(),
@@ -143,8 +146,13 @@ describe('RoutineQueue', () => {
     expect(t.intervals.getActivities).toHaveBeenCalledWith('2026-07-08', '2026-07-10', undefined, {
       skipExpensiveCalls: true,
     });
-    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
     expect(await redis.get(firedKey('r1', 'i100'))).toBe('done:w1');
+    // START + HOUR is 9:00 AM in Denver.
+    expect(JSON.parse(t.routine.fire.mock.calls[0][0].split('\n\n')[1])).toMatchObject({
+      current_time: '2026-07-09T09:00:00-06:00',
+      timezone: DENVER,
+    });
     expect(redis.ttls.get(firedKey('r1', 'i100'))).toBe(30 * 24 * 60 * 60);
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
     expect(await redis.get(metaKey('w1'))).toBeNull();
@@ -245,7 +253,7 @@ describe('RoutineQueue', () => {
     expect(JSON.parse((await redis.get(metaKey('w1')))!)).toMatchObject({ attempts: 2 });
 
     await sweepWhenDue(t);
-    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+    expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
     expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
   });
 
@@ -455,7 +463,7 @@ describe('RoutineQueue', () => {
       expect(t.resolveTarget).toHaveBeenCalledWith('owner');
       expect(t.intervals.getOwnActivitySummary).toHaveBeenCalledWith('i100');
       expect(t.whoop.getWorkoutById).not.toHaveBeenCalled();
-      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       expect(await redis.get(firedKey('r1', 'i100'))).toBe(`done:${member}`);
       expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
       expect(await redis.get(metaKey(member))).toBeNull();
@@ -467,7 +475,7 @@ describe('RoutineQueue', () => {
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       expect(await redis.zScore(PENDING_KEY, 'w1')).toBeNull();
       expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
     });
@@ -546,7 +554,7 @@ describe('RoutineQueue', () => {
         expect(await redis.zScore(PENDING_KEY, member)).toBe(t.now() + MINUTE);
 
         await sweepWhenDue(t, member);
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       });
 
       it('keeps waiting when the only Whoop workout is another sport', async () => {
@@ -566,7 +574,7 @@ describe('RoutineQueue', () => {
         t.advance(HOUR);
         await sweepWhenDue(t, member);
 
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       });
 
       it("doesn't wait when Whoop can't be read", async () => {
@@ -575,7 +583,7 @@ describe('RoutineQueue', () => {
         await t.queue.enqueueActivity('owner', 'i100');
         await t.queue.sweep();
 
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       });
 
       it("doesn't wait for an athlete without Whoop", async () => {
@@ -585,7 +593,7 @@ describe('RoutineQueue', () => {
         await t.queue.sweep();
 
         expect(t.whoop.getWorkouts).not.toHaveBeenCalled();
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       });
 
       it("starts a task that doesn't wait at once, and the one that does once Whoop has scored the workout", async () => {
@@ -600,7 +608,7 @@ describe('RoutineQueue', () => {
         await t.queue.enqueueActivity('owner', 'i100');
         await t.queue.sweep();
 
-        expect(quick.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(quick.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
         expect(t.routine.fire).not.toHaveBeenCalled();
         expect(await lastRun('r2')).toMatchObject({ activityId: 'i100', outcome: 'started' });
 
@@ -610,7 +618,7 @@ describe('RoutineQueue', () => {
         expect(t.routine.fire).not.toHaveBeenCalled();
 
         await sweepWhenDue(t, member);
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
         expect(quick.fire).toHaveBeenCalledOnce();
         expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
       });
@@ -645,7 +653,7 @@ describe('RoutineQueue', () => {
         await t.queue.sweep();
 
         expect(t.whoop.getWorkouts).not.toHaveBeenCalled();
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
         expect(await redis.zScore(PENDING_KEY, member)).toBeNull();
       });
 
@@ -662,7 +670,7 @@ describe('RoutineQueue', () => {
         expect(await redis.zScore(PENDING_KEY, other)).toBe(t.now() + 30 * MINUTE);
 
         await t.queue.sweep();
-        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+        expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       });
     });
 
@@ -676,7 +684,7 @@ describe('RoutineQueue', () => {
       expect(await redis.zScore(PENDING_KEY, member)).toBe(t.now() + MINUTE);
 
       await sweepWhenDue(t, member);
-      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
     });
   });
   describe('several routines', () => {
@@ -696,8 +704,8 @@ describe('RoutineQueue', () => {
       await t.queue.enqueueActivity('owner', 'i100');
       await t.queue.sweep();
 
-      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
-      expect(everything.fire).toHaveBeenCalledExactlyOnceWith(RIDE_TEXT, 'activity i100');
+      expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
+      expect(everything.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       expect(strength.fire).not.toHaveBeenCalled();
       expect(await redis.get(firedKey('r1', 'i100'))).not.toBeNull();
       expect(await redis.get(firedKey('r3', 'i100'))).not.toBeNull();
@@ -795,7 +803,7 @@ describe('RoutineQueue', () => {
       expect(t.whoop.getSleepById).toHaveBeenCalledWith('sleep-1');
       expect(t.whoop.getRecoveryForCycle).toHaveBeenCalledWith(42);
       // 05:30 UTC is 23:30 the day before at -06:00.
-      expect(morning.fire).toHaveBeenCalledExactlyOnceWith(whoopRecoveryMessage(SCORED), '2026-07-08');
+      expect(morning.fire).toHaveBeenCalledExactlyOnceWith(whoopRecoveryMessage(SCORED, { now: t.now(), timezone: DENVER }), '2026-07-08');
       expect(sleepy.fire).not.toHaveBeenCalled();
       expect(t.routine.fire).not.toHaveBeenCalled();
       expect(await redis.get(firedKey('m1', '2026-07-08'))).toBe(`done:${recoveryMember}`);
@@ -814,7 +822,7 @@ describe('RoutineQueue', () => {
       await t.queue.enqueueWhoop('owner', 'sleep', 'sleep-1');
       await t.queue.sweep();
 
-      expect(sleepy.fire).toHaveBeenCalledExactlyOnceWith(whoopSleepMessage(SCORED), '2026-07-08');
+      expect(sleepy.fire).toHaveBeenCalledExactlyOnceWith(whoopSleepMessage(SCORED, { now: t.now(), timezone: DENVER }), '2026-07-08');
       expect(morning.fire).not.toHaveBeenCalled();
       expect(await redis.zScore(PENDING_KEY, sleepMember)).toBeNull();
     });

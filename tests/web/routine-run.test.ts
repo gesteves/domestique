@@ -45,6 +45,9 @@ function stub({
       const answer = byId[one[1]] ?? 404;
       return typeof answer === 'number' ? new Response('nope', { status: answer }) : Response.json(answer);
     }
+    if (new URL(url).pathname.endsWith('/profile')) {
+      return Response.json({ athlete: { id: 'i2', timezone: 'America/Denver' } });
+    }
     if (new URL(url).pathname.endsWith('/activities')) {
       return typeof list === 'number' ? new Response('nope', { status: list }) : Response.json(list);
     }
@@ -79,6 +82,24 @@ describe('runRoutineNow', () => {
     expect(fired).toHaveLength(1);
     expect(fired[0]).toMatch(/^Intervals\.icu activity i5 was uploaded\.\n\n\{/);
     expect(JSON.parse(fired[0].split('\n\n')[1])).toMatchObject({ trigger: 'activity_uploaded', activity_id: 'i5', sport: 'Cycling' });
+  });
+
+  it("tells the routine the time now in the athlete's timezone", async () => {
+    // 7:00 PM Sunday in Denver, already Monday in UTC.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T02:00:00Z'));
+    try {
+      const { fired } = stub({ byId: { i5: activity('i5', { elapsed_time: 1800 }) } });
+      await runAnalysisNow(directory, 'i2', ROUTINE, 'i5');
+      expect(JSON.parse(fired[0].split('\n\n')[1])).toMatchObject({
+        start_time: '2026-12-10T07:00:00-07:00',
+        end_time: '2026-12-10T07:30:00-07:00',
+        current_time: '2026-12-13T19:00:00-07:00',
+        timezone: 'America/Denver',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('fires the routine for the latest activity when none is given', async () => {
@@ -155,6 +176,7 @@ describe('runRoutineNow', () => {
       expect(client.getRecoveryForCycle).toHaveBeenCalledWith(42);
       expect(fired).toHaveLength(1);
       expect(fired[0]).toMatch(/^Whoop scored your recovery for 2026-12-11\./);
+      expect(JSON.parse(fired[0].split('\n\n')[1])).toMatchObject({ timezone: 'America/Denver', current_time: expect.stringMatching(/-0[67]:00$/) });
     });
 
     it('fires a sleep routine without needing the recovery', async () => {

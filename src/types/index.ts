@@ -18,6 +18,7 @@ export type ActivityType =
 export interface NormalizedWorkout {
   id: string;
   start_time: string; // ISO 8601 (YYYY-MM-DDTHH:mm:ss±HH:mm) in user's local timezone
+  end_time?: string; // Start plus elapsed time, same format; absent without an elapsed time
   activity_type?: ActivityType; // Optional for unavailable workouts (e.g., Strava-only)
   name?: string;
   description?: string;
