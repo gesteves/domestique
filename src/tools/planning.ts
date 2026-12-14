@@ -15,6 +15,8 @@ import {
 import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, sportToActivityType } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
+import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
+import type { StrideClient } from '../clients/stride.js';
 import { generateWorkoutDoc } from '../utils/workout-generator.js';
 import {
   CALENDAR_API_TO_DISPLAY,
@@ -216,7 +218,8 @@ function sportFromIntervalsType(type: string): 'cycling' | 'running' | 'swimming
 export class PlanningTools {
   constructor(
     private intervals: IntervalsClient,
-    private trainerroad: TrainerRoadClient | null
+    private trainerroad: TrainerRoadClient | null,
+    private stride: StrideClient | null = null
   ) {}
 
   /**
@@ -252,13 +255,16 @@ export class PlanningTools {
       intervalsRaces,
       trainerroadRaces,
       weeklyTargets,
+      strideAnnotations,
+      strideRaces,
     ] = await Promise.all([
       fetchAndMergePlannedWorkouts(
         this.intervals,
         this.trainerroad,
         startDateStr,
         endDateStr,
-        timezone
+        timezone,
+        this.stride
       ),
       this.intervals.getAnnotations(startDateStr, endDateStr).catch((e) => {
         logWarn('PlanningTools', 'Error fetching Intervals.icu annotations for upcoming activities', e);
@@ -298,11 +304,14 @@ export class PlanningTools {
           logWarn('PlanningTools', 'Error fetching Intervals.icu weekly targets for upcoming activities', e);
           return [] as WeeklyTarget[];
         }),
+      strideAnnotationsOrEmpty(this.stride, startDateStr, endDateStr, 'PlanningTools'),
+      strideRacesOrEmpty(this.stride, startDateStr, endDateStr, timezone, 'PlanningTools'),
     ]);
 
     const annotations = mergeAnnotations(intervalsAnnotations, [
       ...trainerroadAnnotations,
       ...trainerroadPhaseStarts,
+      ...strideAnnotations,
     ]);
 
     let workouts = mergedWorkouts;
@@ -319,7 +328,7 @@ export class PlanningTools {
 
     // ICU races are returned within range (API filtered); TR's getUpcomingRaces
     // is unbounded — range-filter the merged set at this layer.
-    const racesInRange = mergeRaces(intervalsRaces, trainerroadRaces).filter((race) => {
+    const racesInRange = mergeRaces(intervalsRaces, trainerroadRaces, strideRaces).filter((race) => {
       const ymd = race.scheduled_for.slice(0, 10);
       return ymd >= startDateStr && ymd <= endDateStr;
     });

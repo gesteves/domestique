@@ -277,6 +277,33 @@ describe('CurrentTools', () => {
       },
     ];
 
+    it("adds the prescribed steps to today's Stride sessions, and keeps a session whose steps can't be read", async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue(intervalsWorkouts);
+      const steps = [{ label: 'Easy', duration: '0:30:00', target: '50% FTP (144 W)' }];
+      const stride = {
+        getPlannedWorkouts: vi.fn(async () => [
+          { id: 'act_1', scheduled_for: '2024-12-15T09:00:00Z', name: 'Easy spin', source: 'stride' },
+          { id: 'act_2', scheduled_for: '2024-12-15T18:00:00Z', name: 'Strides', source: 'stride' },
+        ]),
+        getPlannedSteps: vi.fn(async (id: string) => {
+          if (id === 'act_2') throw new Error('down');
+          return steps;
+        }),
+      };
+      const withStride = new CurrentTools(mockIntervalsClient, mockWhoopClient, mockTrainerRoadClient, null, null, null, null, null, null, null, stride as never);
+
+      const result = await withStride.getTodaysPlannedWorkouts();
+
+      expect(result.workouts).toEqual([
+        { id: 'act_1', scheduled_for: '2024-12-15T09:00:00Z', name: 'Easy spin', source: 'stride', steps },
+        { id: 'act_2', scheduled_for: '2024-12-15T18:00:00Z', name: 'Strides', source: 'stride' },
+        intervalsWorkouts[0],
+      ]);
+      // Only Stride sessions are asked for steps.
+      expect(stride.getPlannedSteps).toHaveBeenCalledTimes(2);
+    });
+
     it('should return workouts from both sources with current_time', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2024-12-15T10:30:45Z'));

@@ -4,6 +4,7 @@ import type { IntervalsClient } from '../clients/intervals.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { garminActivityUrl, type GarminClient, type GarminActivityDetail } from '../clients/garmin.js';
 import type { TrainerRoadClient } from '../clients/trainerroad.js';
+import type { StrideClient } from '../clients/stride.js';
 import type {
   PlannedWorkout,
   NormalizedWorkout,
@@ -47,6 +48,22 @@ export function areWorkoutsSimilar(a: PlannedWorkout, b: PlannedWorkout): boolea
 }
 
 /**
+ * Merge planned workouts from several sources, most authoritative first,
+ * avoiding duplicates: a workout is kept unless it matches one already kept
+ * from an earlier source.
+ */
+export function mergePlannedWorkoutSources(sources: PlannedWorkout[][]): PlannedWorkout[] {
+  const merged: PlannedWorkout[] = [];
+  for (const source of sources) {
+    const earlier = [...merged];
+    for (const workout of source) {
+      if (!earlier.some((kept) => areWorkoutsSimilar(kept, workout))) merged.push(workout);
+    }
+  }
+  return merged;
+}
+
+/**
  * Merge workouts from TrainerRoad and Intervals.icu, avoiding duplicates.
  * Prefers TrainerRoad workouts when duplicates are detected (has more detail).
  */
@@ -54,18 +71,7 @@ export function mergeWorkouts(
   trainerroad: PlannedWorkout[],
   intervals: PlannedWorkout[]
 ): PlannedWorkout[] {
-  const merged = [...trainerroad];
-
-  for (const intervalsWorkout of intervals) {
-    const isDuplicate = trainerroad.some((tr) =>
-      areWorkoutsSimilar(tr, intervalsWorkout)
-    );
-    if (!isDuplicate) {
-      merged.push(intervalsWorkout);
-    }
-  }
-
-  return merged;
+  return mergePlannedWorkoutSources([trainerroad, intervals]);
 }
 
 /**
@@ -268,18 +274,24 @@ export function sportToActivityType(sport: string): ActivityType | undefined {
 // ============================================
 
 /**
- * Fetch planned workouts from both TrainerRoad and Intervals.icu in parallel,
- * then merge and deduplicate them.
- * Gracefully handles fetch failures from either source.
+ * Fetch planned workouts from Stride, TrainerRoad and Intervals.icu in
+ * parallel, then merge and deduplicate them: Stride's sessions win, then
+ * TrainerRoad's (both have more detail than their Intervals.icu copies).
+ * Gracefully handles fetch failures from any source.
  */
 export async function fetchAndMergePlannedWorkouts(
   intervals: IntervalsClient,
   trainerroad: TrainerRoadClient | null,
   startDate: string,
   endDate: string,
-  timezone: string
+  timezone: string,
+  stride: StrideClient | null = null
 ): Promise<PlannedWorkout[]> {
-  const [trWorkouts, icuWorkouts] = await Promise.all([
+  const [strideWorkouts, trWorkouts, icuWorkouts] = await Promise.all([
+    stride?.getPlannedWorkouts(startDate, endDate, timezone).catch((e) => {
+      logWarn('WorkoutUtils', 'Error fetching Stride sessions', e);
+      return [];
+    }) ?? Promise.resolve([]),
     trainerroad?.getPlannedWorkouts(startDate, endDate, timezone).catch((e) => {
       logWarn('WorkoutUtils', 'Error fetching TrainerRoad workouts', e);
       return [];
@@ -289,5 +301,5 @@ export async function fetchAndMergePlannedWorkouts(
       return [];
     }),
   ]);
-  return mergeWorkouts(trWorkouts, icuWorkouts);
+  return mergePlannedWorkoutSources([strideWorkouts, trWorkouts, icuWorkouts]);
 }

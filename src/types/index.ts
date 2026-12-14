@@ -458,11 +458,34 @@ export interface PlannedWorkout {
   expected_if?: number;
   expected_duration?: string; // Human-readable, e.g., "1:30:00"
   sport?: ActivityType;
-  source: 'intervals.icu' | 'trainerroad' | 'zwift';
+  source: 'intervals.icu' | 'trainerroad' | 'zwift' | 'stride';
   /** Tags associated with this workout (for tracking Domestique-created workouts) */
   tags?: string[];
   /** External ID linking to source (e.g., TrainerRoad UID) */
   external_id?: string;
+  /** The prescribed steps, when the plan source has them (Stride, on today's tools). */
+  steps?: Array<PlannedStep | PlannedStepGroup>;
+}
+
+/** One step of a planned workout, in the athlete's units. */
+export interface PlannedStep {
+  /** The step's name, e.g. "Warm-up" or "Threshold" */
+  label?: string;
+  /** How long it lasts: a time (h:mm:ss) or a distance */
+  duration: string;
+  /** The target, as a percentage of a threshold with the absolute value, e.g. "95–100% FTP (274–288 W)" */
+  target?: string;
+  cadence?: string;
+  /** What the coach says to focus on */
+  cue?: string;
+  /** The step lasts until the athlete presses lap, not for `duration` */
+  until_lap_press?: boolean;
+}
+
+/** Identical consecutive steps, done `repeat` times. */
+export interface PlannedStepGroup {
+  repeat: number;
+  steps: PlannedStep[];
 }
 
 export type AnnotationCategory =

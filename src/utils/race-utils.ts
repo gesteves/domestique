@@ -1,7 +1,7 @@
 import type { Race } from '../types/index.js';
 
 /**
- * Merge race lists from Intervals.icu and TrainerRoad.
+ * Merge race lists from Intervals.icu, TrainerRoad and Stride.
  *
  * The two sources are complementary by design: ICU is the source of truth for
  * single-discipline races (where it carries native A/B/C priority via the
@@ -21,11 +21,15 @@ import type { Race } from '../types/index.js';
  *   - Otherwise the ICU entry wins (ICU is canonical for non-triathlons,
  *     and carries native priority).
  *
+ * Stride's races carry their own sport and A/B/C priority, and Stride is
+ * the athlete's current plan, so a Stride race wins any collision.
+ *
  * Output is sorted by `scheduled_for` ascending.
  */
 export function mergeRaces(
   intervalsRaces: Race[],
-  trainerroadRaces: Race[]
+  trainerroadRaces: Race[],
+  strideRaces: Race[] = []
 ): Race[] {
   const byKey = new Map<string, Race>();
 
@@ -42,6 +46,10 @@ export function mergeRaces(
     }
     // ICU wins for non-tri (and for any case with no collision).
     byKey.set(key, icuRace);
+  }
+
+  for (const race of strideRaces) {
+    byKey.set(keyFor(race), race);
   }
 
   return [...byKey.values()].sort((a, b) =>

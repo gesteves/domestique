@@ -1,6 +1,6 @@
 # Domestique
 
-A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com), [TrainerRoad](https://www.trainerroad.com) and [Garmin Connect](https://connect.garmin.com) to provide unified access to fitness data across all activities and sports.
+A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com), [Stride](https://stride.is), [TrainerRoad](https://www.trainerroad.com) and [Garmin Connect](https://connect.garmin.com) to provide unified access to fitness data across all activities and sports.
 
 <img width="2358" height="1564" alt="Screenshot 2026-12-13 at 10-29-39 Last ride - Claude" src="https://github.com/user-attachments/assets/4f52e036-2d20-4b12-8c28-902ae059a0fa" />
 
@@ -10,7 +10,8 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 - Completed workouts from Intervals.icu with matched Whoop strain and Garmin Training Effect
 - Recovery, HRV, sleep, and strain from Whoop
-- Planned workouts from TrainerRoad and Intervals.icu
+- Planned workouts from Stride, TrainerRoad and Intervals.icu, with today's Stride sessions step by step
+- Races and calendar notes from Stride, TrainerRoad and Intervals.icu
 - Sync TrainerRoad running workouts to Intervals.icu (for Zwift/Garmin)
 - Fitness trends (CTL/ATL/TSB) and detailed workout analysis with intervals, notes, and weather
 - Heat strain and heat adaptation score from a [CORE Body Temperature](https://corebodytemp.com/) sensor
@@ -41,7 +42,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `get_period_review` - Review of a week, month or year: totals, fitness change, races and phases, comparisons with the previous period and a year earlier, and (for a week) planned vs. completed workouts by day.
 
 ### Planning
-- `get_upcoming_activities` - Planned workouts (TrainerRoad + Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
+- `get_upcoming_activities` - Planned workouts (Stride, TrainerRoad and Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
 
 ### Workout Management
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description.
@@ -87,7 +88,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 Domestique runs in one of two modes:
 
 - **Single-user mode** (the default): for you alone. `/mcp` takes a secret token, Intervals.icu uses your API key, and everything else comes from environment variables. No OAuth app needed: this is the quickest way to run your own fork.
-- **Sign-in mode** (once `INTERVALS_CLIENT_ID` is set): the owner and invited athletes sign in with Intervals.icu, connectors authorize through OAuth, and each athlete sets up Whoop, TrainerRoad and their Claude Code tasks on `/settings`. Needs an approved Intervals.icu OAuth app.
+- **Sign-in mode** (once `INTERVALS_CLIENT_ID` is set): the owner and invited athletes sign in with Intervals.icu, connectors authorize through OAuth, and each athlete sets up Whoop, Stride, TrainerRoad and their Claude Code tasks on `/settings`. Needs an approved Intervals.icu OAuth app.
 
 The modes don't mix: in sign-in mode, the single-user variables are ignored.
 
