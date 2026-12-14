@@ -199,6 +199,19 @@ describe('Error Classes', () => {
       expect(error.message).toContain('custom field');
       expect(error.message).toContain('update wellness');
       expect(error.responseBody).toBe('{"error":"Unknown field WhoopStrain"}');
+      expect(error.message).toContain('Unknown field WhoopStrain');
+    });
+
+    it("quotes any other 422 in Intervals.icu's words, without the custom-field hint", () => {
+      const error = IntervalsApiError.fromHttpStatus(
+        422,
+        { operation: 'create event' },
+        '{"status":422,"error":"Invalid start_date_local: Text \'2026-12-14\' could not be parsed at index 10 [2026-12-14]"}'
+      );
+
+      expect(error.message).toBe(
+        "Intervals.icu rejected the create event request (422): Invalid start_date_local: Text '2026-12-14' could not be parsed at index 10 [2026-12-14]"
+      );
     });
   });
 

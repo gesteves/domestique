@@ -209,7 +209,8 @@ async function noteChanges(intervals: ThresholdSyncTarget['intervals'], changes:
       category: 'NOTE',
       name: changes.length === 1 ? `Stride: ${line(changes[0])}` : 'Thresholds from Stride',
       description: changes.map((c) => `- ${line(c)}`).join('\n'),
-      start_date_local: getTodayInTimezone(timezone),
+      // Intervals.icu wants a datetime here, even for a whole-day note.
+      start_date_local: `${getTodayInTimezone(timezone)}T00:00:00`,
       tags: [DOMESTIQUE_TAG],
     });
   } catch (error) {
