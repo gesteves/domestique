@@ -14,6 +14,8 @@ import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { fetchWellnessStats } from '../utils/wellness-stats.js';
 import { mergeRaces } from '../utils/race-utils.js';
+import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
+import type { StrideClient } from '../clients/stride.js';
 import {
   daysBetween,
   firstDays,
@@ -292,7 +294,8 @@ export class HistoricalTools {
     private intervals: IntervalsClient,
     private whoop: WhoopClient | null,
     private trainerroad: TrainerRoadClient | null = null,
-    private garmin: GarminClient | null = null
+    private garmin: GarminClient | null = null,
+    private stride: StrideClient | null = null
   ) {}
 
   /**
@@ -329,7 +332,7 @@ export class HistoricalTools {
     // Fetch Intervals.icu activities and annotations (from both calendars) in parallel.
     // Use skipExpensiveCalls since historical queries can return many activities
     // and per-activity API calls (heat zones, notes) would cause rate limiting.
-    const [rawWorkouts, intervalsAnnotations, trainerroadAnnotations, trainerroadPhaseStarts] = await Promise.all([
+    const [rawWorkouts, intervalsAnnotations, trainerroadAnnotations, trainerroadPhaseStarts, strideAnnotations] = await Promise.all([
       this.intervals.getActivities(startDate, endDate, params.sport, {
         skipExpensiveCalls: true,
       }),
@@ -349,11 +352,13 @@ export class HistoricalTools {
             return [] as Annotation[];
           })
         : Promise.resolve([] as Annotation[]),
+      strideAnnotationsOrEmpty(this.stride, startDate, endDate, 'HistoricalTools'),
     ]);
 
     const annotations = mergeAnnotations(intervalsAnnotations, [
       ...trainerroadAnnotations,
       ...trainerroadPhaseStarts,
+      ...strideAnnotations,
     ]);
     const workouts = params.type === 'races'
       ? []
@@ -483,7 +488,7 @@ export class HistoricalTools {
       const tomorrow = addDaysToYMD(today, 1);
       const [actual, planned] = await Promise.all([
         this.intervals.getTrainingLoadTrends(actualStart, today),
-        fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, tomorrow, endDate, timezone),
+        fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, tomorrow, endDate, timezone, this.stride),
       ]);
       const actualData = actual.data ?? [];
       const seed = actualData[actualData.length - 1];
@@ -1406,6 +1411,8 @@ export class HistoricalTools {
       trainerroadRaces,
       planned,
       completed,
+      strideAnnotations,
+      strideRaces,
     ] = await Promise.all([
       hasPast
         ? this.getActivityTotals({ oldest: start, newest: completedEnd, group_by: kind === 'week' ? undefined : 'week' })
@@ -1435,12 +1442,14 @@ export class HistoricalTools {
         ? this.trainerroad.getUpcomingRaces(timezone).catch(warn('TrainerRoad races', [] as Race[]))
         : Promise.resolve([] as Race[]),
       kind === 'week'
-        ? fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, start, end, timezone)
+        ? fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, start, end, timezone, this.stride)
         : Promise.resolve([]),
       kind === 'week' && hasPast
         ? this.intervals.getActivities(start, completedEnd, undefined, { skipExpensiveCalls: true })
             .catch(warn('activities', [] as NormalizedWorkout[]))
         : Promise.resolve([] as NormalizedWorkout[]),
+      strideAnnotationsOrEmpty(this.stride, start, end, 'HistoricalTools'),
+      strideRacesOrEmpty(this.stride, start, end, timezone, 'HistoricalTools'),
     ]);
 
     const compare = (
@@ -1505,11 +1514,11 @@ export class HistoricalTools {
             },
           }
         : {}),
-      races: mergeRaces(intervalsRaces, trainerroadRaces).filter((race) => {
+      races: mergeRaces(intervalsRaces, trainerroadRaces, strideRaces).filter((race) => {
         const ymd = race.scheduled_for.slice(0, 10);
         return ymd >= start && ymd <= end;
       }),
-      annotations: mergeAnnotations(intervalsAnnotations, [...trainerroadAnnotations, ...trainerroadPhaseStarts]),
+      annotations: mergeAnnotations(intervalsAnnotations, [...trainerroadAnnotations, ...trainerroadPhaseStarts, ...strideAnnotations]),
       training_phase: trainingPhase,
     };
     if (kind === 'week') {

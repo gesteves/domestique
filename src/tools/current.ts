@@ -17,6 +17,8 @@ import { getCurrentTimeInTimezone } from '../utils/date-formatting.js';
 import { DOMESTIQUE_TAG, enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
+import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
+import type { StrideClient } from '../clients/stride.js';
 import { assembleLocationForecast, assembleFutureLocationForecast, compactLocationForecast, dailyForecastSummary } from '../utils/weather.js';
 import type {
   StrainData,
@@ -25,6 +27,7 @@ import type {
   SportSettingsResponse,
   TodaysCompletedWorkoutsResponse,
   TodaysPlannedWorkoutsResponse,
+  PlannedWorkout,
   TodaysActivitiesResponse,
   ForecastResponse,
   LocationForecast,
@@ -86,7 +89,8 @@ export class CurrentTools {
     private googleElevation: GoogleElevationClient | null = null,
     private googleGeocoding: GoogleGeocodingClient | null = null,
     private googleTimezone: GoogleTimezoneClient | null = null,
-    private garmin: GarminClient | null = null
+    private garmin: GarminClient | null = null,
+    private stride: StrideClient | null = null
   ) {}
 
   /**
@@ -476,19 +480,41 @@ export class CurrentTools {
     const today = getTodayInTimezone(timezone);
     const currentDateTime = getCurrentTimeInTimezone(timezone);
 
-    // Fetch, merge, and deduplicate from both sources
+    // Fetch, merge, and deduplicate from every source
     const merged = await fetchAndMergePlannedWorkouts(
       this.intervals,
       this.trainerroad,
       today,
       today,
-      timezone
+      timezone,
+      this.stride
     );
 
     return {
       current_time: currentDateTime,
-      workouts: merged,
+      workouts: await this.withStrideSteps(merged),
     };
+  }
+
+  /**
+   * Add the prescribed steps to today's Stride sessions. Best effort: a
+   * session whose workout can't be read is returned without them.
+   */
+  private async withStrideSteps(workouts: PlannedWorkout[]): Promise<PlannedWorkout[]> {
+    const stride = this.stride;
+    if (!stride) return workouts;
+    return Promise.all(
+      workouts.map(async (workout) => {
+        if (workout.source !== 'stride') return workout;
+        try {
+          const steps = await stride.getPlannedSteps(workout.id);
+          return steps ? { ...workout, steps } : workout;
+        } catch (e) {
+          logWarn('CurrentTools', `Error fetching the steps of Stride session ${workout.id}`, e);
+          return workout;
+        }
+      })
+    );
   }
 
   /**
@@ -501,7 +527,7 @@ export class CurrentTools {
    */
   private async getTodaysRace(timezone: string, today: string): Promise<Race | null> {
     try {
-      const [icuRaces, trRaces] = await Promise.all([
+      const [icuRaces, trRaces, strideRaces] = await Promise.all([
         this.intervals.getRaces(today, today).catch((e) => {
           logWarn('CurrentTools', 'Error fetching Intervals.icu races for today', e);
           return [] as Race[];
@@ -512,9 +538,10 @@ export class CurrentTools {
               return [] as Race[];
             })
           : Promise.resolve([] as Race[]),
+        strideRacesOrEmpty(this.stride, today, today, timezone, 'CurrentTools'),
       ]);
       return (
-        mergeRaces(icuRaces, trRaces).find((race) =>
+        mergeRaces(icuRaces, trRaces, strideRaces).find((race) =>
           race.scheduled_for.startsWith(today)
         ) ?? null
       );
@@ -543,7 +570,7 @@ export class CurrentTools {
       return null;
     };
 
-    const [completedResponse, plannedResponse, intervalsAnnotations, trainerroadAnnotations, trainerroadPhaseStarts, trainingPhase, todaysRace] = await Promise.all([
+    const [completedResponse, plannedResponse, intervalsAnnotations, trainerroadAnnotations, trainerroadPhaseStarts, trainingPhase, todaysRace, strideAnnotations] = await Promise.all([
       this.getTodaysCompletedWorkouts(fullDetail ? undefined : { skipExpensiveCalls: true })
         .catch(failed('completed_workouts', 'completed workouts')),
       this.getTodaysPlannedWorkouts().catch(failed('planned_workouts', 'planned workouts')),
@@ -570,11 +597,13 @@ export class CurrentTools {
           })
         : Promise.resolve(null as TrainingPhase | null),
       this.getTodaysRace(timezone, today),
+      strideAnnotationsOrEmpty(this.stride, today, today, 'CurrentTools'),
     ]);
 
     const annotations = mergeAnnotations(intervalsAnnotations, [
       ...trainerroadAnnotations,
       ...trainerroadPhaseStarts,
+      ...strideAnnotations,
     ]);
 
     const completedAll = completedResponse?.workouts ?? [];
