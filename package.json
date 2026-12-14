@@ -15,6 +15,8 @@
     "test:coverage": "vitest run --coverage",
     "whoop:auth": "node dist/scripts/whoop-oauth.js",
     "whoop:auth:dev": "tsx src/scripts/whoop-oauth.ts",
+    "stride:webhook": "node dist/scripts/stride-webhook.js",
+    "stride:webhook:dev": "tsx src/scripts/stride-webhook.ts",
     "test:clients": "node dist/scripts/test-clients.js",
     "db:generate": "auth generate --config scripts/better-auth-schema.ts --output src/db/auth-schema.ts --yes && drizzle-kit generate",
     "build:css": "node scripts/build-web-awesome-css.mjs",

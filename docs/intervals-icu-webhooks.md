@@ -110,4 +110,6 @@ Sent when the athlete changes or removes Domestique's access in Intervals.icu. I
 
 ## Not yet observed
 
+`ACTIVITY_UPDATED` is handled (it starts the RPE and feel sync to Stride) on the assumption that it carries `activity.id` like `ACTIVITY_UPLOADED`. Capture one to confirm, and to see whether it fires for every change (renames, re-analysis, intervals) or only some.
+
 Any other event type in the Intervals.icu app's webhook settings, and the payload of `APP_SCOPE_CHANGED`. When you capture one, add a section above.
