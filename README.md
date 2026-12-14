@@ -98,7 +98,7 @@ In the URLs below, `{HOST}` is the server's public hostname: your custom domain 
 - Node.js 22+
 - [Web Awesome Pro](https://webawesome.com) and [Font Awesome Pro](https://fontawesome.com) licenses: the web pages are built with their Pro packages, so building Domestique (a fork too) needs their npm tokens in `WEBAWESOME_NPM_TOKEN` and `FONTAWESOME_NPM_AUTH_TOKEN` (see `.npmrc`)
 - An Intervals.icu account (and, for sign-in mode, an approved OAuth app from `/settings/apps`)
-- Optional: a Whoop developer app, a TrainerRoad calendar feed URL, Redis
+- Optional: a Whoop developer app, a Stride app or personal access token, a TrainerRoad calendar feed URL, Redis
 
 ### Environment Variables
 
@@ -131,6 +131,10 @@ For Whoop integration:
 - `REDIS_URL` - Required for token storage (e.g., `redis://localhost:6379`). Also caches classifier results and TrainerRoad training-phase markers.
 - `WHOOP_REDIRECT_URI` - Optional, single-user mode only, used by `whoop:auth`. The redirect URI is `WHOOP_REDIRECT_URI` if set (e.g. `https://{HOST}/callback` on a custom domain), else `https://{FLY_APP_NAME}.fly.dev/callback` on Fly.io, else `http://localhost:3000/callback`.
 
+For Stride:
+- `STRIDE_CLIENT_ID` and `STRIDE_CLIENT_SECRET` - Sign-in mode only, from a Stride OAuth app. Each athlete connects Stride on `/settings`. Needs Redis for token storage.
+- `STRIDE_API_TOKEN` - Single-user mode only, a Stride personal access token with read scopes.
+
 For TrainerRoad (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
 - `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL.
 
@@ -154,7 +158,7 @@ For Anthropic API integration:
 - `ANTHROPIC_TOKEN_COUNTER_MODEL` - Optional override for the model used by dev-only debug token counting. Defaults to `claude-haiku-4-5`.
 
 For error reporting (optional):
-- `BUGSNAG_API_KEY` - Reports errors, including upstream API failures (Intervals.icu, Whoop, TrainerRoad, Garmin, Google), to Bugsnag. API keys and other credentials in request URLs are redacted.
+- `BUGSNAG_API_KEY` - Reports errors, including upstream API failures (Intervals.icu, Whoop, Stride, TrainerRoad, Garmin, Google), to Bugsnag. API keys and other credentials in request URLs are redacted.
 
 ### Sign-in mode
 
@@ -166,7 +170,7 @@ Everyone signs in with Intervals.icu, the owner included, and MCP connectors aut
 
 The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
 
-On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL and Garmin personal API key, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
+On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop and Stride, pastes their TrainerRoad calendar feed URL and Garmin personal API key, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
 
 | Trigger | Runs |
 |---|---|
@@ -176,7 +180,7 @@ On `/settings`, each athlete copies the connector URL, sees and disconnects the 
 
 Claude can manage tasks too, through the routine tools above. A task Claude adds has no trigger URL or token, since tools never see them: Claude gives you a link to the task's page (`/settings/tasks/<id>`), and the task doesn't run until you paste them there.
 
-Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can have quiet hours, in the athlete's Intervals.icu time zone: a trigger then doesn't start it, though the same trigger after they end still does (Whoop scoring the recovery again, say). Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, the latest Garmin activity, and when each task last ran or why it didn't. The feed URL, Garmin key and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
+Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can have quiet hours, in the athlete's Intervals.icu time zone: a trigger then doesn't start it, though the same trigger after they end still does (Whoop scoring the recovery again, say). Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next Stride session and TrainerRoad workout, the latest Garmin activity, and when each task last ran or why it didn't. The feed URL, Garmin key and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
 
 ### Whoop
 
@@ -184,6 +188,11 @@ Create a Whoop developer app at https://developer.whoop.com for `WHOOP_CLIENT_ID
 
 - **Single-user mode:** add `https://{HOST}/callback` as a redirect URI and run `npm run whoop:auth` once (`docker compose exec domestique npm run whoop:auth` locally, `fly ssh console -C "npm run whoop:auth"` on Fly). Open the URL it prints, authorize, and paste the code back into the script.
 - **Sign-in mode:** add `https://{HOST}/api/connect/whoop/callback` as a redirect URI. Each athlete connects Whoop on `/settings`.
+
+### Stride
+
+- **Sign-in mode:** create an OAuth app in Stride's settings for `STRIDE_CLIENT_ID` and `STRIDE_CLIENT_SECRET`, with the redirect URL `https://{HOST}/api/connect/stride/callback`. Each athlete connects Stride on `/settings`. Tokens are stored in Redis and refreshed automatically.
+- **Single-user mode:** create a personal access token in Stride's settings and set it as `STRIDE_API_TOKEN`.
 
 ### Whoop Webhook
 

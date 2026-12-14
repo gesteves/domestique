@@ -43,6 +43,10 @@ const SINGLE_USER_ENV: Record<string, string> = {
   INTERVALS_API_KEY: 'api-key',
   TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/calendar/ical/x',
   GARMIN_PERSONAL_API_KEY: 'garmin-key',
+  STRIDE_API_TOKEN: 'stride_pat_owner',
+  // Sign-in mode's Stride app: single-user mode never reads it.
+  STRIDE_CLIENT_ID: 'stride-client',
+  STRIDE_CLIENT_SECRET: 'stride-secret',
   WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire',
   WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
   WHOOP_CLIENT_ID: 'whoop-client',
@@ -136,6 +140,8 @@ describe('single-user mode', () => {
           trainerroad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
           // The owner's Garmin token lives under the original, unscoped key.
           garmin: { apiKey: 'garmin-key' },
+          // A personal access token, never the OAuth app.
+          stride: { accessToken: 'stride_pat_owner' },
         })
       );
       // No database, so no routine or settings tools.
@@ -151,6 +157,8 @@ describe('single-user mode', () => {
       '/.well-known/openid-configuration',
       '/api/connect/whoop/start',
       '/api/connect/whoop/callback',
+      '/api/connect/stride/start',
+      '/api/connect/stride/callback',
     ])('%s is not found', async (path) => {
       expect((await appFetch(`${BASE}${path}`)).status).toBe(404);
     });

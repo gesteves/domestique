@@ -84,6 +84,9 @@ describe('auth/middleware', () => {
     'GARMIN_PERSONAL_API_KEY',
     'WORKOUT_ANALYSIS_ROUTINE_URL',
     'WORKOUT_ANALYSIS_ROUTINE_TOKEN',
+    'STRIDE_API_TOKEN',
+    'STRIDE_CLIENT_ID',
+    'STRIDE_CLIENT_SECRET',
     'PORT',
   ];
 
@@ -166,6 +169,16 @@ describe('auth/middleware', () => {
       );
     });
 
+    it('requires the Stride secret and Redis once STRIDE_CLIENT_ID is set in sign-in mode', () => {
+      useEnv({ STRIDE_CLIENT_ID: 'stride-client' });
+      expect(() => validateEnvironment()).toThrow('Missing required environment variables: STRIDE_CLIENT_SECRET, REDIS_URL');
+    });
+
+    it('needs nothing else for a Stride personal token in single-user mode', () => {
+      useEnv({ STRIDE_API_TOKEN: 'stride_pat_x' }, SINGLE_USER_ENV);
+      expect(() => validateEnvironment()).not.toThrow();
+    });
+
     it('requires Redis for the Intervals.icu webhook, listing it once', () => {
       useEnv({ INTERVALS_WEBHOOK_SECRET: 'secret', WHOOP_CLIENT_ID: 'client-id', WHOOP_CLIENT_SECRET: 's' });
       expect(() => validateEnvironment()).toThrow('Missing required environment variables: REDIS_URL');
@@ -209,6 +222,10 @@ describe('auth/middleware', () => {
           GARMIN_PERSONAL_API_KEY: 'garmin-key',
           WORKOUT_ANALYSIS_ROUTINE_URL: 'https://api.anthropic.com/v1/claude_code/routines/x/fire',
           WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'routine-token',
+          STRIDE_API_TOKEN: 'stride_pat_x',
+          // Sign-in mode's Stride app is never read in single-user mode.
+          STRIDE_CLIENT_ID: 'stride-client',
+          STRIDE_CLIENT_SECRET: 'stride-secret',
         },
         SINGLE_USER_ENV
       );
@@ -220,8 +237,16 @@ describe('auth/middleware', () => {
         intervalsApiKey: 'api-key',
         trainerRoad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
         garmin: { apiKey: 'garmin-key' },
+        stride: { accessToken: 'stride_pat_x' },
         workoutAnalysis: { url: 'https://api.anthropic.com/v1/claude_code/routines/x/fire', token: 'routine-token' },
       });
+      expect(config.stride).toBeNull();
+    });
+
+    it("returns Stride's OAuth app in sign-in mode, ignoring the personal token", () => {
+      useEnv({ STRIDE_CLIENT_ID: 'stride-client', STRIDE_CLIENT_SECRET: 'stride-secret', STRIDE_API_TOKEN: 'stride_pat_x' });
+      expect(getConfig().stride).toEqual({ clientId: 'stride-client', clientSecret: 'stride-secret' });
+      expect(getConfig().single).toBeNull();
     });
 
     it('needs both routine variables for the single-user routine', () => {

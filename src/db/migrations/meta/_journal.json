@@ -64,6 +64,13 @@
       "when": 1797181483685,
       "tag": "0008_garmin_api_key",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797282283751,
+      "tag": "0009_stride_connection",
+      "breakpoints": true
     }
   ]
 }

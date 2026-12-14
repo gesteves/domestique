@@ -882,6 +882,23 @@ export interface GarminConfig {
   tokenScope?: string;
 }
 
+/**
+ * Access to one athlete's Stride account: a personal access token
+ * (single-user mode), or the OAuth app whose tokens load from Redis
+ * (sign-in mode).
+ */
+export type StrideConfig =
+  | { accessToken: string; oauth?: undefined; tokenScope?: undefined }
+  | {
+      accessToken?: undefined;
+      oauth: { clientId: string; clientSecret: string };
+      /**
+       * Whose Stride tokens these are, namespacing their Redis keys. Omitted
+       * for the owner.
+       */
+      tokenScope?: string;
+    };
+
 export interface TrainerRoadConfig {
   calendarUrl: string;
   /**
