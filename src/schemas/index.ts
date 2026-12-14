@@ -1176,6 +1176,10 @@ export const upcomingActivitiesOutputSchema = {
 export const workoutDetailsOutputSchema = {
   current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this as now, not the system clock, which may be in another timezone"),
   workout: WorkoutDetailZ.describe('Detailed workout including intervals, notes, weather, zones, heat zones, and matched Whoop strain data'),
+  planned: PlannedWorkoutZ.extend({
+    workout_compliance: z.record(z.string(), z.unknown()).optional().describe("Stride's comparison of the session with its plan, step by step, as Stride returns it. Only present when Stride has the recording (not for Garmin recordings, which Stride can't share)"),
+    ai_insight: z.record(z.string(), z.unknown()).optional().describe("The insight Stride's AI already wrote about the session: what the athlete was told, its findings and any re-plan it asked for. Only present when Stride has the recording and wrote one"),
+  }).passthrough().optional().describe('The planned Stride session this workout carried out, with its prescribed steps (targets from Stride\'s thresholds, the ones the device showed). Judge execution against these steps. Only present when Stride is connected and a planned session matches'),
   segment: WorkoutIntervalZ.optional().describe('Stats for the requested section of the workout (from_minute/to_minute or last_minutes), computed by Intervals.icu like an interval. Only present when a section was requested'),
   power_hr: z.object({
     power_hr: z.number().optional().describe('Power-to-heart-rate ratio over the activity, excluding warmup and cooldown'),
@@ -1451,6 +1455,8 @@ export const syncTrainerRoadRunsOutputSchema = {
 export const setWorkoutIntervalsOutputSchema = {
   activity_id: z.string().optional().describe('Intervals.icu activity ID that was updated'),
   intervals_set: z.number().optional().describe('Number of intervals set on the activity'),
+  planned_session: z.string().optional().describe('With from_plan: the name of the planned Stride session the intervals came from'),
+  timed_by: z.enum(['laps', 'durations']).optional().describe("With from_plan: how the steps were placed. laps: the recording's laps, one per step; durations: the steps' planned durations and distances laid end to end from the start"),
   intervals_icu_url: z.string().optional().describe('URL to view the activity in Intervals.icu'),
 } as const;
 

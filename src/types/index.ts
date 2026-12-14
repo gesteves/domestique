@@ -721,8 +721,10 @@ export interface ActivityIntervalInput {
 export interface SetWorkoutIntervalsInput {
   /** Intervals.icu activity ID */
   activity_id: string;
-  /** Array of intervals to set on the activity */
-  intervals: ActivityIntervalInput[];
+  /** Array of intervals to set on the activity; not needed with from_plan */
+  intervals?: ActivityIntervalInput[];
+  /** Build the intervals from the activity's planned Stride session instead */
+  from_plan?: boolean;
   /** Whether to replace all existing intervals (true) or merge with existing (false). Defaults to true. */
   replace_existing_intervals?: boolean;
 }
@@ -735,6 +737,10 @@ export interface SetWorkoutIntervalsResponse {
   activity_id: string;
   /** Number of intervals set */
   intervals_set: number;
+  /** With from_plan: the planned Stride session the intervals came from */
+  planned_session?: string;
+  /** With from_plan: how the steps were placed on the recording */
+  timed_by?: 'laps' | 'durations';
   /** URL to view the activity in Intervals.icu */
   intervals_icu_url: string;
 }

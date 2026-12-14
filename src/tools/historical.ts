@@ -15,6 +15,7 @@ import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { fetchWellnessStats } from '../utils/wellness-stats.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
+import { plannedDetailsFor, type PlannedSessionDetails } from '../utils/stride-plan.js';
 import type { StrideClient } from '../clients/stride.js';
 import {
   daysBetween,
@@ -562,25 +563,36 @@ export class HistoricalTools {
   async getWorkoutDetailsResponse(params: GetWorkoutDetailsInput): Promise<{
     current_time: string;
     workout: WorkoutWithWhoop;
+    planned?: PlannedSessionDetails;
     segment?: WorkoutInterval;
     power_hr?: ActivityPowerHR;
   }> {
-    const workout = await this.getWorkoutDetails(params.activity_id);
+    const [workout, timezone] = await Promise.all([
+      this.getWorkoutDetails(params.activity_id),
+      this.intervals.getAthleteTimezone(),
+    ]);
     const hasWindow = params.from_minute != null || params.to_minute != null || params.last_minutes != null;
-    const [segment, powerHr] = await Promise.all([
+    const stride = this.stride;
+    const [segment, powerHr, planned] = await Promise.all([
       hasWindow
         ? this.intervals.getActivitySegment(params.activity_id, params)
         : Promise.resolve(undefined),
       params.include_power_hr
         ? this.intervals.getActivityPowerVsHR(params.activity_id, workout.activity_type ?? '')
         : Promise.resolve(undefined),
+      stride && !workout.unavailable
+        ? plannedDetailsFor(stride, workout, timezone).catch((error) => {
+            logWarn('HistoricalTools', `Couldn't read the Stride plan for activity ${params.activity_id}`, error);
+            return null;
+          })
+        : Promise.resolve(null),
     ]);
     // Now, next to the activity's end time, so a caller whose clock runs in
     // another timezone can tell how long ago it ended.
-    const timezone = await this.intervals.getAthleteTimezone();
     return {
       current_time: getCurrentTimeInTimezone(timezone),
       workout,
+      ...(planned ? { planned } : {}),
       ...(segment ? { segment } : {}),
       ...(powerHr ? { power_hr: powerHr } : {}),
     };

@@ -14,6 +14,7 @@ vi.mock('../../src/tools/index.js', () => ({
     registryConfigs.push(config);
     return {
       // The owner's Whoop user is 100 (whoopUsers below).
+      getStrideClient: vi.fn(() => (config.stride ? { tokenScope: config.stride.tokenScope } : null)),
       getWhoopClient: vi.fn(() => (config.whoop ? { tokenScope: config.whoop.tokenScope, getUserId: async () => 100 } : null)),
       getIntervalsClient: vi.fn(() => ({ athleteId: config.intervals.athleteId })),
       registerTools: vi.fn(),
@@ -402,6 +403,23 @@ describe('per-athlete integrations', () => {
       expect((await resolveTarget(userId))?.routines.map((r) => r.name)).toEqual(['Workout analysis', 'Ride notes']);
       await deliver('i201');
       expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i201']]);
+    });
+
+    it('queues uploads from an athlete with Stride and no routine, so their intervals come from the plan', async () => {
+      const { userId } = await signInFriend();
+      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
+      app.web.invalidate(userId);
+
+      await appFetch(`${BASE}/webhooks/intervals`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type: 'ACTIVITY_UPLOADED', activity: { id: 'i200' } }] }),
+      });
+
+      expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i200']]);
+      const target = await resolveTarget(userId);
+      expect(target?.routines).toEqual([]);
+      expect(target?.stampPlan).toEqual(expect.any(Function));
     });
 
     it('queues uploads from athletes who have a routine', async () => {

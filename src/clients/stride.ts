@@ -1,6 +1,5 @@
 import { StrideApiError, type ErrorContext } from '../errors/index.js';
 import type {
-  ActivityType,
   Annotation,
   AnnotationCategory,
   PlannedStep,
@@ -11,11 +10,11 @@ import type {
   RaceSport,
   StrideConfig,
 } from '../types/index.js';
-import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { localStringToISO8601WithTimezone } from '../utils/date-formatting.js';
 import { formatDuration } from '../utils/format-units.js';
 import { logApiCall, logApiError, logDebug, logWarn } from '../utils/logger.js';
 import { formatWorkoutSteps, type StrideThresholds } from '../utils/stride-steps.js';
+import { strideLocal, strideSport } from '../utils/stride-values.js';
 import { addDaysToYMD, getTodayInTimezone } from '../utils/tz.js';
 import { strideTokenKeys } from '../utils/redis.js';
 import { describeFetchError, requestTimeoutSignal } from './http.js';
@@ -34,6 +33,8 @@ const MAX_RATE_LIMIT_WAIT_MS = 10_000;
 const MAX_RATE_LIMIT_RETRIES = 2;
 
 /** The signed-in Stride athlete. Name and email are left out on purpose. */
+export { strideLocal, strideSport, toStrideLocal } from '../utils/stride-values.js';
+
 export interface StrideAthlete {
   id: string;
   timezone?: string;
@@ -110,6 +111,22 @@ export interface StrideActivityWorkout {
   segments: StrideSegment[];
 }
 
+/** One lap of a recording, as offsets from its start. */
+export interface StrideLap {
+  start_offset_seconds: number;
+  end_offset_seconds: number;
+  duration_seconds?: number;
+  distance_meters?: number;
+  /** The workout step the device was on, when the recording followed a workout. */
+  wkt_step_index?: number | null;
+}
+
+/** What Stride said about a completed session against its plan. */
+export interface StrideSessionReview {
+  workout_compliance?: Record<string, unknown>;
+  ai_insight?: Record<string, unknown>;
+}
+
 /** A calendar entry: a race, holiday, illness, injury, rest day or note. */
 export interface StrideAnnotation {
   id: string;
@@ -141,44 +158,6 @@ export interface StrideMetric {
   timestamp?: string;
 }
 
-/**
- * Read a Stride timestamp as the local wall-clock time it is: Stride marks
- * local times with `Z`, so `2026-12-14T06:30:00Z` means 6:30 AM where the
- * session happened, not UTC. Returns `YYYY-MM-DDTHH:MM:SS`, or null when the
- * value isn't a timestamp.
- */
-export function strideLocal(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?/.exec(value);
-  if (!match) return null;
-  return `${match[1]}T${match[2]}:${match[3] ?? '00'}`;
-}
-
-/**
- * The timestamp Stride expects for a local date and time: the wall-clock
- * time marked `Z`. Sending a real offset makes Stride convert it to UTC and
- * then read the result as local time.
- */
-export function toStrideLocal(date: string, time = '00:00:00'): string {
-  const hms = /^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time;
-  return `${date}T${hms}Z`;
-}
-
-/** Stride session types as Domestique sports. */
-const SPORTS: Record<string, ActivityType> = {
-  RIDE: 'Cycling',
-  VIRTUAL_RIDE: 'Cycling',
-  RUN: 'Running',
-  VIRTUAL_RUN: 'Running',
-  SWIM: 'Swimming',
-};
-
-/** A Stride session type as a Domestique sport. */
-export function strideSport(type: string | undefined): ActivityType | undefined {
-  if (!type) return undefined;
-  const sport = SPORTS[type] ?? normalizeActivityType(type);
-  return sport === 'Other' ? undefined : sport;
-}
 
 /**
  * A race's sport: from Stride's `event_type` (e.g. `TRIATHLON_HALF`), else
@@ -287,6 +266,46 @@ export class StrideClient {
     });
   }
 
+  /**
+   * The laps of a session's recording, or null when Stride has no recording
+   * it may share (none yet, or one from Garmin).
+   */
+  async getActivityLaps(id: string): Promise<StrideLap[] | null> {
+    try {
+      const body = await this.request<{ segments?: { laps?: StrideLap[] } }>(`/activities/${encodeURIComponent(id)}/laps`, {
+        context: { operation: 'get Stride session laps', resource: `session ${id}` },
+        expected: [403, 404],
+      });
+      return body.segments?.laps ?? null;
+    } catch (error) {
+      if (error instanceof StrideApiError && (error.statusCode === 404 || error.code === 'garmin_data_withheld')) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * How a completed session went against its plan, and the insight Stride's
+   * AI wrote about it, or null when Stride can't share the recording.
+   */
+  async getSessionReview(id: string): Promise<StrideSessionReview | null> {
+    let body: Record<string, unknown>;
+    try {
+      body = await this.request<Record<string, unknown>>(`/activities/${encodeURIComponent(id)}`, {
+        query: { sections: 'workout_compliance,ai_insight' },
+        context: { operation: 'get Stride session review', resource: `session ${id}` },
+        expected: [403, 404],
+      });
+    } catch (error) {
+      if (error instanceof StrideApiError && (error.statusCode === 404 || error.code === 'garmin_data_withheld')) return null;
+      throw error;
+    }
+    const review: StrideSessionReview = {};
+    const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+    if (isObject(body.workout_compliance)) review.workout_compliance = body.workout_compliance;
+    if (isObject(body.ai_insight)) review.ai_insight = body.ai_insight;
+    return Object.keys(review).length > 0 ? review : null;
+  }
+
   /** The workout prescribed for a session, or null when it has none. */
   async getActivityWorkout(id: string): Promise<StrideActivityWorkout | null> {
     try {
@@ -355,7 +374,8 @@ export class StrideClient {
       .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for));
   }
 
-  private toPlannedWorkout(session: StrideActivity, timezone: string): PlannedWorkout | null {
+  /** A planned session as a planned workout, or null when it isn't planned. */
+  toPlannedWorkout(session: StrideActivity, timezone: string): PlannedWorkout | null {
     const local = strideLocal(session.planned_at);
     if (!local) return null;
     const workout: PlannedWorkout = {
