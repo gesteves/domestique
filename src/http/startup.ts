@@ -18,8 +18,12 @@ export async function startServer(): Promise<void> {
     logInfo('Startup', `Mode: ${config.auth ? 'sign-in with Intervals.icu' : 'single-user'}`);
     logInfo('Startup', `Owner: Intervals.icu athlete ${config.ownerAthleteId}`);
     logInfo('Startup', `Whoop: ${config.whoop ? 'configured' : 'not configured'}`);
+    if (config.auth) {
+      logInfo('Startup', `Stride: ${config.stride ? 'configured' : 'not configured'}`);
+    }
     if (config.single) {
       logInfo('Startup', `TrainerRoad: ${config.single.trainerRoad ? 'configured' : 'not configured'}`);
+      logInfo('Startup', `Stride: ${config.single.stride ? 'configured' : 'not configured'}`);
       logInfo('Startup', `Workout analysis routine: ${config.single.workoutAnalysis ? 'configured' : 'not configured'}`);
     }
     logInfo('Startup', `Google Weather: ${config.googleWeather ? 'configured' : 'not configured'}`);

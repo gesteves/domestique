@@ -4,6 +4,7 @@ import {
   IntervalsClient,
   WhoopClient,
   TrainerRoadClient,
+  StrideClient,
   GarminClient,
   GoogleWeatherClient,
   GoogleAirQualityClient,
@@ -104,7 +105,7 @@ import { viewUri, type ViewName } from './views.js';
 import { formatResponseDates } from '../utils/date-formatting.js';
 import { type HintGenerator, generateHints } from '../utils/hints.js';
 import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.js';
-import type { CreateWorkoutInput, GarminConfig, IntervalsConfig, TrainerRoadConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput, WhoopConfig } from '../types/index.js';
+import type { CreateWorkoutInput, GarminConfig, IntervalsConfig, StrideConfig, TrainerRoadConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput, WhoopConfig } from '../types/index.js';
 import {
   trainerroadSyncHint,
   activityHistoryHints,
@@ -274,6 +275,8 @@ function withToolResponse<TArgs, TResult>(
 export interface ToolsConfig {
   intervals: IntervalsConfig;
   whoop?: WhoopConfig | null;
+  /** The athlete's Stride account: their plan, races and calendar entries. */
+  stride?: StrideConfig | null;
   trainerroad?: TrainerRoadConfig | null;
   garmin?: GarminConfig | null;
   googleWeather?: { apiKey: string } | null;
@@ -293,6 +296,7 @@ export class ToolRegistry {
   private settingsTools: SettingsTools | null;
   private intervalsClient: IntervalsClient;
   private whoopClient: WhoopClient | null;
+  private strideClient: StrideClient | null;
   // Track optional client presence so registerTools can skip tools whose data
   // source isn't connected — better to hide a tool than register one that
   // returns empty results without explanation.
@@ -305,6 +309,7 @@ export class ToolRegistry {
     this.intervalsClient = intervalsClient;
     const whoopClient = config.whoop ? new WhoopClient(config.whoop) : null;
     this.whoopClient = whoopClient;
+    this.strideClient = config.stride ? new StrideClient(config.stride) : null;
     const trainerroadClient = config.trainerroad
       ? new TrainerRoadClient(config.trainerroad)
       : null;
@@ -398,6 +403,11 @@ export class ToolRegistry {
   }
 
   /** The shared Whoop client, or null when Whoop isn't configured. */
+  /** The athlete's Stride client; null when they haven't connected Stride. */
+  getStrideClient(): StrideClient | null {
+    return this.strideClient;
+  }
+
   getWhoopClient(): WhoopClient | null {
     return this.whoopClient;
   }

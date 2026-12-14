@@ -33,7 +33,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <p>Sign in with Intervals.icu, then allow {connecting} to use your training data.</p>
           ) : (
             <p>
-              Domestique lets Claude and ChatGPT use your training data from Intervals.icu, Whoop and TrainerRoad.
+              Domestique lets Claude and ChatGPT use your training data from Intervals.icu, Whoop, Stride and TrainerRoad.
               Sign-in is by invitation.
             </p>
           )}

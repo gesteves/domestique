@@ -173,27 +173,47 @@ export function garminTokenKey(scope?: string): string {
   return scope ? `garmin:${scope}:access_token` : 'garmin:access_token';
 }
 
-// Whoop token-specific helpers
+// OAuth token helpers (Whoop and Stride)
 //
-// Every helper takes an optional token scope: the athlete whose Whoop account
-// the tokens belong to. Without one (the owner), the keys are the original
-// un-namespaced ones, so the owner's existing tokens keep working; with one,
-// they're `whoop:<scope>:…`, so athletes' tokens and refresh locks never mix.
+// Every helper works on one account's set of keys: its access token, refresh
+// token and refresh lock. Each service builds its keys from an optional token
+// scope, the athlete the tokens belong to. Without one (the owner), the keys
+// are un-namespaced, so the owner's existing Whoop tokens keep working; with
+// one, they're `<service>:<scope>:…`, so athletes' tokens and refresh locks
+// never mix.
 
-/** Redis keys for one Whoop account's tokens and refresh lock. */
-export function whoopTokenKeys(scope?: string) {
-  const prefix = scope ? `whoop:${scope}:` : 'whoop:';
+/** Redis keys for one account's OAuth tokens and refresh lock. */
+export interface TokenKeys {
+  accessToken: string;
+  refreshToken: string;
+  refreshLock: string;
+}
+
+function tokenKeys(service: string, scope?: string): TokenKeys {
+  const prefix = scope ? `${service}:${scope}:` : `${service}:`;
   return {
     accessToken: `${prefix}access_token`,
     refreshToken: `${prefix}refresh_token`,
     refreshLock: `${prefix}refresh_lock`,
   };
 }
+
+/** Redis keys for one Whoop account's tokens and refresh lock. */
+export function whoopTokenKeys(scope?: string): TokenKeys {
+  return tokenKeys('whoop', scope);
+}
+
+/** Redis keys for one Stride account's tokens and refresh lock. */
+export function strideTokenKeys(scope?: string): TokenKeys {
+  return tokenKeys('stride', scope);
+}
+
 /**
  * Max time to hold the refresh lock before auto-release. Must exceed the
  * worst-case refresh duration (3 attempts × 10 s fetch timeout + 3 s backoff
- * in WhoopClient) so the lock can't expire while a single-use refresh token is
- * in flight and let another process send the same token.
+ * in WhoopClient and OAuthTokenManager) so the lock can't expire while a
+ * single-use refresh token is in flight and let another process send the
+ * same token.
  */
 export const LOCK_TTL_SECONDS = 45;
 
@@ -205,11 +225,13 @@ else
   return 0
 end`;
 
-export interface WhoopTokens {
+export interface OAuthTokens {
   accessToken: string;
   refreshToken: string;
   expiresAt: number; // Unix timestamp
 }
+
+export type WhoopTokens = OAuthTokens;
 
 /**
  * Stored refresh token with version tracking to detect concurrent updates
@@ -225,7 +247,7 @@ export interface StoredRefreshToken {
  * Uses Redis SET NX EX pattern for mutual exclusion.
  * Returns true if lock was acquired, false if already held by another process.
  */
-export async function acquireRefreshLock(lockId: string, scope?: string): Promise<boolean> {
+export async function acquireTokenLock(keys: TokenKeys, lockId: string): Promise<boolean> {
   try {
     const client = await getRedisClient();
     if (!client) {
@@ -235,7 +257,7 @@ export async function acquireRefreshLock(lockId: string, scope?: string): Promis
     }
 
     // SET key value NX EX ttl - only sets if key doesn't exist
-    const result = await client.set(whoopTokenKeys(scope).refreshLock, lockId, {
+    const result = await client.set(keys.refreshLock, lockId, {
       NX: true, // Only set if not exists
       EX: LOCK_TTL_SECONDS, // Auto-expire after TTL
     });
@@ -256,13 +278,13 @@ export async function acquireRefreshLock(lockId: string, scope?: string): Promis
  * delete run atomically in a Lua script, so a lock that expired and was
  * re-acquired by another process between the two steps is never deleted.
  */
-export async function releaseRefreshLock(lockId: string, scope?: string): Promise<void> {
+export async function releaseTokenLock(keys: TokenKeys, lockId: string): Promise<void> {
   try {
     const client = await getRedisClient();
     if (!client) return;
 
     const released = await client.eval(RELEASE_LOCK_SCRIPT, {
-      keys: [whoopTokenKeys(scope).refreshLock],
+      keys: [keys.refreshLock],
       arguments: [lockId],
     });
     if (released === 1) {
@@ -273,6 +295,16 @@ export async function releaseRefreshLock(lockId: string, scope?: string): Promis
   } catch (error) {
     logError('Redis', 'Error releasing refresh lock', error);
   }
+}
+
+/** Whoop's refresh lock; see {@link acquireTokenLock}. */
+export async function acquireRefreshLock(lockId: string, scope?: string): Promise<boolean> {
+  return acquireTokenLock(whoopTokenKeys(scope), lockId);
+}
+
+/** Whoop's refresh lock; see {@link releaseTokenLock}. */
+export async function releaseRefreshLock(lockId: string, scope?: string): Promise<void> {
+  return releaseTokenLock(whoopTokenKeys(scope), lockId);
 }
 
 /**
@@ -292,15 +324,14 @@ export async function isRefreshLockHeld(scope?: string): Promise<boolean> {
 }
 
 /**
- * Store Whoop tokens in Redis
+ * Store OAuth tokens in Redis.
  * Access token is cached until 5 minutes before expiry
  * Refresh token is stored with version tracking for concurrent update detection
  */
-export async function storeWhoopTokens(
-  tokens: WhoopTokens,
-  scope?: string
+export async function storeTokens(
+  keys: TokenKeys,
+  tokens: OAuthTokens
 ): Promise<{ success: boolean; version: number }> {
-  const keys = whoopTokenKeys(scope);
   // Never throws: callers treat a failed store as { success: false }. A throw
   // here (e.g. Redis connection failure) used to escape into the caller's
   // retry loop and re-send an already-consumed refresh token.
@@ -308,7 +339,7 @@ export async function storeWhoopTokens(
   try {
     client = await getRedisClient();
   } catch (error) {
-    logError('Redis', 'Error connecting to store Whoop tokens', error);
+    logError('Redis', 'Error connecting to store OAuth tokens', error);
     return { success: false, version: 0 };
   }
   if (!client) return { success: false, version: 0 };
@@ -357,16 +388,16 @@ export async function storeWhoopTokens(
     logDebug('Redis', `Stored tokens with version ${newVersion}`);
     return { success: true, version: newVersion };
   } catch (error) {
-    logError('Redis', 'Error storing Whoop tokens', error);
+    logError('Redis', 'Error storing OAuth tokens', error);
     return { success: false, version: 0 };
   }
 }
 
 /**
- * Get cached Whoop access token if valid
+ * The cached access token, if it's still valid for 5 more minutes.
  */
-export async function getWhoopAccessToken(scope?: string): Promise<{ token: string; expiresAt: number } | null> {
-  const data = await redisGetJson<{ token: string; expiresAt: number }>(whoopTokenKeys(scope).accessToken);
+export async function getAccessToken(keys: TokenKeys): Promise<{ token: string; expiresAt: number } | null> {
+  const data = await redisGetJson<{ token: string; expiresAt: number }>(keys.accessToken);
   if (!data) return null;
 
   // Double-check expiry (should already be expired in Redis, but be safe)
@@ -378,14 +409,13 @@ export async function getWhoopAccessToken(scope?: string): Promise<{ token: stri
 }
 
 /**
- * Get stored Whoop refresh token with version info
+ * The stored refresh token with its version.
  */
-export async function getWhoopRefreshToken(scope?: string): Promise<StoredRefreshToken | null> {
-  const key = whoopTokenKeys(scope).refreshToken;
-  const data = await redisGetJson<StoredRefreshToken>(key);
+export async function getRefreshToken(keys: TokenKeys): Promise<StoredRefreshToken | null> {
+  const data = await redisGetJson<StoredRefreshToken>(keys.refreshToken);
   if (!data) {
-    // Fallback: try to read as plain string (legacy format)
-    const legacyToken = await redisGet(key);
+    // Fallback: try to read as plain string (legacy Whoop format)
+    const legacyToken = await redisGet(keys.refreshToken);
     if (legacyToken && !legacyToken.startsWith('{')) {
       // Plain string token, return with version 0
       return { token: legacyToken, version: 0, updatedAt: 0 };
@@ -396,15 +426,15 @@ export async function getWhoopRefreshToken(scope?: string): Promise<StoredRefres
 }
 
 /**
- * Invalidate the cached Whoop access token.
+ * Invalidate the cached access token.
  * Call this when a 401 is received to force a token refresh on next request.
  */
-export async function invalidateWhoopAccessToken(scope?: string): Promise<boolean> {
+export async function invalidateAccessToken(keys: TokenKeys): Promise<boolean> {
   try {
     const client = await getRedisClient();
     if (!client) return false;
 
-    await client.del(whoopTokenKeys(scope).accessToken);
+    await client.del(keys.accessToken);
     logDebug('Redis', 'Access token invalidated');
     return true;
   } catch (error) {
@@ -414,20 +444,54 @@ export async function invalidateWhoopAccessToken(scope?: string): Promise<boolea
 }
 
 /**
- * Forget a Whoop account's tokens (after it's disconnected).
+ * Forget an account's tokens (after it's disconnected).
  */
-export async function deleteWhoopTokens(scope?: string): Promise<void> {
+export async function deleteTokens(keys: TokenKeys): Promise<void> {
   const client = await getRedisClient();
   if (!client) return;
-  const keys = whoopTokenKeys(scope);
   await client.del([keys.accessToken, keys.refreshToken]);
 }
 
 /**
- * Get the current version of the stored refresh token.
+ * The current version of the stored refresh token.
  * Used to detect if another process has updated the token.
  */
-export async function getRefreshTokenVersion(scope?: string): Promise<number> {
-  const data = await getWhoopRefreshToken(scope);
+export async function getTokenVersion(keys: TokenKeys): Promise<number> {
+  const data = await getRefreshToken(keys);
   return data?.version ?? 0;
+}
+
+// Whoop wrappers, kept by name for WhoopClient and its tests.
+
+/** Store Whoop tokens; see {@link storeTokens}. */
+export async function storeWhoopTokens(
+  tokens: WhoopTokens,
+  scope?: string
+): Promise<{ success: boolean; version: number }> {
+  return storeTokens(whoopTokenKeys(scope), tokens);
+}
+
+/** The cached Whoop access token; see {@link getAccessToken}. */
+export async function getWhoopAccessToken(scope?: string): Promise<{ token: string; expiresAt: number } | null> {
+  return getAccessToken(whoopTokenKeys(scope));
+}
+
+/** The stored Whoop refresh token; see {@link getRefreshToken}. */
+export async function getWhoopRefreshToken(scope?: string): Promise<StoredRefreshToken | null> {
+  return getRefreshToken(whoopTokenKeys(scope));
+}
+
+/** Invalidate the cached Whoop access token; see {@link invalidateAccessToken}. */
+export async function invalidateWhoopAccessToken(scope?: string): Promise<boolean> {
+  return invalidateAccessToken(whoopTokenKeys(scope));
+}
+
+/** Forget a Whoop account's tokens; see {@link deleteTokens}. */
+export async function deleteWhoopTokens(scope?: string): Promise<void> {
+  return deleteTokens(whoopTokenKeys(scope));
+}
+
+/** The Whoop refresh token's version; see {@link getTokenVersion}. */
+export async function getRefreshTokenVersion(scope?: string): Promise<number> {
+  return getTokenVersion(whoopTokenKeys(scope));
 }
