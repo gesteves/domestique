@@ -1428,6 +1428,18 @@ describe('HistoricalTools', () => {
       expect(mockIntervalsClient.getActivityPowerVsHR).not.toHaveBeenCalled();
     });
 
+    it("gives the time now in the athlete's timezone", async () => {
+      vi.mocked(mockIntervalsClient.getAthleteTimezone).mockResolvedValue('America/Denver');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-14T02:00:00Z'));
+      try {
+        const result = await tools.getWorkoutDetailsResponse({ activity_id: 'i1' });
+        expect(result.current_time).toBe('2026-12-13T19:00:00-07:00');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('adds a segment and power vs HR when asked', async () => {
       vi.mocked(mockIntervalsClient.getActivitySegment).mockResolvedValue({
         start_time: '1:40:00', end_time: '2:00:00', duration: '0:20:00', average_power: '250 W',

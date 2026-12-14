@@ -1052,6 +1052,60 @@ describe('IntervalsClient', () => {
       expect(listed.start_time).toBe('2026-12-05T06:38:07-07:00');
     });
 
+    /** Answer every Intervals.icu call with `activity`, for an athlete in Denver. */
+    function answerWith(activity: object) {
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname } = new URL(url);
+        const body = pathname.endsWith('/streams')
+          ? []
+          : pathname.startsWith('/api/v1/activity/')
+            ? activity
+            : pathname.endsWith('/sport-settings')
+              ? mockSportSettings
+              : pathname.endsWith('/custom-item')
+                ? []
+                : { athlete: { id: 'i12345', timezone: 'America/Denver' } };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+    }
+
+    it('ends an activity at its start plus elapsed time, pauses included', async () => {
+      // The incident: a 30-minute run that ended at 6:53 PM MST, already Monday in UTC.
+      answerWith({
+        ...mockActivity,
+        start_date_local: '2026-12-13T18:13:00',
+        start_date: '2026-12-14T01:13:00Z',
+        moving_time: 1800,
+        elapsed_time: 2400,
+      });
+
+      const result = await client.getActivity('i1');
+      expect(result.start_time).toBe('2026-12-13T18:13:00-07:00');
+      expect(result.end_time).toBe('2026-12-13T18:53:00-07:00');
+      expect(result.duration).toBe('0:30:00');
+    });
+
+    it('gives the end time the offset in force when the activity ended', async () => {
+      // Starts in MDT, ends after the fall-back change at 2:00 AM on November 1, 2026.
+      answerWith({
+        ...mockActivity,
+        start_date_local: '2026-11-01T01:30:00',
+        start_date: '2026-11-01T07:30:00Z',
+        elapsed_time: 3600,
+      });
+
+      const result = await client.getActivity('i1');
+      expect(result.start_time).toBe('2026-11-01T01:30:00-06:00');
+      expect(result.end_time).toBe('2026-11-01T01:30:00-07:00');
+    });
+
+    it('leaves the end time out without an elapsed time', async () => {
+      const { elapsed_time: _elapsed, ...activity } = { ...mockActivity, elapsed_time: undefined };
+      answerWith(activity);
+
+      expect((await client.getActivity('i1')).end_time).toBeUndefined();
+    });
+
     it('summarizes running dynamics, pedaling and CORE streams in one streams call, skipping them in bulk lists', async () => {
       const activity = {
         ...mockActivity,

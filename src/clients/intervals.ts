@@ -109,6 +109,7 @@ import { WHOOP_FIELD_CODES } from '../webhooks/whoop-fields.js';
 import { memoize } from '../utils/memo.js';
 import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js';
 import { subDays, format, parseISO } from 'date-fns';
+import { fromZonedTime } from 'date-fns-tz';
 
 const INTERVALS_API_BASE = 'https://intervals.icu/api/v1';
 
@@ -1015,6 +1016,24 @@ function activityStartTime(activity: Pick<IntervalsActivity, 'start_date' | 'sta
   return activity.start_date
     ? formatToISO8601WithTimezone(activity.start_date, timezone)
     : localStringToISO8601WithTimezone(activity.start_date_local, timezone);
+}
+
+/**
+ * When an activity ended: its start plus its elapsed time (pauses included,
+ * unlike `duration`, which is moving time), in the athlete's timezone with the
+ * offset in force at that moment.
+ * @returns undefined when Intervals.icu has no elapsed time for it.
+ */
+function activityEndTime(
+  activity: Pick<IntervalsActivity, 'start_date' | 'start_date_local' | 'elapsed_time'>,
+  timezone: string
+): string | undefined {
+  if (activity.elapsed_time == null) return undefined;
+  const start = activity.start_date
+    ? new Date(activity.start_date)
+    : fromZonedTime(activity.start_date_local, timezone);
+  if (Number.isNaN(start.getTime())) return undefined;
+  return formatToISO8601WithTimezone(start.getTime() + activity.elapsed_time * 1000, timezone);
 }
 
 /**
@@ -3026,6 +3045,7 @@ export class IntervalsClient {
       // Identity
       id: activity.id,
       start_time: activityStartTime(activity, timezone),
+      end_time: activityEndTime(activity, timezone),
       activity_type: activity.type ? normalizeActivityType(activity.type) : 'Other',
       name: activity.name,
       description: activity.description,

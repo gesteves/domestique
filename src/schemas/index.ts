@@ -222,10 +222,11 @@ const PedalingMetricsZ = z.object({
 const WorkoutSummaryZ = z.object({
   id: z.string().optional().describe('Unique ID of the completed activity in Intervals.icu'),
   start_time: z.string().optional().describe("Activity start time in the user's local timezone"),
+  end_time: z.string().optional().describe("Activity end time in the user's local timezone: the start plus elapsed time, pauses included"),
   activity_type: z.string().optional().describe('Sport or discipline of the activity'),
   name: z.string().optional().describe('Name of the activity'),
   description: z.string().optional().describe('Description of the activity'),
-  duration: z.string().optional().describe('Total duration of the activity'),
+  duration: z.string().optional().describe('Moving time; pauses excluded'),
   distance: z.string().optional().describe('Total distance of the activity'),
   source: z.string().optional().describe('Source of the data for this activity'),
 
@@ -1158,6 +1159,7 @@ export const upcomingActivitiesOutputSchema = {
 } as const;
 
 export const workoutDetailsOutputSchema = {
+  current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this as now, not the system clock, which may be in another timezone"),
   workout: WorkoutDetailZ.describe('Detailed workout including intervals, notes, weather, zones, heat zones, and matched Whoop strain data'),
   segment: WorkoutIntervalZ.optional().describe('Stats for the requested section of the workout (from_minute/to_minute or last_minutes), computed by Intervals.icu like an interval. Only present when a section was requested'),
   power_hr: z.object({
@@ -1303,7 +1305,7 @@ const CompactLocationForecastZ = z.object({
 
 
 export const todaysSummaryOutputSchema = {
-  current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this to understand time of day when interpreting metrics"),
+  current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this as now, not the system clock, which may be in another timezone"),
   overview: TodaysOverviewZ,
   readiness: z.object({
     whoop: z.object({
@@ -1332,12 +1334,12 @@ export const forecastInputSchema = {
 } as const;
 
 export const forecastOutputSchema = {
-  current_time: z.string().optional().describe("Current date and time in the user's local timezone"),
+  current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this as now, not the system clock, which may be in another timezone"),
   forecasts: z.array(LocationForecastZ).describe("Per-location forecasts for the requested date. One entry per resolved location: the user's configured weather locations when `location` is omitted, a single entry when `location` is provided"),
 } as const;
 
 export const todaysActivitiesOutputSchema = {
-  current_time: z.string().optional().describe("Current date and time in the user's local timezone"),
+  current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this as now, not the system clock, which may be in another timezone"),
   overview: TodaysOverviewZ,
   workouts: z.object({
     planned: z.array(PlannedWorkoutZ).describe('Workouts planned for today from TrainerRoad and Intervals.icu'),

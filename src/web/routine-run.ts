@@ -101,7 +101,8 @@ async function prepareActivity(sources: RoutineRunSources, activityId: string | 
     const activity = await withTimeout(intervals.getOwnActivitySummary(id));
     if (!activity) return { status: 'not_found', activityId: id };
     if (activity.unavailable) return { status: 'strava', activityId: id };
-    return { text: activityUploadedMessage(activity), resource: `activity ${id}`, started: { status: 'started', activityId: id } };
+    const clock = { now: Date.now(), timezone: await intervals.getAthleteTimezone() };
+    return { text: activityUploadedMessage(activity, clock), resource: `activity ${id}`, started: { status: 'started', activityId: id } };
   } catch (error) {
     if (activityId && error instanceof IntervalsApiError && error.statusCode === 404) {
       return { status: 'not_found', activityId };
@@ -128,13 +129,28 @@ async function prepareDay(sources: RoutineRunSources, trigger: Exclude<RoutineTr
     }
     const date = formatYMDFromOffset(sleep.end, sleep.timezone_offset);
     const scored = { date, sleepId: String(sleep.id), cycleId: String(sleep.cycle_id) };
+    const clock = { now: Date.now(), timezone: await athleteTimezone(sources) };
     return {
-      text: trigger === 'whoop_recovery' ? whoopRecoveryMessage(scored) : whoopSleepMessage(scored),
+      text: trigger === 'whoop_recovery' ? whoopRecoveryMessage(scored, clock) : whoopSleepMessage(scored, clock),
       resource: date,
       started: { status: 'started_day', date },
     };
   } catch (error) {
     logWarn('Settings', `Couldn't read Whoop to run the routine: ${error instanceof Error ? error.message : String(error)}`);
     return { status: 'whoop_unreachable' };
+  }
+}
+
+/**
+ * The athlete's Intervals.icu timezone, for a Whoop routine's message. Falls
+ * back to UTC, as the tools do, so an Intervals.icu problem doesn't stop a
+ * Whoop routine.
+ */
+async function athleteTimezone(sources: RoutineRunSources): Promise<string> {
+  try {
+    const intervals = await intervalsClientFor(sources.directory, sources.athleteId);
+    return intervals ? await withTimeout(intervals.getAthleteTimezone()) : 'UTC';
+  } catch {
+    return 'UTC';
   }
 }

@@ -1,6 +1,7 @@
 import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { withViewData } from '../utils/response-builder.js';
+import { getCurrentTimeInTimezone } from '../utils/date-formatting.js';
 import { curveViewSeries, paceUnit, type CurveViewData } from '../utils/curve-view.js';
 import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from '../clients/intervals.js';
 import { WhoopClient } from '../clients/whoop.js';
@@ -554,6 +555,7 @@ export class HistoricalTools {
    * window is given and Intervals.icu's power vs. HR analysis when asked.
    */
   async getWorkoutDetailsResponse(params: GetWorkoutDetailsInput): Promise<{
+    current_time: string;
     workout: WorkoutWithWhoop;
     segment?: WorkoutInterval;
     power_hr?: ActivityPowerHR;
@@ -568,7 +570,11 @@ export class HistoricalTools {
         ? this.intervals.getActivityPowerVsHR(params.activity_id, workout.activity_type ?? '')
         : Promise.resolve(undefined),
     ]);
+    // Now, next to the activity's end time, so a caller whose clock runs in
+    // another timezone can tell how long ago it ended.
+    const timezone = await this.intervals.getAthleteTimezone();
     return {
+      current_time: getCurrentTimeInTimezone(timezone),
       workout,
       ...(segment ? { segment } : {}),
       ...(powerHr ? { power_hr: powerHr } : {}),

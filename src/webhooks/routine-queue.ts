@@ -8,7 +8,7 @@ import { sportGroupOf } from '../users/activity-types.js';
 import { findMatchingIntervalsActivity, findMatchingWhoopActivity } from '../utils/activity-matcher.js';
 import { RedisRetryQueue, requireRedis, type RetryMeta, type RetryOutcome } from './redis-retry-queue.js';
 import { recordRoutineRun, type RoutineRun } from './routine-last-run.js';
-import { activityUploadedMessage, whoopRecoveryMessage, whoopSleepMessage, type ScoredSleep } from './routine-messages.js';
+import { activityUploadedMessage, whoopRecoveryMessage, whoopSleepMessage, type RoutineClock, type ScoredSleep } from './routine-messages.js';
 import { addDaysToYMD, formatYMDFromOffset } from '../utils/tz.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import type { ActivityType, NormalizedWorkout } from '../types/index.js';
@@ -273,6 +273,14 @@ export class RoutineQueue {
     }
   }
 
+  /**
+   * Now, in the athlete's timezone, for the routine's message. Falls back to
+   * UTC like the tools do, rather than holding the routine on a profile error.
+   */
+  private async clock(target: Pick<RoutineTarget, 'intervals'>): Promise<RoutineClock> {
+    return { now: this.now(), timezone: await target.intervals.getAthleteTimezone() };
+  }
+
   /** The athlete's target and their routines for a trigger, or null when there are none. */
   private async routinesFor(
     principalKey: string,
@@ -325,7 +333,7 @@ export class RoutineQueue {
       return 'drop';
     }
 
-    const message = activityUploadedMessage(activity);
+    const message = activityUploadedMessage(activity, await this.clock(target));
     const waiting = routines.filter((r) => r.waitForWhoop);
     if (
       target.whoop &&
@@ -402,7 +410,8 @@ export class RoutineQueue {
     }
 
     const scored: ScoredSleep = { date, sleepId: String(sleep.id), cycleId: String(sleep.cycle_id) };
-    const text = daily === 'recovery' ? whoopRecoveryMessage(scored) : whoopSleepMessage(scored);
+    const clock = await this.clock(found.target);
+    const text = daily === 'recovery' ? whoopRecoveryMessage(scored, clock) : whoopSleepMessage(scored, clock);
     return this.fireAll(found.routines, { date }, text, entry.member, meta.firstSeenAt, found.target);
   }
 
@@ -457,7 +466,7 @@ export class RoutineQueue {
     return this.fireAll(
       routines,
       { activityId: match.id },
-      activityUploadedMessage(match),
+      activityUploadedMessage(match, await this.clock(found.target)),
       whoopId,
       meta.firstSeenAt,
       found.target,
