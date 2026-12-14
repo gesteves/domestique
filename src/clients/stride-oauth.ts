@@ -134,3 +134,28 @@ export async function fetchStrideAthleteId(accessToken: string): Promise<string>
   if (typeof body.id !== 'string' || !body.id) throw new Error('Stride athlete has no id');
   return body.id;
 }
+
+/**
+ * An app token for Stride's app-level endpoints (webhook subscriptions),
+ * from the client credentials grant. Not an athlete's token.
+ * @throws Error when Stride refuses the credentials.
+ */
+export async function requestStrideAppToken(clientId: string, clientSecret: string): Promise<string> {
+  logApiCall('Stride', '/oauth/token', 'POST');
+  const response = await fetch(`${STRIDE_OAUTH_BASE}/token`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Authorization: basicAuth(clientId, clientSecret),
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials', resource: STRIDE_API_BASE }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`Stride app token request failed: ${response.status} ${await response.text()}`);
+  }
+  const body = (await response.json()) as { access_token?: string };
+  if (!body.access_token) throw new Error('Stride returned no app token');
+  return body.access_token;
+}
+

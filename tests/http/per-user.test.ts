@@ -67,6 +67,23 @@ vi.mock('../../src/webhooks/whoop-sync-queue.js', async (importOriginal) => {
   };
 });
 
+// And the Stride sync queue.
+const strideSync = vi.hoisted(() => ({
+  deps: null as import('../../src/webhooks/stride-sync-queue.js').StrideSyncQueueDeps | null,
+  enqueue: vi.fn(),
+  kick: vi.fn(),
+}));
+vi.mock('../../src/webhooks/stride-sync-queue.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/webhooks/stride-sync-queue.js')>();
+  return {
+    ...actual,
+    StrideSyncQueue: vi.fn().mockImplementation(function (deps: import('../../src/webhooks/stride-sync-queue.js').StrideSyncQueueDeps) {
+      strideSync.deps = deps;
+      return { enqueue: strideSync.enqueue, kick: strideSync.kick, start: vi.fn(), stop: vi.fn() };
+    }),
+  };
+});
+
 // Whoop tokens live in Redis.
 const redis = vi.hoisted(() => ({
   storeWhoopTokens: vi.fn(async () => ({ success: true, version: 1 })),
@@ -559,6 +576,82 @@ describe('per-athlete integrations', () => {
         whoop: { tokenScope: undefined },
       });
       expect(await syncQueue.deps!.resolveTarget('no-such-user')).toBeNull();
+    });
+  });
+
+  describe('Stride webhooks', () => {
+    const sign = (body: string, secret = 'stride-hook-secret') => {
+      const t = Math.floor(Date.now() / 1000);
+      return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+    };
+    const strideEvent = (overrides: Record<string, unknown> = {}) =>
+      JSON.stringify({ id: 'evt_1', type: 'activity.updated', athlete_id: 'usr_friend', object_id: 'act_9', object_type: 'activity', occurred_at: '2026-12-14T18:00:00Z', ...overrides });
+    const deliverIntervals = (type: string, activityId: string) =>
+      appFetch(`${BASE}/webhooks/intervals`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type, activity: { id: activityId } }] }),
+      });
+
+    async function withWebhookSecret() {
+      process.env.STRIDE_WEBHOOK_SECRET = 'stride-hook-secret';
+      app = createApp({ database: createDatabase(':memory:') });
+      await app.ready();
+      appFetch = createAppFetch(app);
+    }
+
+    it("answers Stride's subscription check, even before the secret is set", async () => {
+      const res = await appFetch(`${BASE}/webhooks/stride?hub.mode=subscribe&hub.challenge=c-42&hub.verify_token=v`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ 'hub.challenge': 'c-42' });
+
+      const body = strideEvent();
+      const res2 = await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(body) }, body });
+      expect(res2.status).toBe(404);
+    });
+
+    it("queues a Stride session's RPE and feel for the athlete who connected it", async () => {
+      await withWebhookSecret();
+      const { userId } = await signInFriend();
+      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
+
+      const body = strideEvent();
+      const res = await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(body) }, body });
+      expect(res.status).toBe(200);
+      expect(strideSync.enqueue.mock.calls).toEqual([[userId, 'effort_from_stride', 'act_9']]);
+
+      const stranger = strideEvent({ id: 'evt_2', athlete_id: 'usr_nobody' });
+      await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(stranger) }, body: stranger });
+      const forged = strideEvent({ id: 'evt_3' });
+      const refused = await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(forged, 'wrong') }, body: forged });
+      expect(refused.status).toBe(401);
+      expect(strideSync.enqueue).toHaveBeenCalledOnce();
+    });
+
+    it('queues Intervals.icu uploads and updates for the Stride sync, only for athletes with Stride', async () => {
+      const { userId } = await signInFriend();
+      await deliverIntervals('ACTIVITY_UPDATED', 'i300');
+      expect(strideSync.enqueue).not.toHaveBeenCalled();
+
+      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
+      await deliverIntervals('ACTIVITY_UPDATED', 'i300');
+      await deliverIntervals('ACTIVITY_UPLOADED', 'i301');
+
+      expect(strideSync.enqueue.mock.calls).toEqual([
+        [userId, 'effort_from_icu', 'i300'],
+        [userId, 'effort_from_icu', 'i301'],
+      ]);
+      // Only the upload goes to the routine queue, for its intervals.
+      expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i301']]);
+    });
+
+    it("gives the sync the athlete's Intervals.icu and Stride, and nothing without Stride", async () => {
+      const { userId } = await signInFriend();
+      expect(await strideSync.deps!.resolveTarget(userId)).toBeNull();
+
+      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
+      app.web.invalidate(userId);
+      expect(await strideSync.deps!.resolveTarget(userId)).toMatchObject({ intervals: { athleteId: 'i2' }, stride: { tokenScope: userId } });
     });
   });
 

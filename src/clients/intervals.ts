@@ -1040,7 +1040,14 @@ function activityEndTime(
  * An activity's summary, plus its Intervals.icu activity type as is (e.g.
  * "VirtualRide"): `activity_type` is the broad sport ("Cycling").
  */
-export type OwnActivitySummary = NormalizedWorkout & { intervalsType: string | null };
+export type OwnActivitySummary = NormalizedWorkout & {
+  intervalsType: string | null;
+  /**
+   * RPE (the higher of `rpe` and `icu_rpe`, as shown) and feel (1 strong to
+   * 5 weak) as stored, or null when unset.
+   */
+  effort: { rpe: number | null; feel: number | null };
+};
 
 export class IntervalsClient {
   private config: IntervalsConfig;
@@ -1850,7 +1857,11 @@ export class IntervalsClient {
     }
     const activity = fetched.id ? fetched : { ...fetched, id: activityId };
     const workout = await this.normalizeActivity(activity, { skipExpensiveCalls: true });
-    return { ...workout, intervalsType: activity.type || null };
+    return {
+      ...workout,
+      intervalsType: activity.type || null,
+      effort: { rpe: this.pickHighestRpe(activity.rpe, activity.icu_rpe) ?? null, feel: activity.feel ?? null },
+    };
   }
 
   /**
