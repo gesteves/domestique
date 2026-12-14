@@ -329,6 +329,19 @@ export interface AthleteCurvePoints {
   activity_ids: string[];
 }
 
+/** The thresholds of one Intervals.icu sport profile, as the threshold sync reads and writes them. */
+export interface SportProfileThresholds {
+  id: number;
+  /** Activity types the profile covers, e.g. Ride, VirtualRide. */
+  types: string[];
+  ftp?: number;
+  indoor_ftp?: number;
+  lthr?: number;
+  max_hr?: number;
+  /** Threshold speed, in m/s. */
+  threshold_pace?: number;
+}
+
 interface IntervalsSportSettings {
   id: number;
   athlete_id: string;
@@ -1065,10 +1078,10 @@ export class IntervalsClient {
       return profile.athlete.timezone ?? 'UTC';
     }, ATHLETE_SETTINGS_TTL_MS);
   }
-  private fetchSportSettingsCached = memoize(() =>
-    this.fetch<IntervalsSportSettings[]>('/sport-settings'),
-    ATHLETE_SETTINGS_TTL_MS
-  );
+  private fetchSportSettingsCached = this.buildSportSettingsCache();
+  private buildSportSettingsCache() {
+    return memoize(() => this.fetch<IntervalsSportSettings[]>('/sport-settings'), ATHLETE_SETTINGS_TTL_MS);
+  }
   private fetchUnitPreferencesCached = memoize(async () => {
     const athlete = await this.fetch<IntervalsAthleteData>('');
     return this.computeUnitPreferences(
@@ -1138,6 +1151,43 @@ export class IntervalsClient {
    */
   async getAthleteTimezoneStrict(): Promise<string> {
     return this.fetchTimezone();
+  }
+
+  /**
+   * The athlete's sport profiles with their thresholds, read afresh (the
+   * cached copy can be 15 minutes old, too old for a sync that compares).
+   */
+  async getSportProfileThresholds(): Promise<SportProfileThresholds[]> {
+    this.fetchSportSettingsCached = this.buildSportSettingsCache();
+    const profiles = await this.fetchSportSettingsCached();
+    return profiles.map(({ id, types, ftp, indoor_ftp, lthr, max_hr, threshold_pace }) => ({
+      id,
+      types,
+      ftp,
+      indoor_ftp,
+      lthr,
+      max_hr,
+      threshold_pace,
+    }));
+  }
+
+  /**
+   * Change thresholds on one sport profile. Only the fields given change.
+   * PUT /api/v1/athlete/{id}/sport-settings/{profileId}
+   * @param recalcHrZones Recalculate the HR zones from the new LTHR or max HR.
+   */
+  async updateSportProfileThresholds(
+    profileId: number,
+    fields: Partial<Omit<SportProfileThresholds, 'id' | 'types'>>,
+    recalcHrZones: boolean
+  ): Promise<void> {
+    await this.putJson(
+      `/sport-settings/${profileId}?recalcHrZones=${recalcHrZones}`,
+      fields,
+      { operation: 'update sport settings', resource: `sport settings ${profileId}` }
+    );
+    // Zones and thresholds the tools read come from here.
+    this.fetchSportSettingsCached = this.buildSportSettingsCache();
   }
 
   /**

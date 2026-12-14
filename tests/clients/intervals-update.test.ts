@@ -234,3 +234,48 @@ describe('IntervalsClient updateEvent', () => {
     expect(result.tags).toEqual(['domestique', 'easy']);
   });
 });
+
+describe('IntervalsClient sport profile thresholds', () => {
+  let client: IntervalsClient;
+  const profiles = [
+    { id: 1, athlete_id: 'i12345', types: ['Ride', 'VirtualRide'], ftp: 288, indoor_ftp: 288, lthr: 172, max_hr: 190, power_zones: [55, 75] },
+    { id: 2, athlete_id: 'i12345', types: ['Run'], lthr: 172, max_hr: 190, threshold_pace: 4 },
+  ];
+  const ok = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    client = new IntervalsClient({ accessToken: 'test-key', athleteId: 'i12345' });
+  });
+
+  it('reads the profiles afresh every time, with only their thresholds', async () => {
+    mockFetch.mockResolvedValue(ok(profiles));
+
+    const first = await client.getSportProfileThresholds();
+    await client.getSportProfileThresholds();
+
+    expect(first).toEqual([
+      { id: 1, types: ['Ride', 'VirtualRide'], ftp: 288, indoor_ftp: 288, lthr: 172, max_hr: 190, threshold_pace: undefined },
+      { id: 2, types: ['Run'], ftp: undefined, indoor_ftp: undefined, lthr: 172, max_hr: 190, threshold_pace: 4 },
+    ]);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts only the changed fields, and drops the cached settings the tools read', async () => {
+    mockFetch.mockResolvedValue(ok(profiles));
+    await client.getSportSettingsForSport('cycling');
+    mockFetch.mockClear();
+
+    mockFetch.mockResolvedValueOnce(ok({}));
+    await client.updateSportProfileThresholds(1, { lthr: 165 }, true);
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe('https://intervals.icu/api/v1/athlete/i12345/sport-settings/1?recalcHrZones=true');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ lthr: 165 });
+
+    mockFetch.mockResolvedValue(ok(profiles));
+    await client.getSportSettingsForSport('cycling');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+});

@@ -29,7 +29,7 @@ import {
 } from '../webhooks/routine-queue.js';
 import { RoutineClient } from '../clients/routine.js';
 import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
-import { StrideSyncQueue } from '../webhooks/stride-sync-queue.js';
+import { StrideSyncQueue, THRESHOLDS_ID } from '../webhooks/stride-sync-queue.js';
 import { createStrideWebhookHandler, strideWebhookChallenge, type StrideEventHandler } from '../webhooks/stride.js';
 import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
 import { renderWhoopCallbackPage } from './callback-page.js';
@@ -153,8 +153,10 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   const config = getConfig();
   const registries = new RegistryCache<ToolRegistry>({ maxEntries: REGISTRY_CACHE_SIZE, idleMs: REGISTRY_IDLE_MS });
 
+  // Set once the Stride sync queue exists, which needs the mode first.
+  const strideHooks: StrideHooks = { connected: null };
   const mode = config.auth
-    ? signInMode(config, config.auth, options, registries)
+    ? signInMode(config, config.auth, options, registries, strideHooks)
     : singleUserMode(config, config.single!);
 
   const registryFor = (athlete: Athlete): Promise<ToolRegistry> =>
@@ -315,9 +317,12 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   }
 
   // --- Stride --------------------------------------------------------------
-  // Sign-in mode: for athletes who connected Stride, RPE and feel are kept
-  // in step between Stride and Intervals.icu, from both apps' webhooks.
+  // Sign-in mode: for athletes who connected Stride, RPE and feel and the
+  // thresholds are kept in step between Stride and Intervals.icu, from both
+  // apps' webhooks. Thresholds sync only once Stride's webhook is set up:
+  // without it they would only ever go one way.
   let strideSyncQueue: StrideSyncQueue | null = null;
+  let syncThresholdsFor: ((principalKey: string) => Promise<void>) | null = null;
   let strideWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   const strideLinked = async (principal: Principal): Promise<boolean> =>
     web !== null && config.stride !== null && principal.userId !== null && (await web.settings.strideAthleteId(principal.userId)) !== null;
@@ -333,6 +338,19 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       },
     });
     strideSyncQueue = syncQueue;
+    if (config.stride.webhookSecret) {
+      const enqueueThresholds = async (principalKey: string) => {
+        await syncQueue.enqueue(principalKey, 'thresholds', THRESHOLDS_ID);
+        syncQueue.kick();
+      };
+      syncThresholdsFor = enqueueThresholds;
+      // The first sync after connecting seeds the thresholds from Stride.
+      strideHooks.connected = (principalKey) =>
+        void enqueueThresholds(principalKey).catch((error) => logWarn('StrideSync', 'Queuing the threshold sync failed', error));
+    }
+    const thresholdsFromStride: StrideEventHandler = async (_event, principalKey) => {
+      await syncThresholdsFor?.(principalKey);
+    };
     const effortFromStride: StrideEventHandler = async (event, principalKey) => {
       if (event.object_type && event.object_type !== 'activity') return;
       await syncQueue.enqueue(principalKey, 'effort_from_stride', event.object_id);
@@ -344,14 +362,19 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         const userId = await settings.userForStrideAthlete(strideAthleteId);
         return userId ? ((await directory.principalForUser(userId))?.key ?? null) : null;
       },
-      handlers: { 'activity.created': [effortFromStride], 'activity.updated': [effortFromStride] },
+      handlers: {
+        'activity.created': [effortFromStride],
+        'activity.updated': [effortFromStride],
+        'metric.created': [thresholdsFromStride],
+      },
     });
   }
 
   // Intervals.icu webhook receiver (sign-in mode): ACTIVITY_UPLOADED takes
   // the activity's intervals from its Stride plan and starts the athlete's
-  // activity routines; it and ACTIVITY_UPDATED copy RPE and feel to Stride.
-  // Other event types are only logged.
+  // activity routines; it and ACTIVITY_UPDATED copy RPE and feel to Stride,
+  // and SPORT_SETTINGS_UPDATED syncs the thresholds. Other event types are
+  // only logged.
   let intervalsWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   if (config.intervalsWebhookSecret && web) {
     const { directory } = web;
@@ -365,6 +388,12 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           // their token afresh; /settings checks the access itself.
           const principal = await directory.principalForAthlete(event.athlete_id);
           if (principal) web.invalidate(principal.key);
+          return;
+        }
+        if (event.type === 'SPORT_SETTINGS_UPDATED') {
+          if (!syncThresholdsFor) return;
+          const principal = await directory.principalForAthlete(event.athlete_id);
+          if (principal && (await strideLinked(principal))) await syncThresholdsFor(principal.key);
           return;
         }
         if (event.type !== 'ACTIVITY_UPLOADED' && event.type !== 'ACTIVITY_UPDATED') return;
@@ -506,6 +535,12 @@ type GoogleKeys = 'googleWeather' | 'googleAirQuality' | 'googlePollen' | 'googl
  * How the app authenticates and configures athletes. Sign-in mode and
  * single-user mode each provide one; the rest of the app is shared.
  */
+/** Callbacks the sign-in mode's pieces make into the app, filled in once it exists. */
+interface StrideHooks {
+  /** An athlete connected Stride. */
+  connected: ((principalKey: string) => void) | null;
+}
+
 interface Mode {
   /** Sign-in, users, invites and settings; null in single-user mode. */
   web: ModeWebServices | null;
@@ -541,7 +576,8 @@ function signInMode(
   config: Config,
   authConfig: NonNullable<Config['auth']>,
   options: CreateAppOptions,
-  registries: RegistryCache<ToolRegistry>
+  registries: RegistryCache<ToolRegistry>,
+  strideHooks: StrideHooks
 ): Mode {
   const db = options.database ?? openDatabaseFile(authConfig.databasePath);
   const ownerAthleteId = normalizeAthleteId(config.ownerAthleteId);
@@ -589,6 +625,7 @@ function signInMode(
         clientId: config.stride.clientId,
         clientSecret: config.stride.clientSecret,
         onChanged: invalidate,
+        onConnected: (key) => strideHooks.connected?.(key),
       })
     : null;
   const mcpResource = mcpResourceUrl(authConfig.baseUrl);
