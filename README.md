@@ -235,7 +235,7 @@ In development mode, set `ANTHROPIC_API_KEY` to include a `token_count` field in
 
 Set `LOG_MCP_REQUESTS=true` to log incoming JSON-RPC requests on `/mcp`.
 
-In sign-in mode, set `LOG_INTERVALS_WEBHOOKS=true` to log the full JSON of each Intervals.icu webhook event. Without it, each event is still logged with its type and a summary of its fields.
+In sign-in mode, set `LOG_INTERVALS_WEBHOOKS=true` to log the full JSON of each Intervals.icu webhook event. Without it, each event is still logged with its type and a summary of its fields. What each event type carries is recorded in [docs/intervals-icu-webhooks.md](docs/intervals-icu-webhooks.md).
 
 ## Deployment to Fly.io
 
