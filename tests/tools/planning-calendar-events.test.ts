@@ -250,8 +250,8 @@ describe('PlanningTools calendar event lifecycle', () => {
       );
     });
 
-    it('refuses to update annotation without domestique tag', async () => {
-      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
+    it('updates a calendar entry Domestique did not create', async () => {
+      const existing = {
         id: 303,
         uid: 'uid-303',
         name: 'User-made note',
@@ -259,12 +259,13 @@ describe('PlanningTools calendar event lifecycle', () => {
         type: 'Note',
         category: 'NOTE',
         tags: ['manual'],
-      });
+      };
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...existing, name: 'Renamed' });
 
-      await expect(
-        tools.updateCalendarEvent({ event_id: '303', name: 'Hijack' })
-      ).rejects.toThrow('not created by Domestique');
-      expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
+      await tools.updateCalendarEvent({ event_id: '303', name: 'Renamed' });
+
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('303', expect.objectContaining({ name: 'Renamed' }));
     });
 
     it('throws when no fields are provided', async () => {
@@ -304,7 +305,7 @@ describe('PlanningTools calendar event lifecycle', () => {
       expect(mockIntervalsClient.deleteEvent).toHaveBeenCalledWith('400');
     });
 
-    it('refuses to delete annotation without domestique tag', async () => {
+    it('deletes a calendar entry Domestique did not create', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 401,
         uid: 'uid-401',
@@ -315,13 +316,13 @@ describe('PlanningTools calendar event lifecycle', () => {
         tags: ['manual'],
       });
 
-      await expect(tools.deleteCalendarEvent('401')).rejects.toThrow(
-        'not created by Domestique'
-      );
-      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+      const result = await tools.deleteCalendarEvent('401');
+
+      expect(result.deleted).toBe(true);
+      expect(mockIntervalsClient.deleteEvent).toHaveBeenCalledWith('401');
     });
 
-    it('refuses to delete a Domestique-created workout via the calendar-event tool', async () => {
+    it('refuses to delete a planned workout via the calendar-event tool', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 402,
         uid: 'uid-402',

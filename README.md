@@ -45,8 +45,8 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ### Workout Management
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description.
-- `update_workout` - Update a Domestique-created workout.
-- `delete_workout` - Delete a Domestique-created workout.
+- `update_workout` - Update a planned workout on the Intervals.icu calendar.
+- `delete_workout` - Delete a planned workout from the Intervals.icu calendar.
 - `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans.
 - `set_workout_intervals` - Set intervals on a completed activity.
 - `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
@@ -56,8 +56,8 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ### Calendar Events
 - `create_calendar_event` - Add a sick, injured, holiday, note, season start, weekly target, or race entry to the Intervals.icu calendar.
-- `update_calendar_event` - Update a Domestique-created calendar entry.
-- `delete_calendar_event` - Delete a Domestique-created calendar entry.
+- `update_calendar_event` - Update a calendar entry such as a sick day, holiday or note.
+- `delete_calendar_event` - Delete a calendar entry such as a sick day, holiday or note.
 
 ### Routines & Settings (sign-in mode)
 - `list_routines` - Your Claude Code tasks, with their trigger, sports, status, and last run.
