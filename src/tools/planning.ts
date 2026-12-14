@@ -141,18 +141,12 @@ const FEEL_TO_API = { strong: 1, good: 2, normal: 3, poor: 4, weak: 5 } as const
 type ExistingEvent = { tags?: string[]; category?: string };
 
 /**
- * Guard for the workout tools: the event must be Domestique-tagged AND a
- * WORKOUT. The tag alone isn't enough — Domestique also tags the calendar entries
- * it creates, so without the category check `delete_workout` could delete a
- * sick/holiday entry (and vice versa for the calendar-event tools).
+ * Guard for the workout tools: the event must be a planned WORKOUT. Any
+ * workout on the athlete's calendar can be changed, whoever created it; the
+ * category check keeps `delete_workout` away from sick/holiday entries and
+ * races (and vice versa for the calendar-event tools).
  */
-function assertDomestiqueWorkout(event: ExistingEvent, verb: 'update' | 'delete'): void {
-  if (!event.tags?.includes(DOMESTIQUE_TAG)) {
-    throw new ToolInputError(
-      `Cannot ${verb} this workout: it was not created by Domestique. ` +
-      `Only workouts tagged with "${DOMESTIQUE_TAG}" can be ${verb}d via this tool.`
-    );
-  }
+function assertWorkoutEvent(event: ExistingEvent, verb: 'update' | 'delete'): void {
   if (event.category !== 'WORKOUT') {
     throw new ToolInputError(
       `Cannot ${verb} this event with the workout tool: it is a ${event.category ?? 'non-workout'} event, not a planned workout. ` +
@@ -196,14 +190,8 @@ function mergeTags(current: string[], add: string[], remove: string[]): string[]
   return next;
 }
 
-/** Guard for the calendar-event tools: Domestique-tagged AND one of their categories. */
-function assertDomestiqueCalendarEvent(event: ExistingEvent, verb: 'update' | 'delete'): void {
-  if (!event.tags?.includes(DOMESTIQUE_TAG)) {
-    throw new ToolInputError(
-      `Cannot ${verb} this calendar entry: it was not created by Domestique. ` +
-      `Only entries tagged with "${DOMESTIQUE_TAG}" can be ${verb}d via this tool.`
-    );
-  }
+/** Guard for the calendar-event tools: the event must be in one of their categories, whoever created it. */
+function assertCalendarEntry(event: ExistingEvent, verb: 'update' | 'delete'): void {
   if (!event.category || !(event.category in CALENDAR_API_TO_DISPLAY)) {
     throw new ToolInputError(
       `Cannot ${verb} this event with the calendar-event tool: it is a ${event.category ?? 'uncategorized'} event. ` +
@@ -416,13 +404,12 @@ export class PlanningTools {
   }
 
   /**
-   * Delete a Domestique-created workout from Intervals.icu.
-   * Only deletes workouts tagged with 'domestique'.
+   * Delete a planned workout from Intervals.icu, whoever created it.
    */
   async deleteWorkout(eventId: string): Promise<{ deleted: boolean; message: string }> {
-    // First, verify the workout exists and has the domestique tag
+    // First, verify the event exists and is a planned workout
     const event = await this.intervals.getEvent(eventId);
-    assertDomestiqueWorkout(event, 'delete');
+    assertWorkoutEvent(event, 'delete');
 
     await this.intervals.deleteEvent(eventId);
 
@@ -433,15 +420,14 @@ export class PlanningTools {
   }
 
   /**
-   * Update a Domestique-created workout in Intervals.icu.
-   * Only updates workouts tagged with 'domestique'.
+   * Update a planned workout in Intervals.icu, whoever created it.
    */
   async updateWorkout(input: UpdateWorkoutInput): Promise<UpdateWorkoutResponse> {
     const { event_id, name, description, structure, scheduled_for, type, start_time, indoor, carbs_per_hour, add_tags, remove_tags } = input;
 
-    // First, verify the workout exists and has the domestique tag
+    // First, verify the event exists and is a planned workout
     const existingEvent = await this.intervals.getEvent(event_id);
-    assertDomestiqueWorkout(existingEvent, 'update');
+    assertWorkoutEvent(existingEvent, 'update');
 
     // Build the update payload - only include fields that were provided
     const updatePayload: Record<string, unknown> = {};
@@ -547,8 +533,10 @@ export class PlanningTools {
       );
     }
 
-    // Always keep the existing tags, the domestique tag above all.
-    updatePayload.tags = mergeTags(existingEvent.tags ?? [DOMESTIQUE_TAG], add_tags ?? [], remove_tags ?? []);
+    // Keep the existing tags. The domestique tag is never removed, and never
+    // added to a workout Domestique didn't create: TrainerRoad orphan cleanup
+    // deletes tagged runs.
+    updatePayload.tags = mergeTags(existingEvent.tags ?? [], add_tags ?? [], remove_tags ?? []);
 
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
@@ -621,14 +609,14 @@ export class PlanningTools {
   }
 
   /**
-   * Update a Domestique-created calendar entry. Only operates on events
-   * tagged 'domestique' in one of the calendar-event categories.
+   * Update a calendar entry in one of the calendar-event categories, whoever
+   * created it.
    */
   async updateCalendarEvent(input: UpdateCalendarEventInput): Promise<CalendarEventResponse & { updated_fields: string[] }> {
     const { event_id, category, start_date, end_date, name, description, ...options } = input;
 
     const existingEvent = await this.intervals.getEvent(event_id);
-    assertDomestiqueCalendarEvent(existingEvent, 'update');
+    assertCalendarEntry(existingEvent, 'update');
     const existing = existingEvent as unknown as Record<string, unknown>;
     const existingKind = kindForApiCategory(existingEvent.category)!;
     const kind = category ?? existingKind;
@@ -717,12 +705,12 @@ export class PlanningTools {
   }
 
   /**
-   * Delete a Domestique-created calendar entry. Only operates on events
-   * tagged 'domestique' in one of the calendar-event categories.
+   * Delete a calendar entry in one of the calendar-event categories, whoever
+   * created it.
    */
   async deleteCalendarEvent(eventId: string): Promise<{ deleted: boolean; message: string }> {
     const event = await this.intervals.getEvent(eventId);
-    assertDomestiqueCalendarEvent(event, 'delete');
+    assertCalendarEntry(event, 'delete');
 
     await this.intervals.deleteEvent(eventId);
 

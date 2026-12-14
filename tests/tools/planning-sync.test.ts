@@ -873,7 +873,7 @@ describe('PlanningTools sync operations', () => {
       expect(mockIntervalsClient.deleteEvent).toHaveBeenCalledWith('123');
     });
 
-    it('should refuse to delete workout without domestique tag', async () => {
+    it('deletes a workout Domestique did not create', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 124,
         uid: 'uid-124',
@@ -884,21 +884,24 @@ describe('PlanningTools sync operations', () => {
         tags: ['manual'],
       });
 
-      await expect(tools.deleteWorkout('124')).rejects.toThrow('not created by Domestique');
-      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+      const result = await tools.deleteWorkout('124');
+
+      expect(result.deleted).toBe(true);
+      expect(mockIntervalsClient.deleteEvent).toHaveBeenCalledWith('124');
     });
 
-    it('should refuse to delete workout with no tags', async () => {
+    it('refuses to delete a calendar entry with the workout tool', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 125,
         uid: 'uid-125',
-        name: 'No Tags Run',
+        name: 'Sick',
         start_date_local: '2024-12-18',
-        type: 'Run',
-        category: 'WORKOUT',
+        type: 'Note',
+        category: 'SICK',
       });
 
-      await expect(tools.deleteWorkout('125')).rejects.toThrow('not created by Domestique');
+      await expect(tools.deleteWorkout('125')).rejects.toThrow('not a planned workout');
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
     });
 
     it('should handle non-existent event (404)', async () => {

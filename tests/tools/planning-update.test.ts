@@ -537,8 +537,8 @@ describe('PlanningTools updateWorkout', () => {
       );
     });
 
-    it('should refuse to update workout without domestique tag', async () => {
-      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
+    it('updates a workout Domestique did not create, keeping its tags', async () => {
+      const existing = {
         id: 131,
         uid: 'uid-131',
         name: 'User Created Run',
@@ -546,34 +546,36 @@ describe('PlanningTools updateWorkout', () => {
         type: 'Run',
         category: 'WORKOUT',
         tags: ['manual'],
-      });
+      };
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...existing, name: 'Renamed' });
 
-      await expect(
-        tools.updateWorkout({
-          event_id: '131',
-          name: 'Attempted Update',
-        })
-      ).rejects.toThrow('not created by Domestique');
+      await tools.updateWorkout({ event_id: '131', name: 'Renamed' });
 
-      expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
+        '131',
+        expect.objectContaining({ name: 'Renamed', tags: ['manual'] })
+      );
     });
 
-    it('should refuse to update workout with no tags', async () => {
-      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
+    it('never adds the domestique tag to an untagged workout', async () => {
+      const existing = {
         id: 132,
         uid: 'uid-132',
         name: 'No Tags Run',
         start_date_local: '2024-12-20T09:00:00',
         type: 'Run',
         category: 'WORKOUT',
-      });
+      };
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...existing, name: 'Renamed' });
 
-      await expect(
-        tools.updateWorkout({
-          event_id: '132',
-          name: 'Attempted Update',
-        })
-      ).rejects.toThrow('not created by Domestique');
+      await tools.updateWorkout({ event_id: '132', name: 'Renamed' });
+
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
+        '132',
+        expect.objectContaining({ tags: [] })
+      );
     });
 
     it('should throw error when no fields provided', async () => {
