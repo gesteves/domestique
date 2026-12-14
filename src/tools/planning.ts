@@ -16,6 +16,7 @@ import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, sportToActivityType } fro
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
+import { stampPlanIntervals } from '../utils/stride-plan.js';
 import type { StrideClient } from '../clients/stride.js';
 import { generateWorkoutDoc } from '../utils/workout-generator.js';
 import {
@@ -1082,7 +1083,28 @@ export class PlanningTools {
    * from the recorded activity data based on the provided time ranges.
    */
   async setWorkoutIntervals(input: SetWorkoutIntervalsInput): Promise<SetWorkoutIntervalsResponse> {
-    const { activity_id, intervals, replace_existing_intervals = true } = input;
+    const { activity_id, intervals = [], replace_existing_intervals = true } = input;
+
+    if (input.from_plan) {
+      if (intervals.length > 0) {
+        throw new ToolInputError('Pass either intervals or from_plan, not both');
+      }
+      if (!this.stride) {
+        throw new ToolInputError("from_plan needs Stride, which isn't connected");
+      }
+      await assertOwnActivity(this.intervals, activity_id);
+      const result = await stampPlanIntervals(this.intervals, this.stride, activity_id);
+      if (!result.ok) {
+        throw new ToolInputError(`Couldn't take the intervals from the Stride plan: ${result.reason}`);
+      }
+      return {
+        activity_id,
+        intervals_set: result.intervals.length,
+        planned_session: result.session.name || 'Planned session',
+        timed_by: result.method,
+        intervals_icu_url: `https://intervals.icu/activities/${activity_id}`,
+      };
+    }
 
     if (!intervals.length) {
       throw new ToolInputError('At least one interval is required');

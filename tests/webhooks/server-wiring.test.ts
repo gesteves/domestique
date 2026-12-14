@@ -29,6 +29,7 @@ vi.mock('../../src/utils/redis.js', () => ({
 vi.mock('../../src/tools/index.js', () => ({
   ToolRegistry: vi.fn().mockImplementation(function () {
     return {
+      getStrideClient: () => null,
       getWhoopClient: () => fakeWhoop,
       getIntervalsClient: () => ({ getActivities: vi.fn(async () => []) }),
       registerTools: vi.fn(),
