@@ -35,6 +35,9 @@ function setup(overrides: Partial<StrideActivity> = {}, segments: unknown[] | nu
         if (fields.name) session.name = fields.name;
         return session;
       }),
+      listActivities: vi.fn(async (start: string) =>
+        session.planned_at?.startsWith(start) ? [{ ...session, coach_comments: undefined }] : ([] as StrideActivity[])
+      ),
       rateBudget: vi.fn((): StrideRateBudget | null => null),
     },
   };
@@ -74,16 +77,40 @@ describe('syncSessionName', () => {
     expect(store.get(sessionNameKey('act_1', 'u1'))).toEqual({
       name: 'Endurance with Cadence Drills',
       fingerprint: sessionFingerprint(session, SEGMENTS),
+      date: '2026-12-16',
     });
   });
 
-  it('does nothing on the echo of its own rename', async () => {
+  it("does nothing on the echo of its own rename, reading the day's list instead of the costly session", async () => {
     const { target, namer } = setup();
     await syncSessionName(target, 'act_1', undefined, namer);
 
     expect(await syncSessionName(target, 'act_1', undefined, namer)).toBe('done');
     expect(namer).toHaveBeenCalledOnce();
     expect(target.stride.updateActivity).toHaveBeenCalledOnce();
+    expect(target.stride.getSession).toHaveBeenCalledOnce();
+    expect(target.stride.listActivities).toHaveBeenCalledWith('2026-12-16', '2026-12-16');
+  });
+
+  it('finds a session moved to another day, and remembers its new day', async () => {
+    const { target, namer, session } = setup();
+    await syncSessionName(target, 'act_1', undefined, namer);
+
+    session.planned_at = '2026-12-18T08:00:00Z';
+    expect(await syncSessionName(target, 'act_1', undefined, namer)).toBe('done');
+    expect(target.stride.getSession).toHaveBeenCalledTimes(2);
+    expect(store.get(sessionNameKey('act_1'))).toMatchObject({ date: '2026-12-18' });
+    expect(namer).toHaveBeenCalledOnce();
+  });
+
+  it("reads the session's comments before naming one found on its day's list", async () => {
+    const { target, namer, workout } = setup();
+    await syncSessionName(target, 'act_1', undefined, namer);
+
+    workout!.segments = [{ ...SEGMENTS[0], low_target: 88, high_target: 94 }] as never;
+    await syncSessionName(target, 'act_1', undefined, namer);
+    expect(target.stride.getSession).toHaveBeenCalledTimes(2);
+    expect(namer).toHaveBeenLastCalledWith(expect.objectContaining({ comments: ['Pure aerobic addition.'] }));
   });
 
   it("keeps a name the athlete chose, until Stride changes the session's workout", async () => {
