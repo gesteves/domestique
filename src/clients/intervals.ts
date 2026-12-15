@@ -734,11 +734,42 @@ interface IntervalsEvent {
   tags?: string[];
   external_id?: string;
   training_availability?: string;
+  distance?: number;
   // Intervals.icu parses structured workout syntax out of `description` into
   // this field. `workout_doc.description` is the prose-only prefix.
-  workout_doc?: {
-    description?: string;
-  };
+  workout_doc?: IntervalsParsedWorkoutDoc | null;
+}
+
+/**
+ * A planned workout's syntax as Intervals.icu parsed it: the prose prefix,
+ * the steps (a repeat is a step with `reps` and its own `steps`), and the
+ * planned duration (seconds) and distance (meters). See
+ * `src/utils/workout-check.ts`.
+ */
+export interface IntervalsParsedWorkoutDoc {
+  description?: string;
+  steps?: IntervalsParsedWorkoutStep[];
+  duration?: number;
+  distance?: number;
+}
+
+export interface IntervalsParsedWorkoutStep {
+  reps?: number;
+  text?: string;
+  steps?: IntervalsParsedWorkoutStep[];
+  duration?: number;
+  distance?: number;
+  pace?: unknown;
+  power?: unknown;
+  hr?: unknown;
+}
+
+/** The parsed-workout fields Intervals.icu returns with a saved event. */
+interface IntervalsEventPlan {
+  moving_time?: number | null;
+  distance?: number | null;
+  icu_training_load?: number | null;
+  workout_doc?: IntervalsParsedWorkoutDoc | null;
 }
 
 /**
@@ -788,7 +819,7 @@ export interface CreateEventInput {
 /**
  * Response from event creation.
  */
-export interface CreateEventResponse {
+export interface CreateEventResponse extends IntervalsEventPlan {
   id: number;
   uid: string;
   name: string;
@@ -829,7 +860,7 @@ export interface UpdateEventInput {
 /**
  * Response from event update.
  */
-export interface UpdateEventResponse {
+export interface UpdateEventResponse extends IntervalsEventPlan {
   id: number;
   uid: string;
   name: string;

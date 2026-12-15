@@ -1372,6 +1372,13 @@ export const todaysActivitiesOutputSchema = {
 // Workout management responses
 // ============================================
 
+const PlannedWorkoutSummarySchema = z.object({
+  duration: z.string().optional().describe('Planned duration'),
+  distance: z.string().optional().describe('Planned distance'),
+  load: z.number().optional().describe('Planned training load'),
+  steps_without_target: z.array(z.string()).optional().describe('Steps Intervals.icu found no pace, power or heart-rate target on, each with its cue and length, and its repeat if any. Expected for RPE-only or free-ride steps; anywhere else, the structure was missing a target.'),
+}).describe('What Intervals.icu read from the saved workout. Check the duration against what was intended: a large gap means a step was misread, such as `400m` (400 minutes) where 0.4 km was meant.');
+
 export const createWorkoutOutputSchema = {
   id: z.number().optional().describe('Intervals.icu event ID'),
   uid: z.string().optional().describe('Intervals.icu event UID'),
@@ -1379,6 +1386,7 @@ export const createWorkoutOutputSchema = {
   scheduled_for: z.string().optional().describe('Scheduled date/time'),
   intervals_icu_url: z.string().optional().describe('URL to view the workout in Intervals.icu'),
   workout_doc: z.string().optional().describe('The Intervals.icu workout-doc syntax stored on the calendar — the result of converting `structure` for cycling/running, or the verbatim `structure` for swimming. Show to the athlete so they can verify what was created.'),
+  planned: PlannedWorkoutSummarySchema.optional(),
 } as const;
 
 export const deleteWorkoutOutputSchema = {
@@ -1394,6 +1402,7 @@ export const updateWorkoutOutputSchema = {
   intervals_icu_url: z.string().optional().describe('URL to view the workout in Intervals.icu'),
   updated_fields: z.array(z.string()).optional().describe('Fields that were updated'),
   workout_doc: z.string().optional().describe('The Intervals.icu workout-doc syntax stored on the calendar after the update — the freshly converted/stored value when `structure` was provided, otherwise the pre-existing syntax.'),
+  planned: PlannedWorkoutSummarySchema.optional(),
 } as const;
 
 const CalendarEventFields = {

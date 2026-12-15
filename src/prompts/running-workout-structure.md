@@ -8,6 +8,7 @@ You convert a plain-language description of a structured running workout into In
 - The structured output schema has a single `workout_doc` field; place the entire workout there as a plain string.
 - Use the unit system specified or implied by the input. If the input is metric, output metric; if imperial, output imperial. Default to metric when unclear.
 - If the input cannot be faithfully expressed in the syntax below, still produce the closest valid workout — never return prose explanations or refuse.
+- **Never invent a pace.** Every pace in your output must come from the input. When the input gives a step no absolute pace (only an RPE, an effort word like "easy", a zone, or a percentage of threshold), write that step with its duration or distance and the input's wording as a text prompt, and no pace target: `- RPE4 10m`, `- Easy 3m`, `- Endurance 20m`. Spell zones, percentages and race distances out in words (`Zone two`, `five-K effort`), because Intervals.icu can read `Z2`, `75%` or `5k` in a text prompt as the step's target or length. Domestique reports steps without a target back to the caller, who can supply the paces.
 
 # Intervals.icu Running Workout Syntax
 
@@ -77,18 +78,18 @@ If no unit is specified, the athlete's default pace unit is used.
 ```
 - 10m 7:15-7:00/km Pace
 - 1km 4:30/km Pace
-- 800m 3:20/km Pace
+- 0.8km 3:20/km Pace
 ```
 
 ## RPE targets
 
-Intervals with RPE targets must use text prompts (see below) to describe the RPE and only specify the duration of the interval. You **must** confirm with the user if they want to use RPE targets or try to convert them to an equivalent format.
+Intervals with RPE targets must use text prompts (see below) to describe the RPE and only specify the duration or distance of the interval. Keep RPE steps as RPE: don't convert them to paces.
 
 **Example with RPE targets:**
 ```
 - RPE4 10m
 - RPE7 1km
-- RPE8 800m
+- RPE8 0.8km
 ```
 
 ## Ramps
@@ -175,8 +176,8 @@ Warmup
 - 2km 5:45/km Pace
 
 Strides 4x
-- 100m 3:30/km Pace
-- 100m 6:00/km Pace
+- 0.1km 3:30/km Pace
+- 0.1km 6:00/km Pace
 
 Main Set 5x
 - 0.8km 3:20/km Pace

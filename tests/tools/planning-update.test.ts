@@ -178,6 +178,9 @@ describe('PlanningTools updateWorkout', () => {
       );
     });
 
+    // What Intervals.icu returns once it has read the new structure's steps.
+    const parsed = { steps: [{ duration: 600, pace: { units: 'pace_zone', value: 2 } }], duration: 600 };
+
     it('should update structure', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 125,
@@ -190,6 +193,7 @@ describe('PlanningTools updateWorkout', () => {
       });
 
       vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({
+        workout_doc: parsed,
         id: 125,
         uid: 'uid-125',
         name: 'Interval Run',
@@ -226,6 +230,7 @@ describe('PlanningTools updateWorkout', () => {
       });
 
       vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({
+        workout_doc: parsed,
         id: 126,
         uid: 'uid-126',
         name: 'Combined Test',
@@ -304,6 +309,7 @@ describe('PlanningTools updateWorkout', () => {
       });
 
       vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({
+        workout_doc: parsed,
         id: 141,
         uid: 'uid-141',
         name: 'Preserve Description Test',
@@ -396,6 +402,73 @@ describe('PlanningTools updateWorkout', () => {
           description: 'Warmup\n- 10m Z2 Pace',
         })
       );
+    });
+
+    describe('parse check', () => {
+      const before = {
+        ...existing,
+        description: 'Warmup\n- 10m 5:30-6:00/km Pace',
+        indoor: false,
+        workout_doc: { steps: [{ pace: { start: 330, end: 360, units: 'secs/km' }, duration: 600 }] },
+      };
+
+      it('rolls the update back and fails when Intervals.icu read no steps', async () => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(before);
+        vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...existing, workout_doc: { description: 'Tempo for twenty' } });
+        mockGenerateWorkoutDoc.mockResolvedValueOnce('Tempo for twenty');
+
+        await expect(tools.updateWorkout({ event_id: '321', structure: 'Tempo for twenty', indoor: true }))
+          .rejects.toThrow(/couldn't read any steps[\s\S]*rolled back[\s\S]*Tempo for twenty/);
+
+        expect(mockIntervalsClient.updateEvent).toHaveBeenLastCalledWith('321', {
+          description: 'Warmup\n- 10m 5:30-6:00/km Pace',
+          indoor: false,
+          tags: ['domestique', 'tempo'],
+        });
+      });
+
+      it('says so when the rollback fails', async () => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(before);
+        vi.mocked(mockIntervalsClient.updateEvent)
+          .mockResolvedValueOnce({ ...existing, workout_doc: null })
+          .mockRejectedValueOnce(new Error('boom'));
+
+        await expect(tools.updateWorkout({ event_id: '321', structure: 'Tempo for twenty' }))
+          .rejects.toThrow(/Rolling it back failed/);
+      });
+
+      it('reports what Intervals.icu read after a structure change', async () => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(before);
+        vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({
+          ...existing,
+          moving_time: 1200,
+          workout_doc: { steps: [{ text: 'RPE6', duration: 1200 }], duration: 1200 },
+        });
+
+        const result = await tools.updateWorkout({ event_id: '321', structure: '20 min at RPE6' });
+
+        expect(result.planned).toEqual({ duration: '0:20:00', steps_without_target: ['RPE6 0:20:00'] });
+      });
+
+      it("doesn't check when the structure is unchanged", async () => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(before);
+        vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...existing, workout_doc: null });
+
+        const result = await tools.updateWorkout({ event_id: '321', name: 'Renamed' });
+
+        expect(result.planned).toBeUndefined();
+        expect(mockIntervalsClient.updateEvent).toHaveBeenCalledTimes(1);
+      });
+
+      it("doesn't check a type change on a workout that had no steps", async () => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({ ...existing, description: 'Easy 45 minutes' });
+        vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...existing, type: 'Ride', workout_doc: null });
+
+        const result = await tools.updateWorkout({ event_id: '321', type: 'Ride' });
+
+        expect(result.planned).toBeUndefined();
+        expect(mockIntervalsClient.updateEvent).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('should update scheduled_for with date only', async () => {

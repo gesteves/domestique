@@ -302,6 +302,111 @@ describe('PlanningTools sync operations', () => {
     });
   });
 
+  describe('createWorkout parse check', () => {
+    const created = {
+      id: 150,
+      uid: 'uid-150',
+      name: 'Run Intervals',
+      start_date_local: '2024-12-16T00:00:00',
+      type: 'Run',
+      category: 'WORKOUT',
+    };
+    const input = {
+      sport: 'running' as const,
+      scheduled_for: '2024-12-16',
+      name: 'Run Intervals',
+      structure: 'Warmup\n- RPE4 10m\n\nMain Set 5x\n- 3m 4:15-4:30/km Pace\n- Easy 3m',
+    };
+    const parsed = {
+      steps: [
+        { text: 'RPE4', warmup: true, duration: 600 },
+        {
+          reps: 5,
+          text: 'Main Set 5x',
+          steps: [
+            { pace: { start: 255, end: 270, units: 'secs/km' }, duration: 180 },
+            { text: 'Easy', duration: 180 },
+          ],
+          duration: 1800,
+        },
+      ],
+      duration: 2400,
+      distance: 7200,
+    };
+
+    it("reports what Intervals.icu read from the create response", async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
+        ...created,
+        moving_time: 2400,
+        distance: 7200,
+        icu_training_load: 52,
+        workout_doc: parsed,
+      });
+
+      const result = await tools.createWorkout(input);
+
+      expect(result.planned).toEqual({
+        duration: '0:40:00',
+        distance: '7.2 km',
+        load: 52,
+        steps_without_target: ['RPE4 0:10:00', 'Easy 0:03:00 (in "Main Set 5x")'],
+      });
+      expect(mockIntervalsClient.getEvent).not.toHaveBeenCalled();
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+    });
+
+    it("reads the workout back when the response has no workout_doc", async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue(created);
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({ ...created, moving_time: 2400, workout_doc: parsed });
+
+      const result = await tools.createWorkout(input);
+
+      expect(mockIntervalsClient.getEvent).toHaveBeenCalledWith(150);
+      expect(result.planned?.duration).toBe('0:40:00');
+    });
+
+    it('removes the workout and fails when Intervals.icu read no steps', async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
+        ...created,
+        workout_doc: { description: 'Warmup RPE4 for ten minutes' },
+      });
+      mockGenerateWorkoutDoc.mockResolvedValueOnce('Warmup RPE4 for ten minutes');
+
+      await expect(tools.createWorkout(input)).rejects.toThrow(
+        /couldn't read any steps[\s\S]*removed from the calendar[\s\S]*Warmup RPE4 for ten minutes/
+      );
+      expect(mockIntervalsClient.deleteEvent).toHaveBeenCalledWith(150);
+    });
+
+    it('names the workout to delete when removing it fails', async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({ ...created, workout_doc: null });
+      vi.mocked(mockIntervalsClient.deleteEvent).mockRejectedValue(new Error('boom'));
+
+      await expect(tools.createWorkout(input)).rejects.toThrow(/delete event 150 with delete_workout/);
+    });
+
+    it("keeps the workout when it can't be read back", async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue(created);
+      vi.mocked(mockIntervalsClient.getEvent).mockRejectedValue(new Error('timeout'));
+
+      const result = await tools.createWorkout(input);
+
+      expect(result.id).toBe(150);
+      expect(result.planned).toBeUndefined();
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+    });
+
+    it("doesn't check swims, which are stored verbatim", async () => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({ ...created, type: 'Swim' });
+
+      const result = await tools.createWorkout({ ...input, sport: 'swimming', structure: '400m easy' });
+
+      expect(mockIntervalsClient.getEvent).not.toHaveBeenCalled();
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+      expect(result.planned).toBeUndefined();
+    });
+  });
+
   describe('createWorkout (cycling)', () => {
     it('should create cycling workout with all required fields', async () => {
       vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
