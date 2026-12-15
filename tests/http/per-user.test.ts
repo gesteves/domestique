@@ -645,32 +645,6 @@ describe('per-athlete integrations', () => {
       expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i301']]);
     });
 
-    it('syncs the thresholds on a Stride metric or an Intervals.icu sport settings change', async () => {
-      const deliverSettings = () =>
-        appFetch(`${BASE}/webhooks/intervals`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type: 'SPORT_SETTINGS_UPDATED', sportSettings: [] }] }),
-        });
-      const { userId } = await signInFriend();
-      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
-      // Not without Stride's webhook: the sync would only go one way.
-      await deliverSettings();
-      expect(strideSync.enqueue).not.toHaveBeenCalled();
-
-      await withWebhookSecret();
-      const again = await signInFriend();
-      await app.web.settings.saveStrideConnection(again.userId, 'usr_friend');
-      await deliverSettings();
-      const metric = strideEvent({ id: 'evt_m', type: 'metric.created', object_id: 'met_1', object_type: 'metric' });
-      await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(metric) }, body: metric });
-
-      expect(strideSync.enqueue.mock.calls).toEqual([
-        [again.userId, 'thresholds', 'all'],
-        [again.userId, 'thresholds', 'all'],
-      ]);
-    });
-
     it("gives the sync the athlete's Intervals.icu and Stride, and nothing without Stride", async () => {
       const { userId } = await signInFriend();
       expect(await strideSync.deps!.resolveTarget(userId)).toBeNull();
@@ -861,20 +835,6 @@ describe('connecting Stride', () => {
     );
     expect(await app.web.settings.strideAthleteId(userId)).toBe('usr_friend');
     expect(b.cookies.has('domestique_stride_state')).toBe(false);
-  });
-
-  it('syncs the thresholds after connecting, once the Stride webhook is set up', async () => {
-    const { b } = await signInAs('friend');
-    await b(`/api/connect/stride/callback?code=friend-code&state=${(await start(b)).state}`);
-    expect(strideSync.enqueue).not.toHaveBeenCalled();
-
-    process.env.STRIDE_WEBHOOK_SECRET = 'stride-hook-secret';
-    app = createApp({ database: createDatabase(':memory:') });
-    await app.ready();
-    appFetch = createAppFetch(app);
-    const again = await signInAs('friend');
-    await again.b(`/api/connect/stride/callback?code=friend-code&state=${(await start(again.b)).state}`);
-    expect(strideSync.enqueue).toHaveBeenCalledWith(again.userId, 'thresholds', 'all');
   });
 
   it("stores the owner's tokens under unscoped keys", async () => {

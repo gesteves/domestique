@@ -20,7 +20,6 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
 - Keeps RPE and feel in step between Stride and Intervals.icu, filling in whichever is missing, from both apps' webhooks
-- Keeps FTP, run threshold pace, and threshold and max heart rates in step between Stride and Intervals.icu, with a note in Intervals.icu for each change Stride makes
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 - Interactive charts in Claude and other MCP Apps hosts for workouts, training load, best-effort curves and today's summary
 
@@ -201,7 +200,7 @@ Create a Whoop developer app at https://developer.whoop.com for `WHOOP_CLIENT_ID
 
 ### Stride Webhook
 
-Sign-in mode only. Once the server is running at its public URL, run `npm run stride:webhook create` (`fly ssh console -C "npm run stride:webhook create"` on Fly). Stride checks `https://{HOST}/webhooks/stride` first, then the script prints the signing secret once: set it as `STRIDE_WEBHOOK_SECRET`. With the secret set, thresholds start syncing: the first sync for each athlete copies Stride's values into Intervals.icu. `npm run stride:webhook` lists the subscription and its health, and `enable <id>` turns it back on if Stride disabled it after three days of failed deliveries.
+Sign-in mode only. Once the server is running at its public URL, run `npm run stride:webhook create` (`fly ssh console -C "npm run stride:webhook create"` on Fly). Stride checks `https://{HOST}/webhooks/stride` first, then the script prints the signing secret once: set it as `STRIDE_WEBHOOK_SECRET`. `npm run stride:webhook` lists the subscription and its health, and `enable <id>` turns it back on if Stride disabled it after three days of failed deliveries.
 
 ### Whoop Webhook
 

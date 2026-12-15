@@ -133,7 +133,6 @@ describe('stride sync queue members', () => {
       kind: 'effort_from_icu',
       id: 'i100',
     });
-    expect(parseStrideSyncMember('u1|thresholds|all')).toEqual({ principalKey: 'u1', kind: 'thresholds', id: 'all' });
     expect(parseStrideSyncMember('owner|nope|i100')).toBeNull();
     expect(parseStrideSyncMember('owner|effort_from_icu')).toBeNull();
   });
