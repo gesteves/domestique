@@ -4,7 +4,7 @@ Intervals.icu documents its webhooks only briefly. This file records what delive
 
 **How to capture more:** in sign-in mode, set `LOG_INTERVALS_WEBHOOKS=true` on the server. Then tick the event types you want in the Intervals.icu app's webhook settings and watch `fly logs -a domestique | grep IntervalsWebhook`. Each event is logged as a field summary, plus its full JSON (cut at 16 KB). Domestique answers every delivery with 200 and ignores types it doesn't handle, so ticking extra types is safe.
 
-**Domestique handles** `ACTIVITY_UPLOADED` (stamps the Stride plan's intervals and starts upload routines), `ACTIVITY_UPDATED` (with `ACTIVITY_UPLOADED`, copies RPE and feel to Stride), `SPORT_SETTINGS_UPDATED` (syncs thresholds with Stride) and `APP_SCOPE_CHANGED` (drops the athlete's cached tools). See `src/http/app.ts` and `src/webhooks/intervals.ts`.
+**Domestique handles** only `ACTIVITY_UPLOADED` (starts upload routines) and `APP_SCOPE_CHANGED` (drops the athlete's cached tools). See `src/http/app.ts` and `src/webhooks/intervals.ts`.
 
 ## Delivery envelope
 
