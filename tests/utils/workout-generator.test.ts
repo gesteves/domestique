@@ -7,7 +7,7 @@ const mockConstructor = vi.fn();
 vi.mock('@anthropic-ai/sdk', () => {
   return {
     default: class {
-      messages = { parse: mockParse };
+      beta = { messages: { parse: mockParse } };
       constructor(opts: unknown) {
         mockConstructor(opts);
       }
@@ -70,6 +70,32 @@ describe('generateWorkoutDoc', () => {
     expect(callArgs.model).toBe(DEFAULT_WORKOUT_MODEL);
     expect(callArgs.messages[0].content).toBe('10 min warmup at 60% FTP');
     expect(callArgs.output_config?.format).toBeDefined();
+    // Sonnet 5.5 thinks by default, so the cap leaves room for it.
+    expect(callArgs.max_tokens).toBe(16_000);
+    expect(callArgs.output_config?.effort).toBe('medium');
+    // Safety-classifier declines are retried on the fallback model.
+    expect(callArgs.betas).toEqual(['server-side-fallback-2026-07-01']);
+    expect(callArgs.fallbacks).toBe('default');
+  });
+
+  it('throws a clear error when Claude declines the conversion', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test';
+    mockParse.mockResolvedValueOnce({ stop_reason: 'refusal', parsed_output: null });
+    const { generateWorkoutDoc } = await loadModule();
+
+    await expect(
+      generateWorkoutDoc({ sport: 'cycling', structure: 'easy ride' })
+    ).rejects.toThrow(/declined to convert/);
+  });
+
+  it('throws a clear error when the response runs out of tokens', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test';
+    mockParse.mockResolvedValueOnce({ stop_reason: 'max_tokens', parsed_output: null });
+    const { generateWorkoutDoc } = await loadModule();
+
+    await expect(
+      generateWorkoutDoc({ sport: 'cycling', structure: 'easy ride' })
+    ).rejects.toThrow(/ran out of room/);
   });
 
   it('selects the cycling system prompt for cycling', async () => {

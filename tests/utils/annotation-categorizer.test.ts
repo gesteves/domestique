@@ -65,6 +65,15 @@ describe('categorizeAnnotation', () => {
     expect(mockRedisGetJson).not.toHaveBeenCalled();
   });
 
+  it.each(['refusal', 'max_tokens'])('returns null without caching when the response stops with %s', async (stopReason) => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test';
+    mockParse.mockResolvedValueOnce({ stop_reason: stopReason, parsed_output: null });
+    const { categorizeAnnotation } = await loadModule();
+
+    expect(await categorizeAnnotation({ name: 'Cold', description: 'feeling unwell' })).toBeNull();
+    expect(mockRedisSetJson).not.toHaveBeenCalled();
+  });
+
   it('returns the parsed category when the API call succeeds and caches the result', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-test';
     mockParse.mockResolvedValueOnce({ parsed_output: { category: 'Sick' } });
@@ -81,6 +90,9 @@ describe('categorizeAnnotation', () => {
     expect(callArgs.output_config?.format).toBeDefined();
     // A slow Anthropic mustn't hold up the tool that reads TrainerRoad.
     expect(mockParse.mock.calls[0][1]).toEqual({ timeout: 10_000, maxRetries: 1 });
+    // Haiku 5.5 thinks by default: room for it, kept short.
+    expect(callArgs.max_tokens).toBe(2048);
+    expect(callArgs.output_config?.effort).toBe('low');
 
     expect(mockRedisSetJson).toHaveBeenCalledTimes(1);
     const [cacheKey, cached, ttl] = mockRedisSetJson.mock.calls[0];

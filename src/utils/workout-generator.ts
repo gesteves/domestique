@@ -15,7 +15,7 @@
 
 import { ToolInputError } from '../errors/index.js';
 import Anthropic from '@anthropic-ai/sdk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { getWorkoutModel } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
@@ -59,6 +59,19 @@ function systemPromptFor(sport: WorkoutGeneratorSport): string {
 const ANTHROPIC_TIMEOUT_MS = 60_000;
 
 /**
+ * Sonnet 5.5 thinks by default, and thinking counts toward `max_tokens`, so
+ * the cap leaves room for it ahead of the workout doc.
+ */
+const MAX_TOKENS = 16_000;
+
+/**
+ * Server-side fallback: when Sonnet 5.5's safety classifiers decline a
+ * request, the API runs it again on the fallback model it picks for the
+ * decline, within the same call.
+ */
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+
+/**
  * Convert a plain-language `structure` description into Intervals.icu
  * workout-doc syntax. Cycling and running only — swimming is stored verbatim
  * and shouldn't reach this function.
@@ -80,11 +93,13 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
     );
   }
 
-  logApiCall('Anthropic', `workout-doc:${input.sport} (model=${getWorkoutModel()})`, 'messages.parse');
-  const message = await anthropic.messages.parse(
+  logApiCall('Anthropic', `workout-doc:${input.sport} (model=${getWorkoutModel()})`, 'beta.messages.parse');
+  const message = await anthropic.beta.messages.parse(
     {
       model: getWorkoutModel(),
-      max_tokens: 2048,
+      max_tokens: MAX_TOKENS,
+      betas: [FALLBACK_BETA],
+      fallbacks: 'default',
       system: systemPromptFor(input.sport),
       messages: [
         {
@@ -93,11 +108,19 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
         },
       ],
       output_config: {
-        format: zodOutputFormat(WorkoutDocSchema),
+        effort: 'medium',
+        format: betaZodOutputFormat(WorkoutDocSchema),
       },
     },
     { timeout: ANTHROPIC_TIMEOUT_MS }
   );
+
+  if (message.stop_reason === 'refusal') {
+    throw new Error("Claude declined to convert this workout's structure. Rephrase the structure and try again.");
+  }
+  if (message.stop_reason === 'max_tokens') {
+    throw new Error("Claude's workout conversion ran out of room before it finished. Try a shorter structure.");
+  }
 
   const workoutDoc = message.parsed_output?.workout_doc?.trim();
   if (!workoutDoc) {

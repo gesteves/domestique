@@ -24,7 +24,7 @@ import { logWarn, logApiCall } from './logger.js';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import type { RacePriority } from '../types/index.js';
-import { getClassifierModel, CLASSIFIER_REQUEST_OPTIONS } from './classifier-model.js';
+import { getClassifierModel, CLASSIFIER_MAX_TOKENS, CLASSIFIER_REQUEST_OPTIONS } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
 import { redisGetJson, redisSetJson } from './redis.js';
 
@@ -91,7 +91,7 @@ export async function classifyRacePriority(
     logApiCall('Anthropic', `race-priority (model=${getClassifierModel()})`, 'messages.parse');
     const message = await anthropic.messages.parse({
       model: getClassifierModel(),
-      max_tokens: 64,
+      max_tokens: CLASSIFIER_MAX_TOKENS,
       system: SYSTEM_PROMPT,
       messages: [
         {
@@ -100,9 +100,14 @@ export async function classifyRacePriority(
         },
       ],
       output_config: {
+        effort: 'low',
         format: zodOutputFormat(PrioritySchema),
       },
     }, CLASSIFIER_REQUEST_OPTIONS);
+    if (message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') {
+      logWarn('race-priority-classifier', `No answer: the response stopped with ${message.stop_reason}`);
+      return null;
+    }
     raw = message.parsed_output?.priority ?? null;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
