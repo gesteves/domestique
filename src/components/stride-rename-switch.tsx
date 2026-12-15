@@ -25,7 +25,7 @@ export function StrideRenameSwitch({ on }: { on: boolean }) {
           toast("Couldn't change that. Try again, or reload the page.", 'danger');
           return;
         }
-        toast(next ? 'Renaming your planned sessions.' : 'Stopped renaming planned sessions.');
+        toast(next ? 'Sessions will be renamed as Stride adds or changes them.' : 'Stopped renaming planned sessions.');
       });
     },
   });
@@ -35,7 +35,7 @@ export function StrideRenameSwitch({ on }: { on: boolean }) {
       ref={ref}
       checked={checked}
       disabled={pending}
-      hint="Gives Stride's planned sessions short, consistent names, which your devices show too. A name you change yourself stays."
+      hint="Gives planned sessions short, consistent names as Stride adds or changes them. Your devices show the new names too. A name you change yourself stays."
     >
       Rename planned sessions
     </wa-switch>

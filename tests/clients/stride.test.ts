@@ -240,6 +240,24 @@ describe('StrideClient', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it('remembers what the last response said was left of the rate limit, until the window resets', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-14T18:00:00Z'));
+      const c = client();
+      expect(c.rateBudget()).toBeNull();
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ activities: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'X-RateLimit-Limit': '300', 'X-RateLimit-Remaining': '42', 'X-RateLimit-Reset': '600' },
+        })
+      );
+
+      await c.listActivities('2026-12-14', '2026-12-20');
+
+      expect(c.rateBudget()).toEqual({ limit: 300, remaining: 42, resetsAt: Date.parse('2026-12-14T18:10:00Z') });
+      expect(c.rateBudget(Date.parse('2026-12-14T18:10:00Z'))).toBeNull();
+    });
+
     it("doesn't try to refresh a personal token on a 401", async () => {
       fetchMock.mockResolvedValueOnce(problem(401, 'invalid_token'));
 

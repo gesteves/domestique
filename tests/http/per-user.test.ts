@@ -642,16 +642,6 @@ describe('per-athlete integrations', () => {
       ]);
     });
 
-    it('queues every planned session for renaming when the athlete turns it on', async () => {
-      const { userId } = await signInFriend();
-      const principal = (await app.web.directory.principalForUser(userId))!;
-
-      await app.web.renameStrideSessions(principal);
-
-      expect(strideSync.enqueue.mock.calls).toEqual([[userId, 'names', 'all']]);
-      expect(strideSync.kick).toHaveBeenCalled();
-    });
-
     it('queues Intervals.icu uploads and updates for the Stride sync, only for athletes with Stride', async () => {
       const { userId } = await signInFriend();
       await deliverIntervals('ACTIVITY_UPDATED', 'i300');

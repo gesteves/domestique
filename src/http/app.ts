@@ -29,7 +29,7 @@ import {
 } from '../webhooks/routine-queue.js';
 import { RoutineClient } from '../clients/routine.js';
 import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
-import { ALL_NAMES_ID, StrideSyncQueue, THRESHOLDS_ID } from '../webhooks/stride-sync-queue.js';
+import { StrideSyncQueue, THRESHOLDS_ID } from '../webhooks/stride-sync-queue.js';
 import { createStrideWebhookHandler, strideWebhookChallenge, type StrideEventHandler } from '../webhooks/stride.js';
 import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
 import { renderWhoopCallbackPage } from './callback-page.js';
@@ -63,12 +63,10 @@ export interface WebServices {
   invalidate(principalKey: string): void;
   /** The athlete's Whoop client, from their cached tools; null when they haven't linked Whoop. */
   whoopFor(principal: Principal): Promise<WhoopClient | null>;
-  /** Queue renames of the athlete's planned Stride sessions, after they turn renaming on. */
-  renameStrideSessions(principal: Principal): Promise<void>;
 }
 
 /** What `Mode.web` builds; `createApp` adds what needs the shared registries and queues. */
-type ModeWebServices = Omit<WebServices, 'whoopFor' | 'renameStrideSessions'>;
+type ModeWebServices = Omit<WebServices, 'whoopFor'>;
 
 /** The owner in single-user mode: there's no sign-in, so no user ID. */
 interface SingleUserOwner {
@@ -180,11 +178,6 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     ? {
         ...mode.web,
         whoopFor: async (principal) => (await registryFor(principal)).getWhoopClient(),
-        renameStrideSessions: async (principal) => {
-          if (!strideSyncQueue) return;
-          await strideSyncQueue.enqueue(principal.key, 'names', ALL_NAMES_ID);
-          strideSyncQueue.kick();
-        },
       }
     : null;
 

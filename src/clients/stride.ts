@@ -32,6 +32,14 @@ const MAX_DAYS_PER_REQUEST = 400;
 const MAX_RATE_LIMIT_WAIT_MS = 10_000;
 const MAX_RATE_LIMIT_RETRIES = 2;
 
+/** What Stride's last response said was left of its rate limit. */
+export interface StrideRateBudget {
+  limit: number;
+  remaining: number;
+  /** When the window resets, in ms since the epoch. */
+  resetsAt: number;
+}
+
 /** The signed-in Stride athlete. Name and email are left out on purpose. */
 export { strideLocal, strideSport, toStrideLocal } from '../utils/stride-values.js';
 
@@ -222,6 +230,7 @@ export class StrideClient {
   private readonly tokens: OAuthTokenManager | null;
   private racesCache: { key: string; at: number; races: Promise<Race[]> } | null = null;
   private thresholdsCache = new Map<string, { at: number; value: Promise<StrideThresholds> }>();
+  private budget: StrideRateBudget | null = null;
 
   constructor(private readonly config: StrideConfig) {
     const oauth = config.oauth;
@@ -235,6 +244,23 @@ export class StrideClient {
           refreshError: (attempts, cause) => StrideApiError.tokenRefreshError(attempts, cause),
         })
       : null;
+  }
+
+  /**
+   * What's left of Stride's rate limit, from the last response's headers;
+   * null before any response or once the window has reset. Background work
+   * checks it to leave room for what the athlete is waiting on.
+   */
+  rateBudget(now = Date.now()): StrideRateBudget | null {
+    return this.budget && now < this.budget.resetsAt ? this.budget : null;
+  }
+
+  private noteRateBudget(headers: Headers): void {
+    const limit = Number(headers.get('X-RateLimit-Limit'));
+    const remaining = Number(headers.get('X-RateLimit-Remaining'));
+    const reset = Number(headers.get('X-RateLimit-Reset'));
+    if (![limit, remaining, reset].every((n) => Number.isFinite(n)) || headers.get('X-RateLimit-Limit') === null) return;
+    this.budget = { limit, remaining, resetsAt: Date.now() + reset * 1000 };
   }
 
   /** The signed-in athlete. */
@@ -577,6 +603,7 @@ export class StrideClient {
         throw networkError;
       }
 
+      this.noteRateBudget(response.headers);
       if (response.ok) {
         return (response.status === 204 ? {} : await response.json()) as T;
       }

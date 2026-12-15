@@ -254,13 +254,12 @@ export async function disconnectStride(): Promise<void> {
 }
 
 /**
- * Turn renaming of planned Stride sessions on or off. Turning it on renames
- * the sessions already planned, in the background.
+ * Turn renaming of planned Stride sessions on or off. Sessions are renamed
+ * as Stride adds or changes them.
  */
 export async function setStrideRenameSessions(on: boolean): Promise<void> {
   const { web, viewer } = await requireViewer();
-  const saved = await web.settings.setStrideRenameSessions(viewer.userId, on);
-  if (saved && on) await web.renameStrideSessions(viewer.principal);
+  await web.settings.setStrideRenameSessions(viewer.userId, on);
   revalidatePath('/settings');
 }
 

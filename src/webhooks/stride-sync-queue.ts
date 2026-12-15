@@ -1,7 +1,7 @@
 import { RedisRetryQueue, type RetryMeta, type RetryOutcome } from './redis-retry-queue.js';
 import { syncEffortFromIntervals, syncEffortFromStride, type EffortSyncTarget } from './effort-sync.js';
 import { syncThresholds, type ThresholdSyncTarget } from './threshold-sync.js';
-import { queuePlannedSessionNames, syncSessionName, type SessionNameTarget } from './session-names.js';
+import { syncSessionName, type SessionNameTarget } from './session-names.js';
 import { OWNER_PRINCIPAL_KEY } from './routine-queue.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 
@@ -24,15 +24,12 @@ const RETRY_WINDOW_MS = 6 * 60 * 60 * 1000;
  * - `names`: every planned session of an athlete who just turned renaming
  *   on (ID `all`); its attempt queues a `name` member for each.
  */
-export type StrideSyncKind = 'effort_from_stride' | 'effort_from_icu' | 'thresholds' | 'name' | 'names';
+export type StrideSyncKind = 'effort_from_stride' | 'effort_from_icu' | 'thresholds' | 'name';
 
-const KINDS: readonly StrideSyncKind[] = ['effort_from_stride', 'effort_from_icu', 'thresholds', 'name', 'names'];
+const KINDS: readonly StrideSyncKind[] = ['effort_from_stride', 'effort_from_icu', 'thresholds', 'name'];
 
 /** The ID of an athlete's one `thresholds` member. */
 export const THRESHOLDS_ID = 'all';
-
-/** The ID of an athlete's one `names` member. */
-export const ALL_NAMES_ID = 'all';
 
 /** Both apps' clients, as every kind of sync uses them. */
 export type StrideSyncTarget = {
@@ -138,8 +135,6 @@ export class StrideSyncQueue {
         return syncThresholds(target, scope);
       case 'name':
         return syncSessionName(target, parsed.id, scope);
-      case 'names':
-        return queuePlannedSessionNames(target, (sessionId) => this.enqueue(parsed.principalKey, 'name', sessionId));
     }
   }
 }

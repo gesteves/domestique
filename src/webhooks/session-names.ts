@@ -5,15 +5,12 @@ import { StrideApiError } from '../errors/index.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { redisGetJson, redisSetJson } from '../utils/redis.js';
 import { nameSession, sessionNamerAvailable, type SessionToName } from '../utils/session-namer.js';
-import { formatWorkoutSteps, type StrideThresholds } from '../utils/stride-steps.js';
+import { formatWorkoutSteps } from '../utils/stride-steps.js';
 import { strideLocal } from '../utils/stride-values.js';
-import { addDaysToYMD, getTodayInTimezone } from '../utils/tz.js';
+import { getTodayInTimezone } from '../utils/tz.js';
 import type { RetryOutcome } from './redis-retry-queue.js';
 
 const SCOPE = 'SessionNames';
-
-/** How far ahead turning renaming on looks for planned sessions. */
-export const BACKFILL_DAYS = 26 * 7;
 
 /** How long a session's naming state is kept. */
 const STATE_TTL_SECONDS = 400 * 24 * 60 * 60;
@@ -21,7 +18,7 @@ const STATE_TTL_SECONDS = 400 * 24 * 60 * 60;
 /** The clients renaming reads and writes. */
 export interface SessionNameTarget {
   intervals: Pick<IntervalsClient, 'getAthleteTimezone'>;
-  stride: Pick<StrideClient, 'getSession' | 'getActivityWorkout' | 'getThresholds' | 'updateActivity' | 'listActivities'>;
+  stride: Pick<StrideClient, 'getSession' | 'getActivityWorkout' | 'updateActivity' | 'rateBudget'>;
 }
 
 /**
@@ -65,6 +62,18 @@ export function sessionFingerprint(
  * Give one planned Stride session a better name, unless it's done, or its
  * name is one the athlete chose for the workout it still has.
  */
+/**
+ * Renaming waits while less than this share of Stride's rate limit is left,
+ * so a backfill never crowds out RPE and threshold syncs or the athlete's
+ * own tool calls.
+ */
+export const RATE_RESERVE = 1 / 3;
+
+function shortOfBudget(target: SessionNameTarget): boolean {
+  const budget = target.stride.rateBudget();
+  return budget !== null && budget.remaining < budget.limit * RATE_RESERVE;
+}
+
 export async function syncSessionName(
   target: SessionNameTarget,
   sessionId: string,
@@ -75,6 +84,7 @@ export async function syncSessionName(
     logInfo(SCOPE, `No Anthropic API key — not renaming ${sessionId}`);
     return 'drop';
   }
+  if (shortOfBudget(target)) return 'retry';
   const session = await target.stride.getSession(sessionId);
   if (!session) return 'drop';
   const planned = strideLocal(session.planned_at);
@@ -96,12 +106,9 @@ export async function syncSessionName(
     return 'done';
   }
 
-  const steps = workout?.segments?.length
-    ? formatWorkoutSteps(
-        workout,
-        await target.stride.getThresholds(workout.type ?? session.type ?? '').catch(() => ({}) as StrideThresholds)
-      )
-    : null;
+  // Targets as percentages of threshold: enough to tell the session's type,
+  // and it saves Stride's rate limit the threshold reads.
+  const steps = workout?.segments?.length ? formatWorkoutSteps(workout, {}) : null;
   const name = await namer({
     sport: session.type ?? '',
     name: current,
@@ -125,21 +132,5 @@ export async function syncSessionName(
     logWarn(SCOPE, `No name for ${sessionId} ("${current}") — leaving it`);
   }
   await redisSetJson(key, { name: name ?? current, fingerprint } satisfies NameState, STATE_TTL_SECONDS);
-  return 'done';
-}
-
-/**
- * Queue a rename for every session planned from today through
- * {@link BACKFILL_DAYS} out, when an athlete turns renaming on.
- */
-export async function queuePlannedSessionNames(
-  target: SessionNameTarget,
-  enqueue: (sessionId: string) => Promise<void>
-): Promise<RetryOutcome> {
-  const today = getTodayInTimezone(await target.intervals.getAthleteTimezone());
-  const sessions = await target.stride.listActivities(today, addDaysToYMD(today, BACKFILL_DAYS));
-  const planned = sessions.filter((s) => s.planned_at && !s.started_at);
-  for (const session of planned) await enqueue(session.id);
-  logInfo(SCOPE, `Queued ${planned.length} planned sessions to rename`);
   return 'done';
 }

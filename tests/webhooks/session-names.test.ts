@@ -8,9 +8,9 @@ vi.mock('../../src/utils/redis.js', () => ({
 vi.mock('../../src/utils/logger.js', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logApiCall: vi.fn() }));
 
 import { StrideApiError } from '../../src/errors/index.js';
-import { queuePlannedSessionNames, sessionFingerprint, sessionNameKey, syncSessionName } from '../../src/webhooks/session-names.js';
+import { sessionFingerprint, sessionNameKey, syncSessionName } from '../../src/webhooks/session-names.js';
 import { parseStrideSyncMember } from '../../src/webhooks/stride-sync-queue.js';
-import type { StrideActivity, StrideActivityWorkout } from '../../src/clients/stride.js';
+import type { StrideActivity, StrideActivityWorkout, StrideRateBudget } from '../../src/clients/stride.js';
 
 const SEGMENTS = [{ index: 0, name: 'Endurance', duration: 3600, duration_unit: 'seconds', low_target: 60, high_target: 70 }];
 
@@ -31,12 +31,11 @@ function setup(overrides: Partial<StrideActivity> = {}, segments: unknown[] | nu
     stride: {
       getSession: vi.fn(async () => session),
       getActivityWorkout: vi.fn(async () => workout),
-      getThresholds: vi.fn(async () => ({ ftp: 288 })),
       updateActivity: vi.fn(async (_id: string, fields: { name?: string }) => {
         if (fields.name) session.name = fields.name;
         return session;
       }),
-      listActivities: vi.fn(async () => [] as StrideActivity[]),
+      rateBudget: vi.fn((): StrideRateBudget | null => null),
     },
   };
   const namer = vi.fn(async () => 'Endurance with cadence drills' as string | null);
@@ -137,7 +136,6 @@ describe('syncSessionName', () => {
     const { target, namer } = setup({}, null);
     await syncSessionName(target, 'act_1', undefined, namer);
     expect(namer).toHaveBeenCalledWith(expect.objectContaining({ steps: null }));
-    expect(target.stride.getThresholds).not.toHaveBeenCalled();
   });
 
   it('leaves completed and past sessions alone', async () => {
@@ -165,6 +163,16 @@ describe('syncSessionName', () => {
     expect(unkeyed.target.stride.getSession).not.toHaveBeenCalled();
   });
 
+  it("waits while less than a third of Stride's rate limit is left", async () => {
+    const { target, namer } = setup();
+    target.stride.rateBudget.mockReturnValue({ limit: 300, remaining: 99, resetsAt: Date.now() + 60_000 });
+    expect(await syncSessionName(target, 'act_1', undefined, namer)).toBe('retry');
+    expect(target.stride.getSession).not.toHaveBeenCalled();
+
+    target.stride.rateBudget.mockReturnValue({ limit: 300, remaining: 100, resetsAt: Date.now() + 60_000 });
+    expect(await syncSessionName(target, 'act_1', undefined, namer)).toBe('done');
+  });
+
   it('lets a failed name or write be retried, remembering nothing', async () => {
     const { target, namer } = setup();
     namer.mockRejectedValueOnce(new Error('overloaded'));
@@ -173,33 +181,9 @@ describe('syncSessionName', () => {
   });
 });
 
-describe('queuePlannedSessionNames', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-14T18:00:00Z'));
-  });
-  afterEach(() => vi.useRealTimers());
-
-  it("queues each session planned from today through six months out, in the athlete's time zone", async () => {
-    const { target } = setup();
-    target.stride.listActivities.mockResolvedValueOnce([
-      { id: 'act_1', planned_at: '2026-12-15T08:00:00Z' },
-      { id: 'act_2', planned_at: '2026-12-14T08:00:00Z', started_at: '2026-12-14T08:02:00Z' },
-      { id: 'act_3', started_at: '2026-12-14T12:00:00Z' },
-      { id: 'act_4', planned_at: '2027-01-02T08:00:00Z' },
-    ]);
-    const enqueue = vi.fn(async () => {});
-
-    expect(await queuePlannedSessionNames(target, enqueue)).toBe('done');
-
-    expect(target.stride.listActivities).toHaveBeenCalledWith('2026-12-14', '2027-06-14');
-    expect(enqueue.mock.calls).toEqual([['act_1'], ['act_4']]);
-  });
-});
-
 describe('queue members', () => {
-  it('parse the naming kinds', () => {
+  it('parse the naming kind', () => {
     expect(parseStrideSyncMember('u1|name|act_1')).toEqual({ principalKey: 'u1', kind: 'name', id: 'act_1' });
-    expect(parseStrideSyncMember('owner|names|all')).toEqual({ principalKey: 'owner', kind: 'names', id: 'all' });
+    expect(parseStrideSyncMember('owner|names|all')).toBeNull();
   });
 });
