@@ -19,8 +19,7 @@ export async function startServer(): Promise<void> {
     logInfo('Startup', `Owner: Intervals.icu athlete ${config.ownerAthleteId}`);
     logInfo('Startup', `Whoop: ${config.whoop ? 'configured' : 'not configured'}`);
     if (config.auth) {
-      const strideWebhooks = config.stride?.webhookSecret ? 'with webhooks' : 'without webhooks (no STRIDE_WEBHOOK_SECRET)';
-      logInfo('Startup', `Stride: ${config.stride ? `configured, ${strideWebhooks}` : 'not configured'}`);
+      logInfo('Startup', `Stride: ${config.stride ? 'configured' : 'not configured'}`);
     }
     if (config.single) {
       logInfo('Startup', `TrainerRoad: ${config.single.trainerRoad ? 'configured' : 'not configured'}`);
@@ -48,10 +47,6 @@ export async function startServer(): Promise<void> {
     if (app.whoopSyncQueue) {
       app.whoopSyncQueue.start();
       logInfo('Server', 'Whoop sync queue started');
-    }
-    if (app.strideSyncQueue) {
-      app.strideSyncQueue.start();
-      logInfo('Server', 'Stride sync queue started');
     }
     logInfo('Server', `MCP endpoint: http://localhost:${config.port}/mcp`);
   } catch (error) {

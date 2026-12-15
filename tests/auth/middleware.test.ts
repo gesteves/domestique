@@ -87,7 +87,6 @@ describe('auth/middleware', () => {
     'STRIDE_API_TOKEN',
     'STRIDE_CLIENT_ID',
     'STRIDE_CLIENT_SECRET',
-    'STRIDE_WEBHOOK_SECRET',
     'PORT',
   ];
 
@@ -246,13 +245,8 @@ describe('auth/middleware', () => {
 
     it("returns Stride's OAuth app in sign-in mode, ignoring the personal token", () => {
       useEnv({ STRIDE_CLIENT_ID: 'stride-client', STRIDE_CLIENT_SECRET: 'stride-secret', STRIDE_API_TOKEN: 'stride_pat_x' });
-      expect(getConfig().stride).toEqual({ clientId: 'stride-client', clientSecret: 'stride-secret', webhookSecret: null });
+      expect(getConfig().stride).toEqual({ clientId: 'stride-client', clientSecret: 'stride-secret' });
       expect(getConfig().single).toBeNull();
-    });
-
-    it("reads Stride's webhook secret in sign-in mode", () => {
-      useEnv({ STRIDE_CLIENT_ID: 'stride-client', STRIDE_CLIENT_SECRET: 'stride-secret', STRIDE_WEBHOOK_SECRET: 'whsec' });
-      expect(getConfig().stride?.webhookSecret).toBe('whsec');
     });
 
     it('needs both routine variables for the single-user routine', () => {

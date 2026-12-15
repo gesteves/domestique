@@ -19,7 +19,6 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Sets an uploaded activity's intervals from the steps of its planned Stride session, from Intervals.icu webhooks
 - Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
-- Keeps RPE and feel in step between Stride and Intervals.icu, filling in whichever is missing, from both apps' webhooks
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 - Interactive charts in Claude and other MCP Apps hosts for workouts, training load, best-effort curves and today's summary
 
@@ -136,7 +135,6 @@ For Whoop integration:
 
 For Stride:
 - `STRIDE_CLIENT_ID` and `STRIDE_CLIENT_SECRET` - Sign-in mode only, from a Stride OAuth app. Each athlete connects Stride on `/settings`. Needs Redis for token storage.
-- `STRIDE_WEBHOOK_SECRET` - Sign-in mode only, the signing secret `npm run stride:webhook create` prints. Turns on Stride's webhooks.
 - `STRIDE_API_TOKEN` - Single-user mode only, a Stride personal access token with read scopes.
 
 For TrainerRoad (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
@@ -197,10 +195,6 @@ Create a Whoop developer app at https://developer.whoop.com for `WHOOP_CLIENT_ID
 
 - **Sign-in mode:** create an OAuth app in Stride's settings for `STRIDE_CLIENT_ID` and `STRIDE_CLIENT_SECRET`, with the redirect URL `https://{HOST}/api/connect/stride/callback`. Each athlete connects Stride on `/settings`. Tokens are stored in Redis and refreshed automatically.
 - **Single-user mode:** create a personal access token in Stride's settings and set it as `STRIDE_API_TOKEN`.
-
-### Stride Webhook
-
-Sign-in mode only. Once the server is running at its public URL, run `npm run stride:webhook create` (`fly ssh console -C "npm run stride:webhook create"` on Fly). Stride checks `https://{HOST}/webhooks/stride` first, then the script prints the signing secret once: set it as `STRIDE_WEBHOOK_SECRET`. `npm run stride:webhook` lists the subscription and its health, and `enable <id>` turns it back on if Stride disabled it after three days of failed deliveries.
 
 ### Whoop Webhook
 

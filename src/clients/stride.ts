@@ -267,29 +267,6 @@ export class StrideClient {
   }
 
   /**
-   * One session as the session list gives it (times, RPE, feel), or null
-   * when Stride won't share it (gone, or recorded by Garmin). Stride's
-   * single-session read is the analysis, which has the session's date but
-   * not those fields, so the session is found in that day's list.
-   */
-  async getSession(id: string): Promise<StrideActivity | null> {
-    let date: unknown;
-    try {
-      const body = await this.request<{ date?: unknown }>(`/activities/${encodeURIComponent(id)}`, {
-        query: { sections: 'comments_subjective', detail: 'summary' },
-        context: { operation: 'get Stride session date', resource: `session ${id}` },
-        expected: [403, 404],
-      });
-      date = body.date;
-    } catch (error) {
-      if (error instanceof StrideApiError && (error.statusCode === 404 || error.code === 'garmin_data_withheld')) return null;
-      throw error;
-    }
-    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-    return (await this.listActivities(date, date)).find((session) => session.id === id) ?? null;
-  }
-
-  /**
    * The laps of a session's recording, or null when Stride has no recording
    * it may share (none yet, or one from Garmin).
    */

@@ -144,13 +144,11 @@ export function getConfig() {
         }
       : null,
     // Stride's OAuth app (sign-in mode only): each athlete connects their
-    // own Stride account on /settings. The tokens live in Redis. The
-    // webhook secret, from `npm run stride:webhook`, signs Stride's events.
+    // own Stride account on /settings. The tokens live in Redis.
     stride: signIn && process.env.STRIDE_CLIENT_ID
       ? {
           clientId: process.env.STRIDE_CLIENT_ID,
           clientSecret: process.env.STRIDE_CLIENT_SECRET!,
-          webhookSecret: process.env.STRIDE_WEBHOOK_SECRET ?? null,
         }
       : null,
     // Sign-in mode: sign-in with Intervals.icu and the MCP OAuth server.
