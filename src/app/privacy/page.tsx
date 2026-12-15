@@ -52,10 +52,6 @@ export default function PrivacyPage() {
             <strong>Whoop</strong>: recovery, sleep, strain, workouts, and body measurements.
           </li>
           <li>
-            <strong>Stride</strong>: your profile, planned and completed sessions and the workouts attached to them,
-            calendar notes (races, holidays, illness, injury), and thresholds.
-          </li>
-          <li>
             <strong>TrainerRoad</strong>: your private calendar feed (planned workouts, annotations, races).
           </li>
         </ul>
@@ -109,9 +105,9 @@ export default function PrivacyPage() {
 
         <H2>Disconnecting and deletion</H2>
         <p>
-          You can disconnect Whoop, Stride, your TrainerRoad calendar, your connected AI apps, and your tasks at any time on
+          You can disconnect Whoop, your TrainerRoad calendar, your connected AI apps, and your tasks at any time on
           Domestique's settings page, or revoke Domestique's access from your Intervals.icu settings or your Whoop
-          or Stride account. Revoking access stops all further reads, writes, and webhooks for your account. To have your stored
+          account. Revoking access stops all further reads, writes, and webhooks for your account. To have your stored
           tokens and settings deleted, contact the operator.
         </p>
 

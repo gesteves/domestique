@@ -245,14 +245,6 @@ export async function disconnectWhoop(): Promise<void> {
   revalidatePath('/settings');
 }
 
-/** Forget the athlete's Stride link. */
-export async function disconnectStride(): Promise<void> {
-  const { web, viewer } = await requireViewer();
-  if (!web.strideConnect) return;
-  await web.strideConnect.disconnect(viewer.principal);
-  revalidatePath('/settings');
-}
-
 /** Disconnect an app (Claude, ChatGPT, …) the athlete connected through OAuth. */
 export async function disconnectApp(form: FormData): Promise<void> {
   const { web, viewer } = await requireViewer();

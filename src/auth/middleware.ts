@@ -95,11 +95,6 @@ export function validateEnvironment(): void {
     required.push('WHOOP_CLIENT_SECRET', 'REDIS_URL');
   }
 
-  // Stride's OAuth app (sign-in mode): its tokens live in Redis, like Whoop's.
-  if (isSignInMode() && process.env.STRIDE_CLIENT_ID) {
-    required.push('STRIDE_CLIENT_SECRET', 'REDIS_URL');
-  }
-
   // Intervals.icu sends webhooks only to an OAuth app, and the analysis
   // queue they feed lives in Redis.
   if (process.env.INTERVALS_WEBHOOK_SECRET) {
@@ -143,14 +138,6 @@ export function getConfig() {
           clientSecret: process.env.WHOOP_CLIENT_SECRET!,
         }
       : null,
-    // Stride's OAuth app (sign-in mode only): each athlete connects their
-    // own Stride account on /settings. The tokens live in Redis.
-    stride: signIn && process.env.STRIDE_CLIENT_ID
-      ? {
-          clientId: process.env.STRIDE_CLIENT_ID,
-          clientSecret: process.env.STRIDE_CLIENT_SECRET!,
-        }
-      : null,
     // Sign-in mode: sign-in with Intervals.icu and the MCP OAuth server.
     auth: signIn
       ? {
@@ -175,11 +162,6 @@ export function getConfig() {
           // Garmin Connect personal API key, for Training Effect and VO2max.
           garmin: process.env.GARMIN_PERSONAL_API_KEY
             ? { apiKey: process.env.GARMIN_PERSONAL_API_KEY }
-            : null,
-          // The owner's Stride personal access token: read-only Stride
-          // features (planned sessions, races, calendar entries).
-          stride: process.env.STRIDE_API_TOKEN
-            ? { accessToken: process.env.STRIDE_API_TOKEN }
             : null,
           // The Claude Code routine fired for each new swim, ride, or run,
           // started from the Whoop webhook.

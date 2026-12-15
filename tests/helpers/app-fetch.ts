@@ -16,8 +16,6 @@ export function createAppFetch(app: DomestiqueApp) {
     '/webhooks/intervals': { POST: (req) => app.intervalsWebhook(req) },
     '/api/connect/whoop/start': { GET: (req) => app.whoopConnectStart(req) },
     '/api/connect/whoop/callback': { GET: (req) => app.whoopConnectCallback(req) },
-    '/api/connect/stride/start': { GET: (req) => app.strideConnectStart(req) },
-    '/api/connect/stride/callback': { GET: (req) => app.strideConnectCallback(req) },
   };
   // Catch-all and optional catch-all segments, as their folder names say.
   const prefixes: Array<[string, Partial<Record<string, Handler>>]> = [

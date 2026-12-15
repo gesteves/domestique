@@ -15,7 +15,6 @@ import { DEFAULT_ROUTINE_SPORTS, RoutineStore, type ActiveRoutine, type RoutineT
 import { RoutineManager } from '../users/routine-manager.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
-import { createStrideConnect, type StrideConnect } from './stride-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { createWhoopWebhookHandler, type WhoopEventHandlers, type WhoopWebhookPayload } from '../webhooks/whoop.js';
@@ -54,8 +53,6 @@ export interface WebServices {
   apps: ConnectedApps;
   /** Linking Whoop from the settings page; null without `WHOOP_CLIENT_ID`. */
   whoopConnect: WhoopConnect | null;
-  /** Linking Stride from the settings page; null without `STRIDE_CLIENT_ID`. */
-  strideConnect: StrideConnect | null;
   /** Drop a principal's cached tool registry after their token or settings change. */
   invalidate(principalKey: string): void;
   /** The athlete's Whoop client, from their cached tools; null when they haven't linked Whoop. */
@@ -111,10 +108,6 @@ export interface DomestiqueApp {
   whoopConnectStart(req: Request): Promise<Response>;
   /** `GET /api/connect/whoop/callback`: Whoop's redirect back; 404 in single-user mode or without Whoop. */
   whoopConnectCallback(req: Request): Promise<Response>;
-  /** `GET /api/connect/stride/start`: send the signed-in athlete to Stride; 404 in single-user mode or without Stride. */
-  strideConnectStart(req: Request): Promise<Response>;
-  /** `GET /api/connect/stride/callback`: Stride's redirect back; 404 in single-user mode or without Stride. */
-  strideConnectCallback(req: Request): Promise<Response>;
   /**
    * The routine queue, when something can start a routine: in sign-in mode,
    * `INTERVALS_WEBHOOK_SECRET` or Whoop; in single-user mode, Whoop and the
@@ -411,14 +404,6 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       return web?.whoopConnect ? web.whoopConnect.callback(req) : notFound();
     },
 
-    async strideConnectStart(req) {
-      return web?.strideConnect ? web.strideConnect.start(req) : notFound();
-    },
-
-    async strideConnectCallback(req) {
-      return web?.strideConnect ? web.strideConnect.callback(req) : notFound();
-    },
-
     routineQueue,
     whoopSyncQueue,
     web,
@@ -510,24 +495,13 @@ function signInMode(
         onChanged: invalidate,
       })
     : null;
-  const strideConnect = config.stride
-    ? createStrideConnect({
-        auth,
-        directory,
-        settings,
-        baseUrl: authConfig.baseUrl,
-        clientId: config.stride.clientId,
-        clientSecret: config.stride.clientSecret,
-        onChanged: invalidate,
-      })
-    : null;
   const mcpResource = mcpResourceUrl(authConfig.baseUrl);
   const resourceClient = oauthProviderResourceClient(auth).getActions();
   const authServerMetadata = oauthProviderAuthServerMetadata(auth);
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth);
 
   return {
-    web: { auth, db, directory, settings, routines, apps: new ConnectedApps(db), whoopConnect, strideConnect, invalidate },
+    web: { auth, db, directory, settings, routines, apps: new ConnectedApps(db), whoopConnect, invalidate },
 
     /**
      * The bearer token must be an access token Domestique issued for `/mcp`,
@@ -552,8 +526,8 @@ function signInMode(
     athleteForKey: (key) => users.principalForKey(key),
 
     /**
-     * Intervals.icu uses the athlete's OAuth token; TrainerRoad, Whoop,
-     * Stride, and Garmin come from their settings.
+     * Intervals.icu uses the athlete's OAuth token; TrainerRoad, Whoop, and
+     * Garmin come from their settings.
      */
     async toolsConfigFor(athlete) {
       const principal = requireSignedIn(athlete);
@@ -562,11 +536,9 @@ function signInMode(
       const saved = await settings.get(principal.userId);
       const scope = redisScope(principal);
       const whoopLinked = config.whoop !== null && (await settings.whoopUserId(principal.userId)) !== null;
-      const strideLinked = config.stride !== null && (await settings.strideAthleteId(principal.userId)) !== null;
       return {
         intervals: { athleteId: principal.athleteId, accessToken: token },
         whoop: whoopLinked && config.whoop ? { ...config.whoop, tokenScope: scope } : null,
-        stride: strideLinked && config.stride ? { oauth: config.stride, tokenScope: scope } : null,
         trainerroad: saved.trainerroadCalendarUrl ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope } : null,
         garmin: saved.garminApiKey ? { apiKey: saved.garminApiKey, tokenScope: scope } : null,
         settings: {
@@ -653,8 +625,6 @@ function singleUserMode(config: Config, single: NonNullable<Config['single']>): 
         intervals: { athleteId: config.ownerAthleteId, apiKey: single.intervalsApiKey },
         // The owner's Whoop tokens live under the original, unscoped keys.
         whoop: config.whoop ? { ...config.whoop } : null,
-        // A personal access token: read-only Stride features.
-        stride: single.stride ? { accessToken: single.stride.accessToken } : null,
         trainerroad: single.trainerRoad ? { calendarUrl: single.trainerRoad.calendarUrl } : null,
         // The owner's cached Garmin token lives under the original, unscoped key.
         garmin: single.garmin ? { apiKey: single.garmin.apiKey } : null,

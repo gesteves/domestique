@@ -49,21 +49,6 @@ export const whoopConnection = sqliteTable('whoop_connection', {
 });
 
 /**
- * A Stride account linked from the settings page. As with Whoop, the tokens
- * live in Redis (see `strideTokenKeys`); this row records the link and which
- * Stride athlete it is, which is how a Stride webhook finds its athlete.
- */
-export const strideConnection = sqliteTable('stride_connection', {
-  userId: text('user_id')
-    .primaryKey()
-    .references(() => user.id, { onDelete: 'cascade' }),
-  strideAthleteId: text('stride_athlete_id').notNull().unique(),
-  connectedAt: integer('connected_at', { mode: 'timestamp_ms' })
-    .notNull()
-    .$defaultFn(() => new Date()),
-});
-
-/**
  * A Claude Code routine an athlete set up on the settings page (a "task" on
  * the page), and what starts it. The token is encrypted with
  * `BETTER_AUTH_SECRET`.

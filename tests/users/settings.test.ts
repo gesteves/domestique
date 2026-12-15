@@ -61,22 +61,6 @@ describe('UserSettingsStore', () => {
     expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: FEED, garminApiKey: null });
   });
 
-  it('links each Stride account to one athlete', async () => {
-    expect(await store.strideAthleteId('u1')).toBeNull();
-    expect(await store.strideConnectedAt('u1')).toBeNull();
-    const before = Date.now();
-    await store.saveStrideConnection('u1', 'usr_a');
-    expect(await store.strideAthleteId('u1')).toBe('usr_a');
-    expect((await store.strideConnectedAt('u1'))!.getTime()).toBeGreaterThanOrEqual(before);
-    expect(await store.userForStrideAthlete('usr_a')).toBe('u1');
-    await expect(store.saveStrideConnection('u2', 'usr_a')).rejects.toThrow();
-
-    await store.saveStrideConnection('u1', 'usr_b');
-    expect(await store.userForStrideAthlete('usr_a')).toBeNull();
-    await store.removeStrideConnection('u1');
-    expect(await store.strideAthleteId('u1')).toBeNull();
-  });
-
   it('links each Whoop account to one athlete', async () => {
     expect(await store.whoopUserId('u1')).toBeNull();
 
