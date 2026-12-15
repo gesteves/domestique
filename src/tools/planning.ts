@@ -19,6 +19,7 @@ import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-re
 import { stampPlanIntervals } from '../utils/stride-plan.js';
 import type { StrideClient } from '../clients/stride.js';
 import { generateWorkoutDoc } from '../utils/workout-generator.js';
+import { hasParsedSteps, summarizePlannedWorkout, type ParsedWorkoutEvent } from '../utils/workout-check.js';
 import {
   CALENDAR_API_TO_DISPLAY,
   apiCategoryForKind,
@@ -403,6 +404,26 @@ export class PlanningTools {
       ...(params.carbs_per_hour !== undefined ? { carbs_per_hour: Math.round(params.carbs_per_hour) } : {}),
     });
 
+    // Swim structures are stored verbatim and not parsed into steps.
+    const saved = params.type === 'Swim' ? undefined : await this.savedPlan(response.id, response);
+    if (saved && !hasParsedSteps(saved)) {
+      let removed = true;
+      try {
+        await this.intervals.deleteEvent(response.id);
+      } catch (error) {
+        removed = false;
+        logWarn('PlanningTools', `Could not remove unreadable workout ${response.id}`, error);
+      }
+      logWarn('PlanningTools', `Intervals.icu read no steps from converted ${params.type} workout:\n${params.workout_doc}`);
+      throw new ToolInputError(
+        `Intervals.icu couldn't read any steps from the converted workout, so nothing would reach Zwift or Garmin. ` +
+        (removed
+          ? 'The workout was removed from the calendar. '
+          : `Removing it failed: delete event ${response.id} with delete_workout. `) +
+        `Rephrase \`structure\` so every step has a duration or distance, and try again. Converted text:\n${params.workout_doc}`
+      );
+    }
+
     return {
       id: response.id,
       uid: response.uid,
@@ -410,7 +431,24 @@ export class PlanningTools {
       scheduled_for: response.start_date_local,
       intervals_icu_url: `https://intervals.icu/calendar/${scheduledDate.split('T')[0]}`,
       workout_doc: params.workout_doc,
+      ...(saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
+  }
+
+  /**
+   * The saved event as Intervals.icu parsed it: the write's own response when
+   * it carries `workout_doc`, otherwise a fresh read. Undefined when neither
+   * is available, so the caller skips the check rather than failing a write
+   * that went through.
+   */
+  private async savedPlan(eventId: number, response: ParsedWorkoutEvent): Promise<ParsedWorkoutEvent | undefined> {
+    if (response.workout_doc !== undefined) return response;
+    try {
+      return (await this.intervals.getEvent(eventId)) ?? undefined;
+    } catch (error) {
+      logWarn('PlanningTools', `Could not read back workout ${eventId} to check its steps`, error);
+      return undefined;
+    }
   }
 
   /**
@@ -550,6 +588,17 @@ export class PlanningTools {
 
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
+    // Check the steps when the syntax changed, or when the sport it's read as
+    // changed on a workout that had steps. Swim structures are stored
+    // verbatim and not parsed into steps.
+    const finalSport = sportFromIntervalsType(type ?? existingEvent.type ?? '');
+    const checkSteps = finalSport !== 'swimming' &&
+      (structure !== undefined || (type !== undefined && hasParsedSteps(existingEvent)));
+    const saved = checkSteps ? await this.savedPlan(response.id, response) : undefined;
+    if (saved && !hasParsedSteps(saved)) {
+      await this.rollBackUnreadableUpdate(event_id, existingEvent, updatePayload, newWorkoutDoc);
+    }
+
     // Determine the scheduled date for the URL
     const scheduledDate = (updatePayload.start_date_local as string) ?? existingEvent.start_date_local;
 
@@ -561,7 +610,41 @@ export class PlanningTools {
       intervals_icu_url: `https://intervals.icu/calendar/${scheduledDate.split('T')[0]}`,
       updated_fields: updatedFields,
       workout_doc: newWorkoutDoc,
+      ...(saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
+  }
+
+  /**
+   * Put back every field an update changed after Intervals.icu read no steps
+   * from the new syntax, then fail with what was written. Fields the workout
+   * didn't have before are left as updated.
+   */
+  private async rollBackUnreadableUpdate(
+    eventId: string,
+    existingEvent: object,
+    updatePayload: Record<string, unknown>,
+    workoutDoc: string
+  ): Promise<never> {
+    const previous = existingEvent as Record<string, unknown>;
+    const revert: Record<string, unknown> = {};
+    for (const key of Object.keys(updatePayload)) {
+      if (previous[key] !== undefined) revert[key] = previous[key];
+    }
+    let restored = true;
+    try {
+      await this.intervals.updateEvent(eventId, revert);
+    } catch (error) {
+      restored = false;
+      logWarn('PlanningTools', `Could not roll back unreadable update to workout ${eventId}`, error);
+    }
+    logWarn('PlanningTools', `Intervals.icu read no steps from updated workout ${eventId}:\n${workoutDoc}`);
+    throw new ToolInputError(
+      `Intervals.icu couldn't read any steps from the updated workout, so nothing would reach Zwift or Garmin. ` +
+      (restored
+        ? 'The update was rolled back. '
+        : 'Rolling it back failed, so the workout has no steps now; fix it with update_workout. ') +
+      `Rephrase \`structure\` so every step has a duration or distance, and try again. Workout text:\n${workoutDoc}`
+    );
   }
 
   /**

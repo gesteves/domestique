@@ -1,5 +1,6 @@
 import type { Period } from '../utils/tz.js';
 import type { RunningDynamics, PedalingMetrics } from '../utils/dynamics-metrics.js';
+import type { PlannedWorkoutSummary } from '../utils/workout-check.js';
 
 export type { Period, RunningDynamics, PedalingMetrics };
 
@@ -594,7 +595,12 @@ export interface CreateWorkoutResponse {
    * `structure` verbatim. Surfaced so the caller can show the user what was
    * actually written to the calendar.
    */
-  workout_doc: string;
+  workout_doc: string;  /**
+   * What Intervals.icu read from the saved syntax: planned duration, distance
+   * and load, and the steps without a target. Absent for swims, and when the
+   * saved workout couldn't be read back.
+   */
+  planned?: PlannedWorkoutSummary;
 }
 
 /**
@@ -651,7 +657,11 @@ export interface UpdateWorkoutResponse {
    * pre-existing syntax. Surfaced so the caller can show the user what's now
    * on the calendar.
    */
-  workout_doc: string;
+  workout_doc: string;  /**
+   * What Intervals.icu read from the saved syntax, when `structure` (or the
+   * sport of a structured workout) changed. Absent for swims.
+   */
+  planned?: PlannedWorkoutSummary;
 }
 
 
