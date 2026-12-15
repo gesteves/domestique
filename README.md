@@ -16,7 +16,6 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Fitness trends (CTL/ATL/TSB) and detailed workout analysis with intervals, notes, and weather
 - Heat strain and heat adaptation score from a [CORE Body Temperature](https://corebodytemp.com/) sensor
 - Weather, AQI, and pollen forecasts up to 9 days out for Intervals.icu weather locations or any geocoded place
-- Sets an uploaded activity's intervals from the steps of its planned Stride session, from Intervals.icu webhooks
 - Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
@@ -50,7 +49,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `update_workout` - Update a planned workout on the Intervals.icu calendar.
 - `delete_workout` - Delete a planned workout from the Intervals.icu calendar.
 - `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans.
-- `set_workout_intervals` - Set intervals on a completed activity, or take them from its planned Stride session.
+- `set_workout_intervals` - Set intervals on a completed activity.
 - `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
 - `add_activity_comment` - Add a comment to a completed activity.
 - `log_activity` - Log a completed workout that wasn't recorded, such as a gym session.
@@ -72,7 +71,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ### Analysis
 - `get_training_load_trends` - CTL, ATL, TSB, ramp rate, ACWR, and estimated FTP by sport over time, daily or weekly, projected forward from planned workouts.
-- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, running dynamics, pedaling, core temperature, matched Whoop strain, and Garmin's Training Effect, stamina and running impact, plus stats for any section of it and power vs. heart rate, and the planned Stride session it carried out.
+- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, running dynamics, pedaling, core temperature, matched Whoop strain, and Garmin's Training Effect, stamina and running impact, plus stats for any section of it and power vs. heart rate.
 - `get_activity_streams` - Recorded second-by-second data (power, heart rate, cadence, speed, altitude, GPS, running dynamics, pedaling, core temperature, and more) for all or part of a workout.
 
 ### Performance Curves

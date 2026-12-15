@@ -1428,32 +1428,6 @@ describe('HistoricalTools', () => {
       expect(mockIntervalsClient.getActivityPowerVsHR).not.toHaveBeenCalled();
     });
 
-    it('adds the planned Stride session the workout carried out, and goes on without it when Stride fails', async () => {
-      const stride = {
-        listActivities: vi.fn(async () => [{ id: 'act_1', type: 'RIDE', name: 'Endurance', planned_at: '2024-12-10T10:00:00Z' }]),
-        toPlannedWorkout: vi.fn(() => ({ id: 'act_1', scheduled_for: '2024-12-10T10:00:00+00:00', name: 'Endurance', source: 'stride' })),
-        getPlannedSteps: vi.fn(async () => [{ label: 'Steady', duration: '1:00:00', target: '65% FTP (187 W)' }]),
-        getSessionReview: vi.fn(),
-      };
-      const withStride = new HistoricalTools(mockIntervalsClient, mockWhoopClient, null, null, stride as never);
-
-      const result = await withStride.getWorkoutDetailsResponse({ activity_id: 'i1' });
-
-      expect(stride.listActivities).toHaveBeenCalledWith('2024-12-10', '2024-12-10');
-      expect(result.planned).toEqual({
-        id: 'act_1',
-        scheduled_for: '2024-12-10T10:00:00+00:00',
-        name: 'Endurance',
-        source: 'stride',
-        steps: [{ label: 'Steady', duration: '1:00:00', target: '65% FTP (187 W)' }],
-      });
-
-      stride.listActivities.mockRejectedValue(new Error('Stride is down'));
-      const without = await withStride.getWorkoutDetailsResponse({ activity_id: 'i1' });
-      expect(without.workout.id).toBe('i1');
-      expect(without.planned).toBeUndefined();
-    });
-
     it("gives the time now in the athlete's timezone", async () => {
       vi.mocked(mockIntervalsClient.getAthleteTimezone).mockResolvedValue('America/Denver');
       vi.useFakeTimers({ toFake: ['Date'] });

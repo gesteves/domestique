@@ -13,7 +13,6 @@ vi.mock('../../src/tools/index.js', () => ({
   ToolRegistry: vi.fn().mockImplementation(function (config: Record<string, any>) {
     registryConfigs.push(config);
     return {
-      getStrideClient: vi.fn(() => null),
       getWhoopClient: vi.fn(() => null),
       getIntervalsClient: vi.fn(() => ({})),
       registerTools: vi.fn((server: any) => {
