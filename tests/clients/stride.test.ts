@@ -34,7 +34,7 @@ vi.mock('../../src/utils/logger.js', () => ({
   logWarn: vi.fn(),
 }));
 
-import { StrideClient, strideAnnotationCategory, strideLocal, strideRaceSport, toStrideLocal } from '../../src/clients/stride.js';
+import { StrideClient, strideLocal, toStrideLocal } from '../../src/clients/stride.js';
 import { StrideApiError } from '../../src/errors/index.js';
 import { logApiError } from '../../src/utils/logger.js';
 
@@ -56,30 +56,6 @@ describe('Stride local times', () => {
     expect(toStrideLocal('2026-12-21', '06:30')).toBe('2026-12-21T06:30:00Z');
     expect(toStrideLocal('2026-12-21', '18:05:10')).toBe('2026-12-21T18:05:10Z');
     expect(toStrideLocal('2026-12-21')).toBe('2026-12-21T00:00:00Z');
-  });
-});
-
-describe('Stride sports and categories', () => {
-  it.each([
-    ['TRIATHLON_HALF', 'Ironman 70.3 Oceanside', 'Triathlon'],
-    [undefined, 'Ironman Montana', 'Triathlon'],
-    [undefined, 'Boston Marathon', 'Running'],
-    ['RUN_10K', 'Turkey trot', 'Running'],
-    [undefined, 'Leadville Gran Fondo', 'Cycling'],
-    [undefined, 'Alcatraz swim', 'Swimming'],
-    [undefined, 'Team dinner', 'Other'],
-  ])('reads %s / %s as %s', (eventType, title, sport) => {
-    expect(strideRaceSport(eventType, title)).toBe(sport);
-  });
-
-  it.each([
-    ['ILLNESS', 'Sick'],
-    ['INJURY', 'Injured'],
-    ['HOLIDAY', 'Holiday'],
-    ['NOTE', 'Note'],
-    ['REST_DAY', 'Note'],
-  ])('reads %s entries as %s', (type, category) => {
-    expect(strideAnnotationCategory(type)).toBe(category);
   });
 });
 
@@ -120,8 +96,7 @@ describe('StrideClient', () => {
       fetchMock.mockResolvedValueOnce(json({ activities: [{ id: 'act_1', planned_at: '2026-12-14T06:30:00Z' }] }));
 
       expect(await client().listActivities('2026-12-14', '2026-12-20')).toEqual([{ id: 'act_1', planned_at: '2026-12-14T06:30:00Z' }]);
-      // Stride leaves out the end day itself, so the next day is the bound.
-      expect(call(0).url).toBe(`${API}/athletes/me/activities?start=2026-12-14&end=2026-12-21`);
+      expect(call(0).url).toBe(`${API}/athletes/me/activities?start=2026-12-14&end=2026-12-20`);
     });
 
     it('asks for calendar days with the parts it needs', async () => {
@@ -219,114 +194,6 @@ describe('StrideClient', () => {
 
       expect(error).toMatchObject({ category: 'authentication' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('plan, races and calendar entries', () => {
-    const client = () => new StrideClient({ accessToken: 'stride_pat_x' });
-
-    it("turns planned sessions into planned workouts at their wall-clock time in the athlete's timezone", async () => {
-      fetchMock.mockResolvedValueOnce(
-        json({
-          activities: [
-            {
-              id: 'act_1',
-              name: 'Easy Recovery Spin — 30 min',
-              type: 'RIDE',
-              planned_at: '2026-12-14T09:00:00Z',
-              description: 'Easy spin',
-              has_workout: true,
-              planned_duration_seconds: 1800,
-              planned_training_score: 12,
-              planned_intensity: 0.48,
-            },
-            // Completed but never planned: Intervals.icu has it.
-            { id: 'act_2', name: 'Lunch run', type: 'RUN', started_at: '2026-12-14T12:00:00Z' },
-          ],
-        })
-      );
-
-      expect(await client().getPlannedWorkouts('2026-12-14', '2026-12-14', 'America/Denver')).toEqual([
-        {
-          id: 'act_1',
-          scheduled_for: '2026-12-14T09:00:00-07:00',
-          name: 'Easy Recovery Spin — 30 min',
-          description: 'Easy spin',
-          expected_tss: 12,
-          expected_if: 0.48,
-          expected_duration: '0:30:00',
-          sport: 'Cycling',
-          source: 'stride',
-        },
-      ]);
-    });
-
-    const day = (date: string, annotations: unknown[]) => ({ date, annotations });
-    const ironman = { id: 'ann_1', type: 'EVENT', title: 'Ironman Montana', start_date: '2027-08-15T00:00:00Z', end_date: '2027-08-15T00:00:00Z', all_day: true, event_priority: 'A' };
-    const oceanside = { id: 'ann_2', type: 'EVENT', title: 'Ironman 70.3 Oceanside', start_date: '2027-04-03T00:00:00Z', end_date: '2027-04-03T00:00:00Z', all_day: true, event_type: 'TRIATHLON_HALF', event_priority: 'B' };
-    const trip = { id: 'ann_3', type: 'HOLIDAY', title: 'Portland', start_date: '2027-04-10T00:00:00Z', end_date: '2027-04-12T00:00:00Z', all_day: true };
-
-    it("reads races with Stride's priority, and a triathlon's sport from its name when Stride has no event type", async () => {
-      fetchMock.mockResolvedValueOnce(json({ days: [day('2027-08-15', [ironman]), day('2027-04-03', [oceanside]), day('2027-04-10', [trip])] }));
-
-      expect(await client().getRaces('2027-01-01', '2027-12-31', 'America/Denver')).toEqual([
-        { scheduled_for: '2027-04-03T00:00:00-06:00', name: 'Ironman 70.3 Oceanside', sport: 'Triathlon', priority: 'B' },
-        { scheduled_for: '2027-08-15T00:00:00-06:00', name: 'Ironman Montana', sport: 'Triathlon', priority: 'A' },
-      ]);
-      expect(call(0).url).toContain('include=annotations');
-    });
-
-    it('reads other calendar entries once, though they span several days', async () => {
-      fetchMock.mockResolvedValueOnce(
-        json({ days: [day('2027-04-10', [trip]), day('2027-04-11', [trip]), day('2027-04-12', [trip, { id: 'ann_4', type: 'NOTE', title: 'Bike fit', start_date: '2027-04-12T00:00:00Z', end_date: '2027-04-12T00:00:00Z', all_day: true }])] })
-      );
-
-      expect(await client().getAnnotations('2027-04-10', '2027-04-12')).toEqual([
-        { id: 'ann_3', category: 'Holiday', name: 'Portland', start_date: '2027-04-10', end_date: '2027-04-12' },
-        { id: 'ann_4', category: 'Note', name: 'Bike fit', start_date: '2027-04-12' },
-      ]);
-    });
-
-    it('reads long ranges in windows of at most 400 days', async () => {
-      fetchMock.mockImplementation(async () => json({ days: [day('2027-04-03', [oceanside])] }));
-
-      const races = await client().getRaces('2026-01-01', '2027-12-31', 'America/Denver');
-
-      const windows = fetchMock.mock.calls.map(([url]) => new URL(String(url)).searchParams);
-      expect(windows.map((p) => [p.get('start'), p.get('end')])).toEqual([
-        ['2026-01-01', '2027-02-04'],
-        ['2027-02-05', '2027-12-31'],
-      ]);
-      // An entry seen in two windows is still one race.
-      expect(races).toHaveLength(1);
-    });
-
-    it('reuses upcoming races for a while', async () => {
-      fetchMock.mockResolvedValue(json({ days: [day('2027-04-03', [oceanside])] }));
-      const c = client();
-
-      await c.getUpcomingRaces('America/Denver');
-      await c.getUpcomingRaces('America/Denver');
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("formats a session's steps with targets from Stride's thresholds", async () => {
-      fetchMock.mockImplementation(async (url: URL | string) => {
-        const u = String(url);
-        if (u.endsWith('/workout')) {
-          return json({ activity_id: 'act_1', type: 'RIDE', base: 'FTP_PERCENT', segments: [{ index: 0, name: 'Easy', duration: 1800, duration_unit: 'seconds', low_target: 50, target_unit: 'percent_of_ftp' }] });
-        }
-        if (u.includes('/metrics/FTP/current')) return json({ type: 'FTP', metric: { type: 'FTP', value: 288 } });
-        return problem(404, 'not_found');
-      });
-
-      expect(await client().getPlannedSteps('act_1')).toEqual([{ label: 'Easy', duration: '0:30:00', target: '50% FTP (144 W)' }]);
-    });
-
-    it('has no steps for a session without a workout', async () => {
-      fetchMock.mockResolvedValueOnce(problem(404, 'not_found'));
-      expect(await client().getPlannedSteps('act_1')).toBeNull();
     });
   });
 

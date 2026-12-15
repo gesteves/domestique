@@ -593,22 +593,8 @@ const WellnessDataZ = z.object(WellnessFieldsShape).passthrough();
 // Planned workouts and races
 // ============================================
 
-const PlannedStepZ = z.object({
-  label: z.string().optional().describe("The step's name, e.g. Warm-up or Threshold"),
-  duration: z.string().optional().describe('How long the step lasts: a time or a distance'),
-  target: z.string().optional().describe('Target intensity, as a percentage of a threshold with the absolute value the athlete holds (a ramp shows start and end)'),
-  cadence: z.string().optional().describe('Target cadence'),
-  cue: z.string().optional().describe('What the coach says to focus on during the step'),
-  until_lap_press: z.boolean().optional().describe('The step lasts until the athlete presses lap, not for its duration'),
-}).passthrough();
-
-const PlannedStepOrGroupZ = PlannedStepZ.extend({
-  repeat: z.number().int().optional().describe('For a group: how many times its steps are done in a row'),
-  steps: z.array(PlannedStepZ).optional().describe('For a group: the steps repeated, in order'),
-}).passthrough();
-
 const PlannedWorkoutZ = z.object({
-  id: z.string().optional().describe('Unique workout identifier. For Intervals.icu workouts this is the event ID that update_workout / delete_workout accept; for Stride sessions it is the Stride session ID'),
+  id: z.string().optional().describe('Unique workout identifier. For Intervals.icu workouts this is the event ID that update_workout / delete_workout accept'),
   scheduled_for: z.string().optional().describe("Scheduled date and time for the workout in the user's local timezone. A date with no time means the user hasn't specified a time"),
   name: z.string().optional().describe('Workout name'),
   description: z.string().optional().describe('Workout description, possibly including structure'),
@@ -616,15 +602,14 @@ const PlannedWorkoutZ = z.object({
   expected_if: z.number().optional().describe('Expected Intensity Factor (IF)'),
   expected_duration: z.string().optional().describe('Expected duration of the workout'),
   sport: z.string().optional().describe('Sport/activity type: Cycling, Running, Swimming, etc.'),
-  source: z.string().optional().describe("Calendar source: stride, trainerroad, intervals.icu, or zwift. Stride sessions are the athlete's Stride plan: move, change or delete them in Stride (with Stride's own tools when connected), not with update_workout / delete_workout"),
+  source: z.string().optional().describe('Calendar source: intervals.icu, trainerroad, or zwift'),
   tags: z.array(z.string()).optional().describe('Tags associated with this workout (e.g., "domestique" for tracking)'),
   external_id: z.string().optional().describe('External ID linking to source (e.g., TrainerRoad UID)'),
-  steps: z.array(PlannedStepOrGroupZ).optional().describe("The prescribed steps, in order, when the plan has them (today's Stride sessions). Identical consecutive steps are grouped with a repeat count"),
 }).passthrough();
 
 const AnnotationZ = z.object({
   id: z.string().optional().describe('Unique annotation identifier. For Intervals.icu annotations this is the event ID that update_calendar_event / delete_calendar_event accept when Domestique created it'),
-  category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'TrainingPhaseStart']).describe('Annotation category, from Intervals.icu, TrainerRoad or Stride. Sick and Injured explain training gaps; Holiday marks vacation; Note is a freeform calendar note; SeasonStart anchors the start of a training season; TrainingPhaseStart marks the day a TrainerRoad training phase (Base, Build, Specialty, Recovery Week) begins'),
+  category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'TrainingPhaseStart']).describe('Annotation category. Sick and Injured explain training gaps; Holiday marks vacation; Note is a freeform calendar note; SeasonStart anchors the start of a training season; TrainingPhaseStart marks the day a TrainerRoad training phase (Base, Build, Specialty, Recovery Week) begins'),
   name: z.string().optional().describe('Annotation title'),
   description: z.string().optional().describe('Annotation body / details'),
   start_date: z.string().describe('Local start date'),

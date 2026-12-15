@@ -517,33 +517,5 @@ describe('workout-utils', () => {
       expect(result).toHaveLength(1);
       expect(result[0].source).toBe('trainerroad');
     });
-
-    it("puts Stride's sessions first and drops their copies from the other sources", async () => {
-      const stride = {
-        getPlannedWorkouts: vi.fn(async () => [
-          { id: 'act_1', scheduled_for: '2024-12-15T09:00:00Z', name: 'Sweet Spot Base', expected_tss: 88, source: 'stride' } as PlannedWorkout,
-        ]),
-      };
-      vi.mocked(mockTrainerRoad.getPlannedWorkouts).mockResolvedValue(trWorkouts);
-      vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(icuWorkouts);
-
-      const result = await fetchAndMergePlannedWorkouts(
-        mockIntervals, mockTrainerRoad, '2024-12-15', '2024-12-15', 'UTC', stride as never
-      );
-
-      expect(result.map((w) => w.id)).toEqual(['act_1', 'int-1']);
-      expect(stride.getPlannedWorkouts).toHaveBeenCalledWith('2024-12-15', '2024-12-15', 'UTC');
-    });
-
-    it('carries on without Stride when it fails', async () => {
-      const stride = { getPlannedWorkouts: vi.fn(async () => { throw new Error('down'); }) };
-      vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(icuWorkouts);
-
-      const result = await fetchAndMergePlannedWorkouts(
-        mockIntervals, null, '2024-12-15', '2024-12-15', 'UTC', stride as never
-      );
-
-      expect(result.map((w) => w.id)).toEqual(['int-1']);
-    });
   });
 });

@@ -1,33 +1,10 @@
 import { StrideApiError, type ErrorContext } from '../errors/index.js';
-import type {
-  ActivityType,
-  Annotation,
-  AnnotationCategory,
-  PlannedStep,
-  PlannedStepGroup,
-  PlannedWorkout,
-  Race,
-  RacePriority,
-  RaceSport,
-  StrideConfig,
-} from '../types/index.js';
-import { normalizeActivityType } from '../utils/activity-matcher.js';
-import { localStringToISO8601WithTimezone } from '../utils/date-formatting.js';
-import { formatDuration } from '../utils/format-units.js';
-import { logApiCall, logApiError, logDebug, logWarn } from '../utils/logger.js';
-import { formatWorkoutSteps, type StrideThresholds } from '../utils/stride-steps.js';
-import { addDaysToYMD, getTodayInTimezone } from '../utils/tz.js';
+import type { StrideConfig } from '../types/index.js';
+import { logApiCall, logApiError, logWarn } from '../utils/logger.js';
 import { strideTokenKeys } from '../utils/redis.js';
 import { describeFetchError, requestTimeoutSignal } from './http.js';
 import { OAuthTokenManager } from './oauth-token-manager.js';
 import { requestStrideRefresh, STRIDE_API_BASE } from './stride-oauth.js';
-
-/** How long upcoming races and thresholds are reused before reading Stride again. */
-const CACHE_TTL_MS = 10 * 60 * 1000;
-/** How far ahead upcoming races are read. */
-const RACE_LOOKAHEAD_DAYS = 399;
-/** The most days Stride returns in one calendar request (inclusive). */
-const MAX_DAYS_PER_REQUEST = 400;
 
 /** The longest a request waits out a 429 before giving up. */
 const MAX_RATE_LIMIT_WAIT_MS = 10_000;
@@ -164,44 +141,6 @@ export function toStrideLocal(date: string, time = '00:00:00'): string {
   return `${date}T${hms}Z`;
 }
 
-/** Stride session types as Domestique sports. */
-const SPORTS: Record<string, ActivityType> = {
-  RIDE: 'Cycling',
-  VIRTUAL_RIDE: 'Cycling',
-  RUN: 'Running',
-  VIRTUAL_RUN: 'Running',
-  SWIM: 'Swimming',
-};
-
-/** A Stride session type as a Domestique sport. */
-export function strideSport(type: string | undefined): ActivityType | undefined {
-  if (!type) return undefined;
-  const sport = SPORTS[type] ?? normalizeActivityType(type);
-  return sport === 'Other' ? undefined : sport;
-}
-
-/**
- * A race's sport: from Stride's `event_type` (e.g. `TRIATHLON_HALF`), else
- * from its name, since Stride leaves `event_type` out of some races.
- */
-export function strideRaceSport(eventType: string | undefined, title: string): RaceSport {
-  const text = `${eventType ?? ''} ${title}`.toLowerCase();
-  if (/triathlon|ironman|70\.3|\btri\b/.test(text)) return 'Triathlon';
-  if (/swim/.test(text)) return 'Swimming';
-  if (/marathon|\brun|\b\d+k\b|trail/.test(text)) return 'Running';
-  if (/cycl|\bride\b|bike|fondo|crit|road race|time trial|gravel|\btt\b/.test(text)) return 'Cycling';
-  return 'Other';
-}
-
-/** A calendar entry's type as an annotation category. */
-export function strideAnnotationCategory(type: string): AnnotationCategory {
-  const t = type.toUpperCase();
-  if (/ILL|SICK/.test(t)) return 'Sick';
-  if (/INJUR/.test(t)) return 'Injured';
-  if (/HOLIDAY|VACATION|TRAVEL|AWAY/.test(t)) return 'Holiday';
-  return 'Note';
-}
-
 /** Stride's problem+json `code`, if the body has one. */
 function problemCode(body: string | undefined): string | undefined {
   if (!body) return undefined;
@@ -236,8 +175,6 @@ interface RequestOptions {
  */
 export class StrideClient {
   private readonly tokens: OAuthTokenManager | null;
-  private racesCache: { key: string; at: number; races: Promise<Race[]> } | null = null;
-  private thresholdsCache = new Map<string, { at: number; value: Promise<StrideThresholds> }>();
 
   constructor(private readonly config: StrideConfig) {
     const oauth = config.oauth;
@@ -264,10 +201,8 @@ export class StrideClient {
 
   /** Sessions, planned and completed, between two dates (inclusive). */
   async listActivities(start: string, end: string): Promise<StrideActivity[]> {
-    // Stride reads a date-only `end` as that day's midnight, so the end day
-    // itself would be left out: ask up to the next day's midnight instead.
     const body = await this.request<{ activities?: StrideActivity[] }>('/athletes/me/activities', {
-      query: { start, end: addDaysToYMD(end, 1) },
+      query: { start, end },
       context: { operation: 'list Stride sessions', parameters: { start, end } },
     });
     return body.activities ?? [];
@@ -340,150 +275,6 @@ export class StrideClient {
       body: fields,
       context: { operation: 'update Stride session', resource: `session ${id}` },
     });
-  }
-
-  /**
-   * Planned sessions between two dates, completed or not, as planned
-   * workouts. Sessions that were never planned are left out: Intervals.icu
-   * has the completed ones.
-   */
-  async getPlannedWorkouts(start: string, end: string, timezone: string): Promise<PlannedWorkout[]> {
-    const sessions = await this.listActivities(start, end);
-    return sessions
-      .map((s) => this.toPlannedWorkout(s, timezone))
-      .filter((w): w is PlannedWorkout => w !== null && w.scheduled_for.slice(0, 10) >= start && w.scheduled_for.slice(0, 10) <= end)
-      .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for));
-  }
-
-  private toPlannedWorkout(session: StrideActivity, timezone: string): PlannedWorkout | null {
-    const local = strideLocal(session.planned_at);
-    if (!local) return null;
-    const workout: PlannedWorkout = {
-      id: session.id,
-      scheduled_for: localStringToISO8601WithTimezone(local, timezone),
-      name: session.name || 'Planned session',
-      source: 'stride',
-    };
-    if (session.description) workout.description = session.description;
-    if (session.planned_training_score != null) workout.expected_tss = session.planned_training_score;
-    if (session.planned_intensity != null) workout.expected_if = session.planned_intensity;
-    if (session.planned_duration_seconds) workout.expected_duration = formatDuration(session.planned_duration_seconds);
-    const sport = strideSport(session.type);
-    if (sport) workout.sport = sport;
-    return workout;
-  }
-
-  /**
-   * The steps of a planned session's workout, with absolute targets from the
-   * athlete's Stride thresholds (what their device shows), or null when the
-   * session has no workout attached.
-   */
-  async getPlannedSteps(sessionId: string): Promise<Array<PlannedStep | PlannedStepGroup> | null> {
-    const workout = await this.getActivityWorkout(sessionId);
-    if (!workout || !workout.segments?.length) return null;
-    const thresholds = await this.getThresholds(workout.type ?? '').catch((error) => {
-      logWarn('Stride', `Couldn't read thresholds for workout targets: ${error instanceof Error ? error.message : String(error)}`);
-      return {} as StrideThresholds;
-    });
-    return formatWorkoutSteps(workout, thresholds);
-  }
-
-  /** The athlete's thresholds for a sport (`RIDE`, `RUN`, `SWIM`), cached briefly. */
-  async getThresholds(sport: string): Promise<StrideThresholds> {
-    const cached = this.thresholdsCache.get(sport);
-    if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
-    const value = this.readThresholds(sport);
-    this.thresholdsCache.set(sport, { at: Date.now(), value });
-    value.catch(() => this.thresholdsCache.delete(sport));
-    return value;
-  }
-
-  private async readThresholds(sport: string): Promise<StrideThresholds> {
-    const prefix = sport === 'RUN' ? 'RUNNING' : sport === 'SWIM' ? 'SWIMMING' : 'CYCLING';
-    const metric = async (...types: string[]): Promise<number | undefined> => {
-      for (const type of types) {
-        const reading = await this.getCurrentMetric(type);
-        if (reading) return reading.value;
-      }
-      return undefined;
-    };
-    const [ftp, thresholdPace, thresholdHr, maxHr] = await Promise.all([
-      sport === 'RUN' || sport === 'SWIM' ? undefined : metric('FTP'),
-      sport === 'RUN' ? metric('RUNNING_THRESHOLD_PACE') : sport === 'SWIM' ? metric('SWIMMING_THRESHOLD_PACE') : undefined,
-      metric(`${prefix}_THRESHOLD_HEART_RATE`, 'THRESHOLD_HEART_RATE'),
-      metric(`${prefix}_MAX_HEART_RATE`, 'MAX_HEART_RATE'),
-    ]);
-    return { ftp, thresholdPace, thresholdHr, maxHr };
-  }
-
-  /** Races from today on, cached briefly. */
-  async getUpcomingRaces(timezone: string): Promise<Race[]> {
-    const today = getTodayInTimezone(timezone);
-    const key = `${timezone}|${today}`;
-    if (this.racesCache && this.racesCache.key === key && Date.now() - this.racesCache.at < CACHE_TTL_MS) {
-      return this.racesCache.races;
-    }
-    const races = this.getRaces(today, addDaysToYMD(today, RACE_LOOKAHEAD_DAYS), timezone);
-    this.racesCache = { key, at: Date.now(), races };
-    races.catch(() => {
-      if (this.racesCache?.races === races) this.racesCache = null;
-    });
-    return races;
-  }
-
-  /** Races between two dates, with Stride's own A/B/C priority. */
-  async getRaces(start: string, end: string, timezone: string): Promise<Race[]> {
-    const entries = await this.calendarEntries(start, end);
-    return entries
-      .filter((e) => e.type === 'EVENT')
-      .map((e) => {
-        const date = e.start_date.slice(0, 10);
-        const time = !e.all_day && e.start_time ? (/^\d{2}:\d{2}$/.test(e.start_time) ? `${e.start_time}:00` : e.start_time) : '00:00:00';
-        const race: Race = {
-          scheduled_for: localStringToISO8601WithTimezone(`${date}T${time}`, timezone),
-          name: e.title,
-          sport: strideRaceSport(e.event_type, e.title),
-        };
-        if (e.description) race.description = e.description;
-        const priority = e.event_priority?.toUpperCase();
-        if (priority === 'A' || priority === 'B' || priority === 'C') race.priority = priority as RacePriority;
-        return race;
-      })
-      .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for));
-  }
-
-  /** Calendar entries other than races (illness, injury, holidays, notes) between two dates. */
-  async getAnnotations(start: string, end: string): Promise<Annotation[]> {
-    const entries = await this.calendarEntries(start, end);
-    return entries
-      .filter((e) => e.type !== 'EVENT')
-      .map((e) => {
-        const category = strideAnnotationCategory(e.type);
-        if (category === 'Note' && !/NOTE/i.test(e.type)) logDebug('Stride', `Calendar entry type ${e.type} read as a note`);
-        const startDate = e.start_date.slice(0, 10);
-        const endDate = e.end_date?.slice(0, 10);
-        const annotation: Annotation = { id: e.id, category, name: e.title, start_date: startDate };
-        if (e.description) annotation.description = e.description;
-        if (endDate && endDate !== startDate) annotation.end_date = endDate;
-        return annotation;
-      })
-      .sort((a, b) => a.start_date.localeCompare(b.start_date));
-  }
-
-  /**
-   * Each calendar entry between two dates once, though it spans several
-   * days. Long ranges are read in windows Stride accepts.
-   */
-  private async calendarEntries(start: string, end: string): Promise<StrideAnnotation[]> {
-    const windows: Array<[string, string]> = [];
-    for (let from = start; from <= end; from = addDaysToYMD(from, MAX_DAYS_PER_REQUEST)) {
-      const to = addDaysToYMD(from, MAX_DAYS_PER_REQUEST - 1);
-      windows.push([from, to < end ? to : end]);
-    }
-    const days = (await Promise.all(windows.map(([from, to]) => this.listDays(from, to, ['annotations'])))).flat();
-    const byId = new Map<string, StrideAnnotation>();
-    for (const day of days) for (const entry of day.annotations ?? []) byId.set(entry.id, entry);
-    return [...byId.values()];
   }
 
   private async accessToken(): Promise<string> {
