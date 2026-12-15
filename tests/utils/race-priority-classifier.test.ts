@@ -103,6 +103,18 @@ describe('classifyRacePriority', () => {
     expect(callArgs.output_config?.format).toBeDefined();
     expect(callArgs.system).toMatch(/explicitly states the priority/i);
     expect(callArgs.system).toMatch(/do not guess/i);
+    // Haiku 5.5 thinks by default: room for it, kept short.
+    expect(callArgs.max_tokens).toBe(2048);
+    expect(callArgs.output_config?.effort).toBe('low');
+  });
+
+  it.each(['refusal', 'max_tokens'])('returns null without caching when the response stops with %s', async (stopReason) => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test';
+    mockParse.mockResolvedValueOnce({ stop_reason: stopReason, parsed_output: null });
+    const { classifyRacePriority } = await loadModule();
+
+    expect(await classifyRacePriority({ name: 'Some race', description: 'B race' })).toBeNull();
+    expect(mockRedisSetJson).not.toHaveBeenCalled();
   });
 
   it("maps the model's 'none' sentinel to null and emits priority undefined", async () => {

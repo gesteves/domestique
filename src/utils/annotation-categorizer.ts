@@ -16,7 +16,7 @@ import { logWarn, logApiCall } from './logger.js';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import type { AnnotationCategory } from '../types/index.js';
-import { getClassifierModel, CLASSIFIER_REQUEST_OPTIONS } from './classifier-model.js';
+import { getClassifierModel, CLASSIFIER_MAX_TOKENS, CLASSIFIER_REQUEST_OPTIONS } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
 import { redisGetJson, redisSetJson } from './redis.js';
 
@@ -81,7 +81,7 @@ export async function categorizeAnnotation(
     logApiCall('Anthropic', `annotation-categorizer (model=${getClassifierModel()})`, 'messages.parse');
     const message = await anthropic.messages.parse({
       model: getClassifierModel(),
-      max_tokens: 256,
+      max_tokens: CLASSIFIER_MAX_TOKENS,
       system: SYSTEM_PROMPT,
       messages: [
         {
@@ -90,9 +90,14 @@ export async function categorizeAnnotation(
         },
       ],
       output_config: {
+        effort: 'low',
         format: zodOutputFormat(CategorySchema),
       },
     }, CLASSIFIER_REQUEST_OPTIONS);
+    if (message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') {
+      logWarn('annotation-categorizer', `No answer: the response stopped with ${message.stop_reason}`);
+      return null;
+    }
     category = message.parsed_output?.category ?? null;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
