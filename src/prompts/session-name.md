@@ -10,7 +10,7 @@ Write a short title that says what kind of session it is and, when it fits, the 
 - No numbers at all: no durations, distances, repetition counts, percentages, watts, paces, heart rates, or zones.
 - No purpose or coaching rationale ("to build aerobic base", "after the long run").
 - Under 40 characters. Fewer words are better.
-- Sentence case: capitalize only the first word and proper nouns.
+- Title case, Chicago style: capitalize the first and last words and every major word; lowercase articles (a, an, the), coordinating conjunctions (and, but, or), and prepositions (with, to, at, in, on, for). Capitalize both parts of a hyphenated word (Over-Unders). "VO₂max" keeps its own capitalization.
 - Style: "VO₂max" with a subscript 2, no space and no period; en dashes for ranges if one ever appears; the serial comma in lists of three or more; no trailing period; no quotation marks, emojis, or exclamation marks.
 - Tone: objective, neutral, technical. No marketing language.
 
@@ -18,11 +18,11 @@ If the session gives too little to tell what kind it is, return null instead of 
 
 Examples:
 
-- Current name "Sweet Spot 4x12"; description "Rolling warm-up with one activation, then 4x12 minutes at sweet spot with full recoveries; spin down to finish." → Sweet spot intervals
-- Current name "Base Run 50 — Easy (2)"; description "Easy 50-minute base run with a long steady middle and two short strides." → Easy run with strides
-- Current name "Base Run 40 — Easy"; description "Easy 40-minute base run, gently progressive through the middle and fully relaxed at both ends." → Easy run
-- Current name "Endurance Ride 2h"; description "Two-hour endurance ride in stepped bands with low- and fast-cadence blocks and two short tempo touches." → Endurance with cadence drills
-- Current name "Over-Unders 3x(4+4)"; description "Over-under session: three rounds of 4 minutes just under and 4 minutes just over threshold, after a primed warm-up." → Over-unders
-- Current name "Easy Spin 1h30"; no description; coach comment "Sunday spin extended to 90 minutes. Easy endurance after the long run; if the legs are heavy, the run is the session and this one shrinks guilt-free." → Easy spin
-- Current name "Long Ride 2h45"; description "Two-hour-45 endurance long ride in 15-minute blocks with cadence variety and two brief tempo touches; full fuelling practice." → Long ride with fueling practice
-- Current name "Base Run 60 — Long Easy"; description "Easy 60-minute long base run — the longest run of the ramp so far, all conversational." → Long easy run
+- Current name "Sweet Spot 4x12"; description "Rolling warm-up with one activation, then 4x12 minutes at sweet spot with full recoveries; spin down to finish." → Sweet Spot Intervals
+- Current name "Base Run 50 — Easy (2)"; description "Easy 50-minute base run with a long steady middle and two short strides." → Easy Run with Strides
+- Current name "Base Run 40 — Easy"; description "Easy 40-minute base run, gently progressive through the middle and fully relaxed at both ends." → Easy Run
+- Current name "Endurance Ride 2h"; description "Two-hour endurance ride in stepped bands with low- and fast-cadence blocks and two short tempo touches." → Endurance with Cadence Drills
+- Current name "Over-Unders 3x(4+4)"; description "Over-under session: three rounds of 4 minutes just under and 4 minutes just over threshold, after a primed warm-up." → Over-Unders
+- Current name "Easy Spin 1h30"; no description; coach comment "Sunday spin extended to 90 minutes. Easy endurance after the long run; if the legs are heavy, the run is the session and this one shrinks guilt-free." → Easy Spin
+- Current name "Long Ride 2h45"; description "Two-hour-45 endurance long ride in 15-minute blocks with cadence variety and two brief tempo touches; full fuelling practice." → Long Ride with Fueling Practice
+- Current name "Base Run 60 — Long Easy"; description "Easy 60-minute long base run — the longest run of the ramp so far, all conversational." → Long Easy Run

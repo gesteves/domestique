@@ -38,7 +38,7 @@ function setup(overrides: Partial<StrideActivity> = {}, segments: unknown[] | nu
       rateBudget: vi.fn((): StrideRateBudget | null => null),
     },
   };
-  const namer = vi.fn(async () => 'Endurance with cadence drills' as string | null);
+  const namer = vi.fn(async () => 'Endurance with Cadence Drills' as string | null);
   return { session, workout, target, namer };
 }
 
@@ -70,9 +70,9 @@ describe('syncSessionName', () => {
         steps: [expect.objectContaining({ label: 'Endurance' })],
       })
     );
-    expect(target.stride.updateActivity).toHaveBeenCalledWith('act_1', { name: 'Endurance with cadence drills' });
+    expect(target.stride.updateActivity).toHaveBeenCalledWith('act_1', { name: 'Endurance with Cadence Drills' });
     expect(store.get(sessionNameKey('act_1', 'u1'))).toEqual({
-      name: 'Endurance with cadence drills',
+      name: 'Endurance with Cadence Drills',
       fingerprint: sessionFingerprint(session, SEGMENTS),
     });
   });
@@ -99,11 +99,11 @@ describe('syncSessionName', () => {
     expect(namer).toHaveBeenCalledOnce();
 
     // Stride re-plans the session: it gets a name for what it is now.
-    session.description = 'Threshold intervals.';
-    namer.mockResolvedValueOnce('Threshold intervals');
+    session.description = 'Threshold Intervals.';
+    namer.mockResolvedValueOnce('Threshold Intervals');
     await syncSessionName(target, 'act_1', undefined, namer);
-    expect(target.stride.updateActivity).toHaveBeenLastCalledWith('act_1', { name: 'Threshold intervals' });
-    expect(store.get(sessionNameKey('act_1'))).toMatchObject({ name: 'Threshold intervals' });
+    expect(target.stride.updateActivity).toHaveBeenLastCalledWith('act_1', { name: 'Threshold Intervals' });
+    expect(store.get(sessionNameKey('act_1'))).toMatchObject({ name: 'Threshold Intervals' });
     expect(store.get(sessionNameKey('act_1'))).not.toHaveProperty('userOwned');
   });
 
@@ -112,10 +112,10 @@ describe('syncSessionName', () => {
     await syncSessionName(target, 'act_1', undefined, namer);
 
     workout!.segments = [{ ...SEGMENTS[0], low_target: 88, high_target: 94 }] as never;
-    namer.mockResolvedValueOnce('Sweet spot intervals');
+    namer.mockResolvedValueOnce('Sweet Spot Intervals');
     await syncSessionName(target, 'act_1', undefined, namer);
 
-    expect(target.stride.updateActivity).toHaveBeenLastCalledWith('act_1', { name: 'Sweet spot intervals' });
+    expect(target.stride.updateActivity).toHaveBeenLastCalledWith('act_1', { name: 'Sweet Spot Intervals' });
   });
 
   it('remembers the session without writing when there is no better name', async () => {

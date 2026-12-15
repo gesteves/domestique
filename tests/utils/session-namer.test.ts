@@ -132,7 +132,7 @@ describe('cleanName', () => {
   it('trims quotes, a trailing period and whitespace', async () => {
     const { cleanName } = await loadModule();
 
-    expect(cleanName('  "Sweet spot intervals."  ')).toBe('Sweet spot intervals');
+    expect(cleanName('  "Sweet Spot Intervals."  ')).toBe('Sweet Spot Intervals');
     expect(cleanName('VO₂max intervals')).toBe('VO₂max intervals');
   });
 
