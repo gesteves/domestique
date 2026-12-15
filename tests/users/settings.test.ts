@@ -61,6 +61,22 @@ describe('UserSettingsStore', () => {
     expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: FEED, garminApiKey: null });
   });
 
+  it('keeps the rename switch on the Stride link, off until turned on', async () => {
+    expect(await store.setStrideRenameSessions('u1', true)).toBe(false);
+    expect(await store.strideRenameSessions('u1')).toBe(false);
+
+    await store.saveStrideConnection('u1', 'usr_a');
+    expect(await store.strideRenameSessions('u1')).toBe(false);
+    expect(await store.setStrideRenameSessions('u1', true)).toBe(true);
+    expect(await store.strideRenameSessions('u1')).toBe(true);
+
+    // Reconnecting keeps it; disconnecting turns it off.
+    await store.saveStrideConnection('u1', 'usr_a');
+    expect(await store.strideRenameSessions('u1')).toBe(true);
+    await store.removeStrideConnection('u1');
+    expect(await store.strideRenameSessions('u1')).toBe(false);
+  });
+
   it('links each Stride account to one athlete', async () => {
     expect(await store.strideAthleteId('u1')).toBeNull();
     expect(await store.strideConnectedAt('u1')).toBeNull();

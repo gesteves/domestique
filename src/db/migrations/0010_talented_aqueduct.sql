@@ -1,0 +1,1 @@
+ALTER TABLE `stride_connection` ADD `rename_sessions` integer DEFAULT false NOT NULL;

@@ -90,7 +90,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Anthropic</strong> receives the text of workouts you ask Domestique to create, and of TrainerRoad
-            calendar notes and race descriptions, to convert or categorize them. When one of your Claude Code tasks
+            calendar notes and race descriptions, to convert or categorize them. If you turn on renaming planned
+            sessions, it also receives each planned Stride session's name, description, steps and Stride's
+            comments on it, to name it. When one of your Claude Code tasks
             starts, the task you set up receives what started it (such as the activity's ID, name, sport, and start
             time, or the date Whoop scored), and reads the rest of your data through Domestique.
           </li>

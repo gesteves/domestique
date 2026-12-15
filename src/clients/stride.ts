@@ -72,6 +72,11 @@ export interface StrideActivity {
   planned_pace_seconds_per_km?: number | null;
   planned_kilojoules?: number | null;
   planned_ascent_meters?: number | null;
+  /**
+   * What Stride's coach (its AI) wrote on the session, oldest first. Only on
+   * sessions read with {@link StrideClient.getSession}.
+   */
+  coach_comments?: string[];
 }
 
 /** One step of a Stride workout, as stored: repeats are not expanded. */
@@ -267,26 +272,33 @@ export class StrideClient {
   }
 
   /**
-   * One session as the session list gives it (times, RPE, feel), or null
-   * when Stride won't share it (gone, or recorded by Garmin). Stride's
-   * single-session read is the analysis, which has the session's date but
-   * not those fields, so the session is found in that day's list.
+   * One session as the session list gives it (times, RPE, feel), with its
+   * coach comments, or null when Stride won't share it (gone, or recorded by
+   * Garmin). Stride's single-session read is the analysis, which has the
+   * session's date and comments but not those fields, so the session is
+   * found in that day's list.
    */
   async getSession(id: string): Promise<StrideActivity | null> {
-    let date: unknown;
+    let body: { date?: unknown; comments_subjective?: { coach_comments?: Array<{ body?: unknown }> } };
     try {
-      const body = await this.request<{ date?: unknown }>(`/activities/${encodeURIComponent(id)}`, {
-        query: { sections: 'comments_subjective', detail: 'summary' },
-        context: { operation: 'get Stride session date', resource: `session ${id}` },
+      // Not `detail=summary`: Stride leaves the comments out of a summary.
+      body = await this.request(`/activities/${encodeURIComponent(id)}`, {
+        query: { sections: 'comments_subjective' },
+        context: { operation: 'get Stride session', resource: `session ${id}` },
         expected: [403, 404],
       });
-      date = body.date;
     } catch (error) {
       if (error instanceof StrideApiError && (error.statusCode === 404 || error.code === 'garmin_data_withheld')) return null;
       throw error;
     }
+    const date = body.date;
     if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-    return (await this.listActivities(date, date)).find((session) => session.id === id) ?? null;
+    const session = (await this.listActivities(date, date)).find((s) => s.id === id);
+    if (!session) return null;
+    const comments = (body.comments_subjective?.coach_comments ?? [])
+      .map((comment) => (typeof comment.body === 'string' ? comment.body.trim() : ''))
+      .filter(Boolean);
+    return { ...session, coach_comments: comments };
   }
 
   /**
@@ -375,8 +387,8 @@ export class StrideClient {
     return body.metric ?? (body as StrideMetric);
   }
 
-  /** Set a session's RPE (1–10) or feel (1–5, 5 is great). */
-  async updateActivity(id: string, fields: { rpe?: number; feel?: number }): Promise<StrideActivity> {
+  /** Set a session's RPE (1–10), feel (1–5, 5 is great) or name. */
+  async updateActivity(id: string, fields: { rpe?: number; feel?: number; name?: string }): Promise<StrideActivity> {
     return this.request<StrideActivity>(`/activities/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: fields,

@@ -140,6 +140,34 @@ describe('StrideClient', () => {
       expect(call(0).url).toBe(`${API}/activities/act_1?sections=workout_compliance%2Cai_insight&detail=summary`);
     });
 
+    it('reads a session with its coach comments, from the list of its day', async () => {
+      fetchMock.mockResolvedValueOnce(
+        json({
+          date: '2026-12-27',
+          comments_subjective: { coach_comments: [{ body: '  Easy spin after the long run.  ' }, { body: '' }, {}] },
+        })
+      );
+      fetchMock.mockResolvedValueOnce(json({ activities: [{ id: 'act_2' }, { id: 'act_1', name: 'Easy Spin 1h30' }] }));
+
+      expect(await client().getSession('act_1')).toEqual({
+        id: 'act_1',
+        name: 'Easy Spin 1h30',
+        coach_comments: ['Easy spin after the long run.'],
+      });
+      // Not a summary read: Stride leaves the comments out of those.
+      expect(call(0).url).toBe(`${API}/activities/act_1?sections=comments_subjective`);
+      expect(call(1).url).toBe(`${API}/athletes/me/activities?start=2026-12-27&end=2026-12-28`);
+    });
+
+    it('renames a session', async () => {
+      fetchMock.mockResolvedValueOnce(json({ id: 'act_1', name: 'Easy spin' }));
+
+      await client().updateActivity('act_1', { name: 'Easy spin' });
+
+      expect(call(0).init.method).toBe('PATCH');
+      expect(JSON.parse(String(call(0).init.body))).toEqual({ name: 'Easy spin' });
+    });
+
     it("returns null, without reporting it, for a session that has no workout", async () => {
       fetchMock.mockResolvedValueOnce(problem(404, 'not_found'));
 

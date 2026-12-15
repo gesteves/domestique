@@ -71,6 +71,13 @@
       "when": 1797282283751,
       "tag": "0009_stride_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797300911739,
+      "tag": "0010_talented_aqueduct",
+      "breakpoints": true
     }
   ]
 }

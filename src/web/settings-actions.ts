@@ -253,6 +253,17 @@ export async function disconnectStride(): Promise<void> {
   revalidatePath('/settings');
 }
 
+/**
+ * Turn renaming of planned Stride sessions on or off. Turning it on renames
+ * the sessions already planned, in the background.
+ */
+export async function setStrideRenameSessions(on: boolean): Promise<void> {
+  const { web, viewer } = await requireViewer();
+  const saved = await web.settings.setStrideRenameSessions(viewer.userId, on);
+  if (saved && on) await web.renameStrideSessions(viewer.principal);
+  revalidatePath('/settings');
+}
+
 /** Disconnect an app (Claude, ChatGPT, …) the athlete connected through OAuth. */
 export async function disconnectApp(form: FormData): Promise<void> {
   const { web, viewer } = await requireViewer();

@@ -628,6 +628,30 @@ describe('per-athlete integrations', () => {
       expect(strideSync.enqueue).toHaveBeenCalledOnce();
     });
 
+    it('queues new and changed sessions for renaming, only for athletes who turned it on', async () => {
+      await withWebhookSecret();
+      const { userId } = await signInFriend();
+      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
+      await app.web.settings.setStrideRenameSessions(userId, true);
+
+      const body = strideEvent({ type: 'activity.created' });
+      await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(body) }, body });
+      expect(strideSync.enqueue.mock.calls).toEqual([
+        [userId, 'effort_from_stride', 'act_9'],
+        [userId, 'name', 'act_9'],
+      ]);
+    });
+
+    it('queues every planned session for renaming when the athlete turns it on', async () => {
+      const { userId } = await signInFriend();
+      const principal = (await app.web.directory.principalForUser(userId))!;
+
+      await app.web.renameStrideSessions(principal);
+
+      expect(strideSync.enqueue.mock.calls).toEqual([[userId, 'names', 'all']]);
+      expect(strideSync.kick).toHaveBeenCalled();
+    });
+
     it('queues Intervals.icu uploads and updates for the Stride sync, only for athletes with Stride', async () => {
       const { userId } = await signInFriend();
       await deliverIntervals('ACTIVITY_UPDATED', 'i300');

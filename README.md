@@ -21,6 +21,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
 - Keeps RPE and feel in step between Stride and Intervals.icu, filling in whichever is missing, from both apps' webhooks
 - Keeps FTP, run threshold pace, and threshold and max heart rates in step between Stride and Intervals.icu, with a note in Intervals.icu for each change Stride makes
+- Gives Stride's planned sessions short, consistent names with Claude, for athletes who turn it on in `/settings`
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 - Interactive charts in Claude and other MCP Apps hosts for workouts, training load, best-effort curves and today's summary
 

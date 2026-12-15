@@ -128,6 +128,29 @@ export class UserSettingsStore {
       .onConflictDoUpdate({ target: strideConnection.userId, set: { strideAthleteId, connectedAt: new Date() } });
   }
 
+  /** Whether Domestique renames the athlete's planned Stride sessions. */
+  async strideRenameSessions(userId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ renameSessions: strideConnection.renameSessions })
+      .from(strideConnection)
+      .where(eq(strideConnection.userId, userId))
+      .limit(1);
+    return row?.renameSessions ?? false;
+  }
+
+  /**
+   * Turn renaming of planned Stride sessions on or off. Returns false when
+   * the athlete hasn't linked Stride, so there's nothing to change.
+   */
+  async setStrideRenameSessions(userId: string, on: boolean): Promise<boolean> {
+    const rows = await this.db
+      .update(strideConnection)
+      .set({ renameSessions: on })
+      .where(eq(strideConnection.userId, userId))
+      .returning({ userId: strideConnection.userId });
+    return rows.length > 0;
+  }
+
   /** Forget the athlete's Stride link. */
   async removeStrideConnection(userId: string): Promise<void> {
     await this.db.delete(strideConnection).where(eq(strideConnection.userId, userId));

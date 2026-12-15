@@ -29,7 +29,7 @@ import {
 } from '../webhooks/routine-queue.js';
 import { RoutineClient } from '../clients/routine.js';
 import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
-import { StrideSyncQueue, THRESHOLDS_ID } from '../webhooks/stride-sync-queue.js';
+import { ALL_NAMES_ID, StrideSyncQueue, THRESHOLDS_ID } from '../webhooks/stride-sync-queue.js';
 import { createStrideWebhookHandler, strideWebhookChallenge, type StrideEventHandler } from '../webhooks/stride.js';
 import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
 import { renderWhoopCallbackPage } from './callback-page.js';
@@ -63,10 +63,12 @@ export interface WebServices {
   invalidate(principalKey: string): void;
   /** The athlete's Whoop client, from their cached tools; null when they haven't linked Whoop. */
   whoopFor(principal: Principal): Promise<WhoopClient | null>;
+  /** Queue renames of the athlete's planned Stride sessions, after they turn renaming on. */
+  renameStrideSessions(principal: Principal): Promise<void>;
 }
 
-/** What `Mode.web` builds; `whoopFor` needs the shared tool registries, so `createApp` adds it. */
-type ModeWebServices = Omit<WebServices, 'whoopFor'>;
+/** What `Mode.web` builds; `createApp` adds what needs the shared registries and queues. */
+type ModeWebServices = Omit<WebServices, 'whoopFor' | 'renameStrideSessions'>;
 
 /** The owner in single-user mode: there's no sign-in, so no user ID. */
 interface SingleUserOwner {
@@ -175,7 +177,15 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     });
 
   const web: WebServices | null = mode.web
-    ? { ...mode.web, whoopFor: async (principal) => (await registryFor(principal)).getWhoopClient() }
+    ? {
+        ...mode.web,
+        whoopFor: async (principal) => (await registryFor(principal)).getWhoopClient(),
+        renameStrideSessions: async (principal) => {
+          if (!strideSyncQueue) return;
+          await strideSyncQueue.enqueue(principal.key, 'names', ALL_NAMES_ID);
+          strideSyncQueue.kick();
+        },
+      }
     : null;
 
   // Stateless MCP handler (2026-07-28 spec: no sessions, no initialize
@@ -319,7 +329,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   // --- Stride --------------------------------------------------------------
   // Sign-in mode: for athletes who connected Stride, RPE and feel and the
   // thresholds are kept in step between Stride and Intervals.icu, from both
-  // apps' webhooks. Thresholds sync only once Stride's webhook is set up:
+  // apps' webhooks, and planned sessions get better names if they asked. Thresholds sync only once Stride's webhook is set up:
   // without it they would only ever go one way.
   let strideSyncQueue: StrideSyncQueue | null = null;
   let syncThresholdsFor: ((principalKey: string) => Promise<void>) | null = null;
@@ -356,6 +366,15 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       await syncQueue.enqueue(principalKey, 'effort_from_stride', event.object_id);
       syncQueue.kick();
     };
+    // Athletes who turned renaming on: a new or changed session may need a
+    // better name. The sweep decides; this only checks the switch.
+    const nameFromStride: StrideEventHandler = async (event, principalKey) => {
+      if (event.object_type && event.object_type !== 'activity') return;
+      const athlete = await mode.athleteForKey(principalKey);
+      if (!athlete?.userId || !(await settings.strideRenameSessions(athlete.userId))) return;
+      await syncQueue.enqueue(principalKey, 'name', event.object_id);
+      syncQueue.kick();
+    };
     strideWebhookHandler = createStrideWebhookHandler({
       secret: config.stride.webhookSecret,
       resolvePrincipalKey: async (strideAthleteId) => {
@@ -363,8 +382,8 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         return userId ? ((await directory.principalForUser(userId))?.key ?? null) : null;
       },
       handlers: {
-        'activity.created': [effortFromStride],
-        'activity.updated': [effortFromStride],
+        'activity.created': [effortFromStride, nameFromStride],
+        'activity.updated': [effortFromStride, nameFromStride],
         'metric.created': [thresholdsFromStride],
       },
     });

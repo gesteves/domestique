@@ -26,6 +26,7 @@ import { TimezoneNote } from '../../components/timezone-note.js';
 import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
 import { checkGarmin, GARMIN_LOOKBACK_DAYS } from '../../web/garmin-check.js';
 import { checkStride, STRIDE_LOOKAHEAD_DAYS } from '../../web/stride-check.js';
+import { StrideRenameSwitch } from '../../components/stride-rename-switch.js';
 import { StrideClient } from '../../clients/stride.js';
 import { missingWhoopFields } from '../../web/whoop-fields.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
@@ -284,7 +285,7 @@ function StrideActions({ connected, broken }: { connected: boolean; broken?: boo
 }
 
 /** Stride, once its calendar has been read. */
-async function StrideCheckedRow({ client, flash }: { client: StrideClient; flash: ReactNode }) {
+async function StrideCheckedRow({ client, flash, renameSessions }: { client: StrideClient; flash: ReactNode; renameSessions: boolean }) {
   const check = await checkStride(client);
   return (
     <ServiceRow id="svc-stride" name="Stride" status={check.ok ? 'connected' : 'attention'}>
@@ -304,6 +305,7 @@ async function StrideCheckedRow({ client, flash }: { client: StrideClient; flash
       ) : (
         <p>Your calendar is connected. It has no planned sessions in the next {STRIDE_LOOKAHEAD_DAYS} days.</p>
       )}
+      <StrideRenameSwitch on={renameSessions} />
       <StrideActions connected broken={!check.ok && check.problem === 'reconnect'} />
     </ServiceRow>
   );
@@ -313,11 +315,13 @@ function StrideRow({
   oauth,
   connected,
   scope,
+  renameSessions,
   message,
 }: {
   oauth: { clientId: string; clientSecret: string } | null;
   connected: boolean;
   scope: string | undefined;
+  renameSessions: boolean;
   message?: { text: string; ok: boolean };
 }) {
   const flash =
@@ -348,7 +352,7 @@ function StrideRow({
         </ServiceRow>
       }
     >
-      <StrideCheckedRow client={new StrideClient({ oauth, tokenScope: scope })} flash={flash} />
+      <StrideCheckedRow client={new StrideClient({ oauth, tokenScope: scope })} flash={flash} renameSessions={renameSessions} />
     </Suspense>
   );
 }
@@ -502,10 +506,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const config = getConfig();
   const { principal } = viewer;
   const scope = redisScope(principal);
-  const [settings, whoopConnectedAt, strideConnectedAt, apps, routines, params] = await Promise.all([
+  const [settings, whoopConnectedAt, strideConnectedAt, strideRenameSessions, apps, routines, params] = await Promise.all([
     web.settings.get(viewer.userId),
     web.settings.whoopConnectedAt(viewer.userId),
     web.settings.strideConnectedAt(viewer.userId),
+    web.settings.strideRenameSessions(viewer.userId),
     web.apps.list(viewer.userId),
     web.routines.list(viewer.userId),
     searchParams,
@@ -549,6 +554,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               oauth={config.stride}
               connected={strideConnectedAt !== null}
               scope={scope}
+              renameSessions={strideRenameSessions}
               message={params.stride ? STRIDE_MESSAGES[params.stride] : undefined}
             />
             <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />

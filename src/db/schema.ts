@@ -61,6 +61,8 @@ export const strideConnection = sqliteTable('stride_connection', {
   connectedAt: integer('connected_at', { mode: 'timestamp_ms' })
     .notNull()
     .$defaultFn(() => new Date()),
+  /** Give Stride's planned sessions clearer names. */
+  renameSessions: integer('rename_sessions', { mode: 'boolean' }).notNull().default(false),
 });
 
 /**

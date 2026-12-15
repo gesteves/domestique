@@ -21,7 +21,7 @@ vi.mock('../../src/web/session.js', () => ({
 const garmin = vi.hoisted(() => ({ verifyGarminKey: vi.fn(), forgetGarminToken: vi.fn() }));
 vi.mock('../../src/web/garmin-check.js', () => garmin);
 
-import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, setRoutinePaused } from '../../src/web/settings-actions.js';
+import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, setRoutinePaused, setStrideRenameSessions } from '../../src/web/settings-actions.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -47,11 +47,12 @@ function form(fields: Record<string, string | string[]>): FormData {
 }
 
 const routines = { get: vi.fn(), update: vi.fn(), create: vi.fn(), setPaused: vi.fn() };
-const settings = { setGarminApiKey: vi.fn() };
+const settings = { setGarminApiKey: vi.fn(), setStrideRenameSessions: vi.fn() };
+const renameStrideSessions = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  session.web = { routines, settings, invalidate: vi.fn() };
+  session.web = { routines, settings, renameStrideSessions, invalidate: vi.fn() };
   session.viewer = { userId: 'u1', name: 'Ana', principal: { key: 'u1', athleteId: 'i1', isOwner: false } };
 });
 
@@ -86,6 +87,24 @@ describe('settings actions', () => {
     routines.get.mockResolvedValue({ ...saved, url: null, needsSetup: true, tokenUnreadable: false });
     const result = await runRoutine({ error: null, needsPermission: false, started: null }, form({ routineId: 'r1', activityId: '' }));
     expect(result.error).toBe("This task doesn't have its trigger URL and token yet. Add them under Edit.");
+  });
+
+  it('renames planned Stride sessions from now on when the switch is turned on', async () => {
+    settings.setStrideRenameSessions.mockResolvedValue(true);
+
+    await setStrideRenameSessions(true);
+    expect(settings.setStrideRenameSessions).toHaveBeenCalledWith('u1', true);
+    expect(renameStrideSessions).toHaveBeenCalledWith(session.viewer!.principal);
+
+    await setStrideRenameSessions(false);
+    expect(settings.setStrideRenameSessions).toHaveBeenLastCalledWith('u1', false);
+    expect(renameStrideSessions).toHaveBeenCalledOnce();
+  });
+
+  it("renames nothing for an athlete who hasn't connected Stride", async () => {
+    settings.setStrideRenameSessions.mockResolvedValue(false);
+    await setStrideRenameSessions(true);
+    expect(renameStrideSessions).not.toHaveBeenCalled();
   });
 
   it("won't run a task whose saved token can't be read", async () => {
