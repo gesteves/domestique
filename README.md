@@ -51,7 +51,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description.
 - `update_workout` - Update a planned workout on the Intervals.icu calendar.
 - `delete_workout` - Delete a planned workout from the Intervals.icu calendar.
-- `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans.
+- `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans, and skipping runs already planned in Stride.
 - `set_workout_intervals` - Set intervals on a completed activity, or take them from its planned Stride session.
 - `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
 - `add_activity_comment` - Add a comment to a completed activity.

@@ -7,6 +7,7 @@ import type { TrainerRoadClient } from '../clients/trainerroad.js';
 import type { StrideClient } from '../clients/stride.js';
 import type {
   PlannedWorkout,
+  PlannedWorkoutCopy,
   NormalizedWorkout,
   StrainActivity,
   WhoopMatchedData,
@@ -18,49 +19,107 @@ import type {
 /** Tag used to identify Domestique-created workouts */
 export const DOMESTIQUE_TAG = 'domestique';
 
+/** A workout's name with only its letters and digits, for comparing names across apps. */
+export function comparableName(name: string | undefined): string {
+  return (name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/** Whether one name contains the other, ignoring case and punctuation. */
+export function workoutNamesOverlap(a: string | undefined, b: string | undefined): boolean {
+  const x = comparableName(a);
+  const y = comparableName(b);
+  return x !== '' && y !== '' && (x.includes(y) || y.includes(x));
+}
+
+/** An `h:mm:ss` duration in seconds, or null. */
+export function durationSeconds(duration: string | undefined): number | null {
+  const match = /^(\d+):(\d{2}):(\d{2})$/.exec(duration ?? '');
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+}
+
+/** How far apart two planned durations may be, as a share of the longer one, and still be the same workout. */
+const DURATION_TOLERANCE = 0.1;
+
+/** Whether two durations are about the same, or null when either is unknown. */
+function similarDuration(a: PlannedWorkout, b: PlannedWorkout): boolean | null {
+  const x = durationSeconds(a.expected_duration);
+  const y = durationSeconds(b.expected_duration);
+  if (!x || !y) return null;
+  return Math.abs(x - y) <= Math.max(x, y) * DURATION_TOLERANCE;
+}
+
 /**
- * Check if two workouts are likely the same (for deduplication).
- * Compares by date, external_id, name similarity, and TSS.
+ * How sure it is that two planned workouts are the same one in two apps:
+ * 3 when one links to the other, 2 when their names overlap, 1 when their
+ * load or duration agrees, and 0 when they're different workouts.
+ */
+function workoutSimilarity(a: PlannedWorkout, b: PlannedWorkout): 0 | 1 | 2 | 3 {
+  if (a.scheduled_for.split('T')[0] !== b.scheduled_for.split('T')[0]) return 0;
+
+  // A TrainerRoad workout's ID is its Intervals.icu copy's external_id.
+  if (a.external_id && b.external_id && a.external_id === b.external_id) return 3;
+  if (a.id && b.external_id === a.id) return 3;
+  if (b.id && a.external_id === b.id) return 3;
+
+  if (a.sport && b.sport && a.sport !== b.sport) return 0;
+  if (workoutNamesOverlap(a.name, b.name)) return 2;
+
+  const sameDuration = similarDuration(a, b);
+  if (a.expected_tss && b.expected_tss) {
+    return Math.abs(a.expected_tss - b.expected_tss) < 5 && sameDuration !== false ? 1 : 0;
+  }
+  // TrainerRoad's runs have no load, and their structured copies in other
+  // apps often get another name: the sport and duration are all they share.
+  return a.sport && a.sport === b.sport && sameDuration ? 1 : 0;
+}
+
+/**
+ * Check if two workouts are likely the same (for deduplication): the same
+ * day and sport, with linked IDs, overlapping names, or a similar load or
+ * duration.
  */
 export function areWorkoutsSimilar(a: PlannedWorkout, b: PlannedWorkout): boolean {
-  // Same day check
-  const dateA = a.scheduled_for.split('T')[0];
-  const dateB = b.scheduled_for.split('T')[0];
-  if (dateA !== dateB) return false;
+  return workoutSimilarity(a, b) > 0;
+}
 
-  // External ID match (highest confidence) - check if TR id matches ICU external_id
-  if (a.external_id && b.external_id && a.external_id === b.external_id) return true;
-  if (a.id && b.external_id === a.id) return true;
-  if (b.id && a.external_id === b.id) return true;
-
-  // Similar name check (fuzzy)
-  const nameA = a.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const nameB = b.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (nameA.includes(nameB) || nameB.includes(nameA)) return true;
-
-  // Similar TSS check
-  if (a.expected_tss && b.expected_tss) {
-    const tssDiff = Math.abs(a.expected_tss - b.expected_tss);
-    if (tssDiff < 5) return true;
-  }
-
-  return false;
+/** The copy of a workout in another app, as its `also_planned_in` entry. */
+function copyOf(workout: PlannedWorkout, kept: PlannedWorkout): PlannedWorkoutCopy {
+  return {
+    source: workout.source,
+    id: workout.id,
+    name: workout.name,
+    ...(workout.description && workout.description !== kept.description ? { description: workout.description } : {}),
+  };
 }
 
 /**
  * Merge planned workouts from several sources, most authoritative first,
- * avoiding duplicates: a workout is kept unless it matches one already kept
- * from an earlier source.
+ * avoiding duplicates. A workout that's already in an earlier source is
+ * folded into that one's `also_planned_in`. Each workout pairs with at most
+ * one from each other source, the surest match first, so two sessions on
+ * one day never collapse into one.
  */
 export function mergePlannedWorkoutSources(sources: PlannedWorkout[][]): PlannedWorkout[] {
-  const merged: PlannedWorkout[] = [];
+  const groups: PlannedWorkout[][] = [];
   for (const source of sources) {
-    const earlier = [...merged];
-    for (const workout of source) {
-      if (!earlier.some((kept) => areWorkoutsSimilar(kept, workout))) merged.push(workout);
+    const pairs = groups.flatMap((group) =>
+      source.map((workout) => ({
+        group,
+        workout,
+        score: Math.max(...group.map((member) => workoutSimilarity(member, workout))),
+      }))
+    );
+    const taken = new Set<PlannedWorkout | PlannedWorkout[]>();
+    for (const { group, workout, score } of pairs.sort((a, b) => b.score - a.score)) {
+      if (score === 0 || taken.has(group) || taken.has(workout)) continue;
+      taken.add(group).add(workout);
+      group.push(workout);
     }
+    for (const workout of source) if (!taken.has(workout)) groups.push([workout]);
   }
-  return merged;
+  return groups.map(([kept, ...copies]) =>
+    copies.length > 0 ? { ...kept, also_planned_in: copies.map((copy) => copyOf(copy, kept)) } : kept
+  );
 }
 
 /**

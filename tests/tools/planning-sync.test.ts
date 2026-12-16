@@ -1251,6 +1251,56 @@ describe('PlanningTools sync operations', () => {
       expect(result.errors[0]).toContain('Failed to delete orphan');
       expect(result.orphans_deleted).toBe(0);
     });
+
+    describe('with Stride connected', () => {
+      const stride = { getPlannedWorkouts: vi.fn() };
+      const strideCopy: PlannedWorkout = {
+        id: 'act_2',
+        scheduled_for: '2024-12-18T08:00:00Z',
+        name: 'Interval Run 45min — 5x3min @ 5k pace',
+        sport: 'Running',
+        source: 'stride',
+      };
+
+      beforeEach(() => {
+        tools = new PlanningTools(mockIntervalsClient, mockTrainerRoadClient, stride as never);
+        vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trRuns);
+        vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([]);
+      });
+
+      it("doesn't offer to create a run that's already a Stride session", async () => {
+        stride.getPlannedWorkouts.mockResolvedValue([strideCopy]);
+
+        const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+
+        expect(result.runs_to_sync.map((r) => r.tr_uid)).toEqual(['tr-1']);
+        expect(result.runs_in_stride).toEqual([
+          { tr_uid: 'tr-2', tr_name: 'Interval Run', scheduled_for: '2024-12-18T09:00:00Z', stride_id: 'act_2', stride_name: strideCopy.name },
+        ]);
+      });
+
+      it('points out a run that is in Intervals.icu as well, without deleting it', async () => {
+        stride.getPlannedWorkouts.mockResolvedValue([strideCopy]);
+        vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
+          { id: 200, uid: 'u', name: 'Old name', start_date_local: '2024-12-18T00:00:00', type: 'Run', category: 'WORKOUT', external_id: 'tr-2' },
+        ]);
+
+        const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+
+        expect(result.runs_in_stride).toMatchObject([{ tr_uid: 'tr-2', icu_event_id: '200' }]);
+        expect(result.runs_to_update).toEqual([]);
+        expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+      });
+
+      it("warns that runs may already be in Stride when it can't be read", async () => {
+        stride.getPlannedWorkouts.mockRejectedValue(new Error('down'));
+
+        const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+
+        expect(result.runs_to_sync).toHaveLength(2);
+        expect(result.errors[0]).toContain("Stride couldn't be read");
+      });
+    });
   });
 
   describe('enhanced deduplication', () => {

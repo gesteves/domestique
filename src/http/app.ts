@@ -229,7 +229,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         return {
           intervals,
           whoop: registry.getWhoopClient(),
-          stampPlan: stride ? (activityId) => stampPlanIntervals(intervals, stride, activityId) : null,
+          stampPlan: stride ? (activityId) => stampPlanIntervals(intervals, stride, activityId, registry.getTrainerRoadClient()) : null,
           routines: routines.map(({ id, name, trigger, sports, waitForWhoop, quietHours, url, token }) => ({
             id,
             name,

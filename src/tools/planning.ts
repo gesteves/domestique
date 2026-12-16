@@ -12,7 +12,7 @@ import {
   parseWeightToKg,
   type LogActivitySport,
 } from '../utils/activity-input.js';
-import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, sportToActivityType } from '../utils/workout-utils.js';
+import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, mergePlannedWorkoutSources, sportToActivityType } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
@@ -816,6 +816,7 @@ export class PlanningTools {
   /**
    * Sync TrainerRoad running workouts to Intervals.icu.
    * Identifies TR runs that need syncing, updating, and orphaned Domestique workouts.
+   * Runs the athlete already has in Stride are left to Stride, so devices don't get them twice.
    */
   async syncTRRuns(params: {
     oldest?: string;
@@ -825,6 +826,7 @@ export class PlanningTools {
       tr_runs_found: 0,
       orphans_deleted: 0,
       runs_to_sync: [],
+      runs_in_stride: [],
       runs_to_update: [],
       deleted: [],
       updated: [],
@@ -869,9 +871,29 @@ export class PlanningTools {
         .map((d) => [d.external_id!, d])
     );
 
-    // 4. Categorize TR runs: new (need syncing) or changed (need updating)
+    // 4. Categorize TR runs: already in Stride, new (need syncing) or changed (need updating)
+    const strideCopies = await this.strideCopiesOf(trWorkouts, startDate, endDate, timezone).catch((e) => {
+      logWarn('PlanningTools', 'Error fetching Stride sessions for the TrainerRoad run sync', e);
+      result.errors.push(
+        "Stride couldn't be read, so some of these runs may already be planned there. Check with the athlete before creating them."
+      );
+      return new Map<string, PlannedWorkout>();
+    });
     for (const trRun of trRuns) {
       const existingIcu = icuByExternalId.get(trRun.id);
+      const strideCopy = strideCopies.get(trRun.id);
+
+      if (strideCopy) {
+        result.runs_in_stride.push({
+          tr_uid: trRun.id,
+          tr_name: trRun.name,
+          scheduled_for: trRun.scheduled_for,
+          stride_id: strideCopy.id,
+          stride_name: strideCopy.name,
+          ...(existingIcu ? { icu_event_id: String(existingIcu.id) } : {}),
+        });
+        continue;
+      }
 
       if (!existingIcu) {
         // No matching ICU workout - needs to be created
@@ -934,6 +956,22 @@ export class PlanningTools {
     }
 
     return result;
+  }
+
+  /** The Stride session of each TrainerRoad workout that's planned in both, by TrainerRoad ID. */
+  private async strideCopiesOf(
+    trWorkouts: PlannedWorkout[],
+    startDate: string,
+    endDate: string,
+    timezone: string
+  ): Promise<Map<string, PlannedWorkout>> {
+    const copies = new Map<string, PlannedWorkout>();
+    if (!this.stride) return copies;
+    const sessions = await this.stride.getPlannedWorkouts(startDate, endDate, timezone);
+    for (const workout of mergePlannedWorkoutSources([sessions, trWorkouts])) {
+      for (const copy of workout.also_planned_in ?? []) copies.set(copy.id, workout);
+    }
+    return copies;
   }
 
   /**
@@ -1176,7 +1214,7 @@ export class PlanningTools {
         throw new ToolInputError("from_plan needs Stride, which isn't connected");
       }
       await assertOwnActivity(this.intervals, activity_id);
-      const result = await stampPlanIntervals(this.intervals, this.stride, activity_id);
+      const result = await stampPlanIntervals(this.intervals, this.stride, activity_id, this.trainerroad);
       if (!result.ok) {
         throw new ToolInputError(`Couldn't take the intervals from the Stride plan: ${result.reason}`);
       }
