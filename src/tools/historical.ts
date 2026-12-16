@@ -581,7 +581,7 @@ export class HistoricalTools {
         ? this.intervals.getActivityPowerVsHR(params.activity_id, workout.activity_type ?? '')
         : Promise.resolve(undefined),
       stride && !workout.unavailable
-        ? plannedDetailsFor(stride, workout, timezone).catch((error) => {
+        ? plannedDetailsFor(stride, workout, timezone, this.trainerroad).catch((error) => {
             logWarn('HistoricalTools', `Couldn't read the Stride plan for activity ${params.activity_id}`, error);
             return null;
           })

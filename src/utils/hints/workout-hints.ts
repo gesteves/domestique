@@ -12,7 +12,6 @@ import type {
   DailySummary,
   WorkoutWithWhoop,
 } from '../../types/index.js';
-import { DOMESTIQUE_TAG, areWorkoutsSimilar } from '../workout-utils.js';
 
 /** Response type for upcoming activities (subset used by hints) */
 interface UpcomingActivitiesResponse {
@@ -20,33 +19,22 @@ interface UpcomingActivitiesResponse {
 }
 
 /**
- * Find TR runs that don't have matching ICU workouts with the domestique tag.
+ * Find TR runs that aren't in any other calendar. The lists are merged: a
+ * run that's also in Intervals.icu carries that copy, and one that's also in
+ * Stride is listed as the Stride session.
  */
 function findUnsyncedTRRuns(workouts: PlannedWorkout[]): PlannedWorkout[] {
-  // Find TR runs
-  const trRuns = workouts.filter(
-    (w) => w.source === 'trainerroad' && w.sport === 'Running'
+  return workouts.filter(
+    (w) =>
+      w.source === 'trainerroad' &&
+      w.sport === 'Running' &&
+      !w.also_planned_in?.some((copy) => copy.source === 'intervals.icu')
   );
-  if (trRuns.length === 0) return [];
-
-  // Find ICU workouts with domestique tag
-  const icuDomestiqueWorkouts = workouts.filter(
-    (w) => w.source === 'intervals.icu' && w.tags?.includes(DOMESTIQUE_TAG)
-  );
-
-  // Check which TR runs don't have a matching ICU workout
-  return trRuns.filter((trRun) => {
-    const hasMatchingIcu = icuDomestiqueWorkouts.some(
-      (icu) =>
-        icu.external_id === trRun.id || areWorkoutsSimilar(trRun, icu)
-    );
-    return !hasMatchingIcu;
-  });
 }
 
 /**
- * Shared message for TrainerRoad runs that have no Intervals.icu copy yet.
- * Returns undefined when every TR run is already synced.
+ * Shared message for TrainerRoad runs that have no Intervals.icu or Stride
+ * copy yet. Returns undefined when every TR run has one.
  */
 function unsyncedRunsHint(workouts: PlannedWorkout[]): string | undefined {
   const unsyncedRuns = findUnsyncedTRRuns(workouts);

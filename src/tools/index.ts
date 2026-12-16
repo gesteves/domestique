@@ -297,6 +297,7 @@ export class ToolRegistry {
   private intervalsClient: IntervalsClient;
   private whoopClient: WhoopClient | null;
   private strideClient: StrideClient | null;
+  private trainerroadClient: TrainerRoadClient | null;
   // Track optional client presence so registerTools can skip tools whose data
   // source isn't connected — better to hide a tool than register one that
   // returns empty results without explanation.
@@ -333,6 +334,7 @@ export class ToolRegistry {
       ? new GoogleTimezoneClient(config.googleTimezone)
       : null;
     this.hasWhoop = whoopClient !== null;
+    this.trainerroadClient = trainerroadClient;
     this.hasTrainerRoad = trainerroadClient !== null;
     this.hasGoogleWeather = googleWeatherClient !== null;
 
@@ -403,12 +405,17 @@ export class ToolRegistry {
     return this.intervalsClient;
   }
 
-  /** The shared Whoop client, or null when Whoop isn't configured. */
   /** The athlete's Stride client; null when they haven't connected Stride. */
   getStrideClient(): StrideClient | null {
     return this.strideClient;
   }
 
+  /** The athlete's TrainerRoad client; null without a calendar feed. */
+  getTrainerRoadClient(): TrainerRoadClient | null {
+    return this.trainerroadClient;
+  }
+
+  /** The shared Whoop client, or null when Whoop isn't configured. */
   getWhoopClient(): WhoopClient | null {
     return this.whoopClient;
   }
@@ -606,7 +613,7 @@ export class ToolRegistry {
     register({
       name: 'get_upcoming_activities',
       title: 'Upcoming Activities',
-      description: `Planned workouts and races in a future date range. Workouts are merged from Stride, TrainerRoad and Intervals.icu (on duplicates Stride wins, then TrainerRoad, because they carry more detail; Stride sessions are changed in Stride, not with this server's workout tools); races come from Stride (with its own A/B/C priority), Intervals.icu (single-discipline races, with native A/B/C priority) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — race \`description\` often carries the race priority (A/B/C) and course notes, so read it before recommending training adjustments. Also returns calendar annotations from Intervals.icu, Stride and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE}`,
+      description: `Planned workouts and races in a future date range. Workouts are merged from Stride, TrainerRoad and Intervals.icu (a workout in more than one is listed once, from Stride first, then TrainerRoad, because they carry more detail, with its copies in \`also_planned_in\`; Stride sessions are changed in Stride, not with this server's workout tools); races come from Stride (with its own A/B/C priority), Intervals.icu (single-discipline races, with native A/B/C priority) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — race \`description\` often carries the race priority (A/B/C) and course notes, so read it before recommending training adjustments. Also returns calendar annotations from Intervals.icu, Stride and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE}`,
       inputSchema: {
         oldest: z.string().optional().describe('Start date (defaults to today; e.g., "2024-01-01", "tomorrow")'),
         newest: z.string().optional().describe('End date (defaults to 7 days from start)'),
@@ -772,7 +779,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
       register({
         name: 'sync_trainerroad_runs',
         title: 'Sync TrainerRoad Runs',
-        description: `Reconciles TrainerRoad running workouts against the Intervals.icu calendar over a date range (defaults today through 30 days out). Runs only — TrainerRoad cycling and swimming are not synced. The response splits into \`runs_to_sync\` (new TR runs not yet on Intervals.icu — caller is expected to follow up by creating each as a structured running workout), \`runs_to_update\` (TR runs whose source has changed), and \`deleted\` (orphans whose TR source was removed, cleaned up automatically). When following up with \`create_workout\` for each entry, pass \`tr_name\` verbatim as the workout's \`name\` (case-sensitive, no decoration) so the completed activity can later be substring-matched to it. Call this when the user asks to sync TrainerRoad, before showing this week's plan, or when adjusting after a TR plan change.`,
+        description: `Reconciles TrainerRoad running workouts against the Intervals.icu calendar over a date range (defaults today through 30 days out). Runs only — TrainerRoad cycling and swimming are not synced. The response splits into \`runs_to_sync\` (new TR runs not yet on Intervals.icu — caller is expected to follow up by creating each as a structured running workout), \`runs_to_update\` (TR runs whose source has changed), \`runs_in_stride\` (TR runs the athlete already has as a Stride session, which Stride sends to Zwift and Garmin: don't create those), and \`deleted\` (orphans whose TR source was removed, cleaned up automatically). When following up with \`create_workout\` for each entry, pass \`tr_name\` verbatim as the workout's \`name\` (case-sensitive, no decoration) so the completed activity can later be substring-matched to it. Call this when the user asks to sync TrainerRoad, before showing this week's plan, or when adjusting after a TR plan change.`,
         inputSchema: {
           oldest: z.string().optional().describe('Start date (defaults to today)'),
           newest: z.string().optional().describe('End date (defaults to 30 days from start)'),

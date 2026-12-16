@@ -466,6 +466,17 @@ export interface PlannedWorkout {
   external_id?: string;
   /** The prescribed steps, when the plan source has them (Stride, on today's tools). */
   steps?: Array<PlannedStep | PlannedStepGroup>;
+  /** The same workout in the athlete's other calendars, folded into this one */
+  also_planned_in?: PlannedWorkoutCopy[];
+}
+
+/** A planned workout's copy in another calendar. */
+export interface PlannedWorkoutCopy {
+  source: PlannedWorkout['source'];
+  id: string;
+  name: string;
+  /** The copy's own description, when it differs */
+  description?: string;
 }
 
 /** One step of a planned workout, in the athlete's units. */
@@ -681,6 +692,16 @@ export interface SyncTRRunsResult {
     scheduled_for: string;
     expected_tss?: number;
     expected_duration?: string;
+  }>;
+  /** TR runs already planned in Stride, which sends them to the athlete's devices itself */
+  runs_in_stride: Array<{
+    tr_uid: string;
+    tr_name: string;
+    scheduled_for: string;
+    stride_id: string;
+    stride_name: string;
+    /** The run's Intervals.icu copy, when it has one too: devices get it twice */
+    icu_event_id?: string;
   }>;
   /** TR runs that need to be updated (LLM should use update_workout for each) */
   runs_to_update: Array<{
