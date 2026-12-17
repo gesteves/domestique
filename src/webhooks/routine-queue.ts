@@ -36,9 +36,6 @@ export const firedKey = (routineId: string | null, subject: string) =>
 /** Queue member for an Intervals.icu activity. */
 export const activityMember = (principalKey: string, activityId: string) => `icu:${principalKey}:${activityId}`;
 
-/** Once-only key for taking an activity's intervals from its Stride plan. */
-export const planStampedKey = (principalKey: string, activityId: string) => `stride:stamped:${principalKey}:${activityId}`;
-
 /** What a Whoop entry is for. */
 export type WhoopDailyKind = 'recovery' | 'sleep';
 
@@ -108,9 +105,6 @@ export interface QueuedRoutine {
   client: Pick<RoutineClient, 'fire'>;
 }
 
-/** What taking an activity's intervals from its Stride plan did. */
-export type PlanStampResult = { ok: true; intervals: unknown[]; method: string; session: { id: string } } | { ok: false; reason: string };
-
 /** What the routines of one athlete need. */
 export interface RoutineTarget {
   intervals: IntervalsClient;
@@ -119,13 +113,6 @@ export interface RoutineTarget {
    * Intervals.icu activity, the routines wait for Whoop to score the workout.
    */
   whoop?: Pick<WhoopClient, 'getWorkoutById' | 'getWorkouts' | 'getSleepById' | 'getRecoveryForCycle'> | null;
-  /**
-   * For an athlete with Stride: replaces an uploaded activity's intervals
-   * with the steps of the planned Stride session it carried out, before its
-   * routines start. Says what it did, or why it didn't.
-   */
-  stampPlan?: ((activityId: string) => Promise<PlanStampResult>) | null;
-  /** Their active routines; may be empty when they have Stride. */
   routines: QueuedRoutine[];
 }
 
@@ -304,19 +291,15 @@ export class RoutineQueue {
     return target && routines.length > 0 ? { target, routines } : null;
   }
 
-  /**
-   * An Intervals.icu activity: check it, take its intervals from its Stride
-   * plan, fire the routines that don't wait, wait for Whoop to score it,
-   * then fire the rest.
-   */
+  /** An Intervals.icu activity: check it, fire the routines that don't wait, wait for Whoop to score it, then fire the rest. */
   private async attemptActivity(entry: Extract<Entry, { kind: 'activity' }>, meta: RetryMeta): Promise<RetryOutcome> {
     const { principalKey, activityId } = entry;
-    const target = await this.deps.resolveTarget(principalKey);
-    const activityRoutines = target?.routines.filter((r) => r.trigger === 'activity_uploaded') ?? [];
-    if (!target || (activityRoutines.length === 0 && !target.stampPlan)) {
-      logInfo(SCOPE, `No activity routine or Stride for activity ${activityId}'s athlete — dropping`);
+    const found = await this.routinesFor(principalKey, 'activity_uploaded');
+    if (!found) {
+      logInfo(SCOPE, `No activity routine for activity ${activityId}'s athlete — dropping`);
       return 'drop';
     }
+    const { target } = found;
 
     let activity: OwnActivitySummary | null;
     try {
@@ -343,15 +326,9 @@ export class RoutineQueue {
       return 'drop';
     }
 
-    if (target.stampPlan) await this.stampFromPlan(target.stampPlan, principalKey, activityId);
-    if (activityRoutines.length === 0) {
-      logInfo(SCOPE, `No activity routine for activity ${activityId}'s athlete — done`);
-      return 'drop';
-    }
-
     // Matched on Intervals.icu's own type, so a task can take Zwift rides but not gravel rides.
     const sport = activity.intervalsType;
-    const routines = sport ? activityRoutines.filter((r) => r.sports.includes(sport)) : [];
+    const routines = sport ? found.routines.filter((r) => r.sports.includes(sport)) : [];
     if (routines.length === 0) {
       logInfo(SCOPE, `Activity ${activityId} is ${sport ?? 'unknown'}, a sport no routine runs for — dropping`);
       return 'drop';
@@ -379,34 +356,6 @@ export class RoutineQueue {
     }
 
     return this.fireAll(routines, { activityId }, message, entry.member, meta.firstSeenAt, target);
-  }
-
-  /**
-   * Replace the activity's intervals with the steps of its planned Stride
-   * session, once: before the routines start, so the analysis reads them.
-   * Best effort: a failure is logged and the routines start anyway.
-   */
-  private async stampFromPlan(
-    stampPlan: (activityId: string) => Promise<PlanStampResult>,
-    principalKey: string,
-    activityId: string
-  ): Promise<void> {
-    try {
-      const redis = await requireRedis();
-      const claimed = await redis.set(planStampedKey(principalKey, activityId), String(this.now()), {
-        condition: 'NX',
-        expiration: { type: 'EX', value: FIRED_TTL_SECONDS },
-      });
-      if (claimed === null) return;
-      const result = await stampPlan(activityId);
-      if (result.ok) {
-        logInfo(SCOPE, `Activity ${activityId}: set ${result.intervals.length} intervals from Stride session ${result.session.id} (by ${result.method})`);
-      } else {
-        logInfo(SCOPE, `Activity ${activityId}: no intervals from a Stride plan — ${result.reason}`);
-      }
-    } catch (error) {
-      logWarn(SCOPE, `Activity ${activityId}: couldn't take its intervals from the Stride plan`, error);
-    }
   }
 
   /**

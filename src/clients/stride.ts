@@ -111,16 +111,6 @@ export interface StrideActivityWorkout {
   segments: StrideSegment[];
 }
 
-/** One lap of a recording, as offsets from its start. */
-export interface StrideLap {
-  start_offset_seconds: number;
-  end_offset_seconds: number;
-  duration_seconds?: number;
-  distance_meters?: number;
-  /** The workout step the device was on, when the recording followed a workout. */
-  wkt_step_index?: number | null;
-}
-
 /** What Stride said about a completed session against its plan. */
 export interface StrideSessionReview {
   workout_compliance?: Record<string, unknown>;
@@ -287,23 +277,6 @@ export class StrideClient {
     }
     if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
     return (await this.listActivities(date, date)).find((session) => session.id === id) ?? null;
-  }
-
-  /**
-   * The laps of a session's recording, or null when Stride has no recording
-   * it may share (none yet, or one from Garmin).
-   */
-  async getActivityLaps(id: string): Promise<StrideLap[] | null> {
-    try {
-      const body = await this.request<{ segments?: { laps?: StrideLap[] } }>(`/activities/${encodeURIComponent(id)}/laps`, {
-        context: { operation: 'get Stride session laps', resource: `session ${id}` },
-        expected: [403, 404],
-      });
-      return body.segments?.laps ?? null;
-    } catch (error) {
-      if (error instanceof StrideApiError && (error.statusCode === 404 || error.code === 'garmin_data_withheld')) return null;
-      throw error;
-    }
   }
 
   /**
