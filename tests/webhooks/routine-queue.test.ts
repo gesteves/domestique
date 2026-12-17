@@ -12,7 +12,6 @@ import {
   activityMember,
   firedKey,
   metaKey,
-  planStampedKey,
   whoopMember,
   type QueuedRoutine,
 } from '../../src/webhooks/routine-queue.js';
@@ -688,83 +687,6 @@ describe('RoutineQueue', () => {
       expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
     });
   });
-  describe('intervals from the Stride plan', () => {
-    const stamped = { ok: true as const, intervals: [{}, {}], method: 'laps', session: { id: 'act_1' } };
-
-    it('sets them before the routines start, once', async () => {
-      const t = setup();
-      const order: string[] = [];
-      const stampPlan = vi.fn(async () => {
-        order.push('stamp');
-        return stamped;
-      });
-      t.routine.fire.mockImplementation(async () => {
-        order.push('fire');
-      });
-      const target = await t.resolveTarget('owner');
-      t.resolveTarget.mockResolvedValue({ ...target, stampPlan });
-
-      await t.queue.enqueueActivity('owner', 'i100');
-      await t.queue.sweep();
-      await t.queue.enqueueActivity('owner', 'i100');
-      await t.queue.sweep();
-
-      expect(stampPlan).toHaveBeenCalledExactlyOnceWith('i100');
-      expect(order).toEqual(['stamp', 'fire']);
-      expect(await redis.get(planStampedKey('owner', 'i100'))).not.toBeNull();
-    });
-
-    it('sets them for an athlete with Stride and no routine', async () => {
-      const t = setup();
-      const stampPlan = vi.fn(async () => stamped);
-      t.resolveTarget.mockResolvedValue({ intervals: t.intervals, whoop: null, routines: [], stampPlan });
-
-      await t.queue.enqueueActivity('user-2', 'i200');
-      await t.queue.sweep();
-
-      expect(stampPlan).toHaveBeenCalledExactlyOnceWith('i200');
-      expect(t.routine.fire).not.toHaveBeenCalled();
-      expect(await redis.zScore(PENDING_KEY, activityMember('user-2', 'i200'))).toBeNull();
-    });
-
-    it('starts the routines anyway when it fails or has no plan', async () => {
-      for (const stampPlan of [
-        vi.fn(async () => {
-          throw new Error('Stride is down');
-        }),
-        vi.fn(async () => ({ ok: false as const, reason: 'no planned Stride session matches this activity' })),
-      ]) {
-        redis.strings.clear();
-        redis.zsets.clear();
-        const t = setup();
-        const target = await t.resolveTarget('owner');
-        t.resolveTarget.mockResolvedValue({ ...target, stampPlan });
-
-        await t.queue.enqueueActivity('owner', 'i100');
-        await t.queue.sweep();
-
-        expect(stampPlan).toHaveBeenCalledOnce();
-        expect(t.routine.fire).toHaveBeenCalledOnce();
-      }
-    });
-
-    it("leaves an activity that isn't the athlete's own, or too old, alone", async () => {
-      const t = setup();
-      const stampPlan = vi.fn(async () => stamped);
-      const target = await t.resolveTarget('owner');
-      t.resolveTarget.mockResolvedValue({ ...target, stampPlan });
-      t.intervals.getOwnActivitySummary.mockResolvedValueOnce(null);
-      t.intervals.getOwnActivitySummary.mockResolvedValueOnce(icuActivity({ start_time: '2026-07-01T08:00:00-06:00' }));
-
-      await t.queue.enqueueActivity('owner', 'i100');
-      await t.queue.sweep();
-      await t.queue.enqueueActivity('owner', 'i101');
-      await t.queue.sweep();
-
-      expect(stampPlan).not.toHaveBeenCalled();
-    });
-  });
-
   describe('several routines', () => {
     function withRoutines(t: ReturnType<typeof setup>, routines: QueuedRoutine[]) {
       t.resolveTarget.mockResolvedValue({ whoop: t.whoop, intervals: t.intervals, routines });

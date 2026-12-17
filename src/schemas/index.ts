@@ -1478,8 +1478,6 @@ export const syncTrainerRoadRunsOutputSchema = {
 export const setWorkoutIntervalsOutputSchema = {
   activity_id: z.string().optional().describe('Intervals.icu activity ID that was updated'),
   intervals_set: z.number().optional().describe('Number of intervals set on the activity'),
-  planned_session: z.string().optional().describe('With from_plan: the name of the planned Stride session the intervals came from'),
-  timed_by: z.enum(['laps', 'durations']).optional().describe("With from_plan: how the steps were placed. laps: the recording's laps, one per step; durations: the steps' planned durations and distances laid end to end from the start"),
   intervals_icu_url: z.string().optional().describe('URL to view the activity in Intervals.icu'),
 } as const;
 

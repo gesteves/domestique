@@ -422,7 +422,7 @@ describe('per-athlete integrations', () => {
       expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i201']]);
     });
 
-    it('queues uploads from an athlete with Stride and no routine, so their intervals come from the plan', async () => {
+    it("doesn't queue uploads from an athlete with Stride and no routine", async () => {
       const { userId } = await signInFriend();
       await app.web.settings.saveStrideConnection(userId, 'usr_friend');
       app.web.invalidate(userId);
@@ -433,10 +433,8 @@ describe('per-athlete integrations', () => {
         body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type: 'ACTIVITY_UPLOADED', activity: { id: 'i200' } }] }),
       });
 
-      expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i200']]);
-      const target = await resolveTarget(userId);
-      expect(target?.routines).toEqual([]);
-      expect(target?.stampPlan).toEqual(expect.any(Function));
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
+      expect(await resolveTarget(userId)).toBeNull();
     });
 
     it('queues uploads from athletes who have a routine', async () => {
@@ -641,8 +639,8 @@ describe('per-athlete integrations', () => {
         [userId, 'effort_from_icu', 'i300'],
         [userId, 'effort_from_icu', 'i301'],
       ]);
-      // Only the upload goes to the routine queue, for its intervals.
-      expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i301']]);
+      // Without an upload routine, nothing goes to the routine queue.
+      expect(queue.enqueueActivity).not.toHaveBeenCalled();
     });
 
     it('syncs the thresholds on a Stride metric or an Intervals.icu sport settings change', async () => {

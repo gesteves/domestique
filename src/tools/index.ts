@@ -795,7 +795,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
     register({
       name: 'set_workout_intervals',
       title: 'Set Workout Intervals',
-      description: `Stamps interval boundaries onto a completed activity so Intervals.icu can recompute per-interval power, HR, cadence, TSS, etc. Each interval needs \`start_time\` and \`end_time\` as elapsed seconds from activity start, the same clock as the \`start_offset\` on intervals in the workout details (convert H:MM:SS first — e.g., "0:05:00" → 300), and a \`type\` of WORK or RECOVERY. Times are mapped onto the recording's samples server-side, so auto-pauses and non-1 Hz recording are handled. Infer type from the workout's own embedded \`power_zones\` (not current athlete sport settings, since FTP may have shifted): Zone 1 is typically RECOVERY, higher zones WORK, but use judgement (e.g., a Zone 2 effort right after a Zone 5 surge can read as recovery). \`replace_existing_intervals\` defaults to true (wipe and replace); pass false to merge with existing intervals. When Stride is connected, pass \`from_plan: true\` instead of \`intervals\` to take them from the activity's planned Stride session: one interval per step, labeled with the step's name, placed by the recording's laps when there's one per step, or else by the steps' durations and distances. Domestique already does this on upload, so use it to redo a workout or when the upload didn't get them.`,
+      description: `Stamps interval boundaries onto a completed activity so Intervals.icu can recompute per-interval power, HR, cadence, TSS, etc. Each interval needs \`start_time\` and \`end_time\` as elapsed seconds from activity start, the same clock as the \`start_offset\` on intervals in the workout details (convert H:MM:SS first — e.g., "0:05:00" → 300), and a \`type\` of WORK or RECOVERY. Times are mapped onto the recording's samples server-side, so auto-pauses and non-1 Hz recording are handled. Infer type from the workout's own embedded \`power_zones\` (not current athlete sport settings, since FTP may have shifted): Zone 1 is typically RECOVERY, higher zones WORK, but use judgement (e.g., a Zone 2 effort right after a Zone 5 surge can read as recovery). \`replace_existing_intervals\` defaults to true (wipe and replace); pass false to merge with existing intervals.`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID'),
         intervals: z
@@ -807,12 +807,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
               label: z.string().optional().describe('Optional interval label (e.g., "Warmup", "Interval 1")'),
             })
           )
-          .optional()
-          .describe('Array of intervals to set on the activity. Leave out with from_plan'),
-        from_plan: z
-          .boolean()
-          .optional()
-          .describe("Take the intervals from the activity's planned Stride session instead of passing them. Needs Stride connected"),
+          .describe('Array of intervals to set on the activity'),
         replace_existing_intervals: z
           .boolean()
           .optional()
@@ -822,13 +817,12 @@ Options for other categories are refused. Only enter values the athlete gave. En
       annotations: MODIFIES_EXTERNAL,
       handler: async (args: {
         activity_id: string;
-        intervals?: Array<{
+        intervals: Array<{
           start_time: number;
           end_time: number;
           type: 'WORK' | 'RECOVERY';
           label?: string;
         }>;
-        from_plan?: boolean;
         replace_existing_intervals?: boolean;
       }) => this.planningTools.setWorkoutIntervals(args),
     });

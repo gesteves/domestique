@@ -15,7 +15,6 @@ import { DEFAULT_ROUTINE_SPORTS, RoutineStore, type ActiveRoutine, type RoutineT
 import { RoutineManager } from '../users/routine-manager.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
-import { stampPlanIntervals } from '../utils/stride-plan.js';
 import { createStrideConnect, type StrideConnect } from './stride-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
@@ -220,16 +219,11 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         const athlete = await mode.athleteForKey(principalKey);
         if (!athlete) return null;
         const routines = await mode.routinesFor(athlete);
+        if (routines.length === 0) return null;
         const registry = await registryFor(athlete);
-        // Stride only joins in sign-in mode, where Intervals.icu's upload
-        // webhook brings the activities whose intervals it sets.
-        const stride = web ? registry.getStrideClient() : null;
-        if (routines.length === 0 && !stride) return null;
-        const intervals = registry.getIntervalsClient();
         return {
-          intervals,
+          intervals: registry.getIntervalsClient(),
           whoop: registry.getWhoopClient(),
-          stampPlan: stride ? (activityId) => stampPlanIntervals(intervals, stride, activityId, registry.getTrainerRoadClient()) : null,
           routines: routines.map(({ id, name, trigger, sports, waitForWhoop, quietHours, url, token }) => ({
             id,
             name,
@@ -370,11 +364,10 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     });
   }
 
-  // Intervals.icu webhook receiver (sign-in mode): ACTIVITY_UPLOADED takes
-  // the activity's intervals from its Stride plan and starts the athlete's
-  // activity routines; it and ACTIVITY_UPDATED copy RPE and feel to Stride,
-  // and SPORT_SETTINGS_UPDATED syncs the thresholds. Other event types are
-  // only logged.
+  // Intervals.icu webhook receiver (sign-in mode): ACTIVITY_UPLOADED starts
+  // the athlete's activity routines; it and ACTIVITY_UPDATED copy RPE and
+  // feel to Stride, and SPORT_SETTINGS_UPDATED syncs the thresholds. Other
+  // event types are only logged.
   let intervalsWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   if (config.intervalsWebhookSecret && web) {
     const { directory } = web;
@@ -404,13 +397,12 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           logInfo('IntervalsWebhook', `Ignoring athlete ${event.athlete_id}: not signed in or not invited`);
           return;
         }
-        const withStride = await strideLinked(principal);
-        if (withStride && strideSyncQueue) {
+        if (strideSyncQueue && (await strideLinked(principal))) {
           await strideSyncQueue.enqueue(principal.key, 'effort_from_icu', String(activityId));
           strideSyncQueue.kick();
         }
         if (event.type !== 'ACTIVITY_UPLOADED' || !queue) return;
-        if (!withStride && !(await hasRoutine(principal.key, 'activity_uploaded'))) return;
+        if (!(await hasRoutine(principal.key, 'activity_uploaded'))) return;
         await queue.enqueueActivity(principal.key, String(activityId));
         queue.kick();
       },
