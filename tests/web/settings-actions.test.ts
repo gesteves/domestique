@@ -18,7 +18,7 @@ vi.mock('../../src/web/session.js', () => ({
   currentViewer: async () => session.viewer,
 }));
 
-const garmin = vi.hoisted(() => ({ verifyGarminKey: vi.fn(), forgetGarminToken: vi.fn() }));
+const garmin = vi.hoisted(() => ({ forgetGarminToken: vi.fn() }));
 vi.mock('../../src/web/garmin-check.js', () => garmin);
 
 import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, setRoutinePaused } from '../../src/web/settings-actions.js';
@@ -120,24 +120,12 @@ describe('Garmin key', () => {
 
   it('asks for a key when the field is blank', async () => {
     expect(await saveGarminApiKey(INITIAL, form({ apiKey: '   ' }))).toEqual({ saved: false, error: 'Paste your Garmin API key.' });
-    expect(garmin.verifyGarminKey).not.toHaveBeenCalled();
-  });
-
-  it("doesn't save a key Garmin rejects, or one it couldn't check", async () => {
-    garmin.verifyGarminKey.mockResolvedValue('rejected');
-    expect((await saveGarminApiKey(INITIAL, form({ apiKey: 'bad' }))).error).toMatch(/Garmin didn't accept that key/);
-
-    garmin.verifyGarminKey.mockResolvedValue('unreachable');
-    expect((await saveGarminApiKey(INITIAL, form({ apiKey: 'key' }))).error).toMatch(/Couldn't reach Garmin Connect/);
-
     expect(settings.setGarminApiKey).not.toHaveBeenCalled();
   });
 
-  it('saves a trimmed key Garmin accepts, drops the old cached token, and rebuilds the tools', async () => {
-    garmin.verifyGarminKey.mockResolvedValue(null);
+  it('saves a trimmed key, drops the old cached token, and rebuilds the tools', async () => {
     expect(await saveGarminApiKey(INITIAL, form({ apiKey: '  good-key  ' }))).toEqual({ saved: true, error: null });
 
-    expect(garmin.verifyGarminKey).toHaveBeenCalledWith('good-key');
     expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', 'good-key');
     expect(garmin.forgetGarminToken).toHaveBeenCalledWith('u1');
     expect(session.web!.invalidate).toHaveBeenCalledWith('u1');

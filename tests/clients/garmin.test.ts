@@ -131,18 +131,9 @@ describe('GarminClient', () => {
       expect(error.message).toMatch(/GARMIN_PERSONAL_API_KEY/);
     });
 
-    it('verifyKey exchanges without caching, and throws on a rejected key', async () => {
-      mockFetch.mockResolvedValue(text(jwt()));
-      await client.verifyKey();
-      expect(redisSetJson).not.toHaveBeenCalled();
-
-      mockFetch.mockResolvedValue(text('', 401));
-      await expect(client.verifyKey()).rejects.toMatchObject({ category: 'authentication' });
-    });
-
     it('treats a network failure as retryable, not a rejected key', async () => {
       mockFetch.mockRejectedValue(new TypeError('fetch failed'));
-      await expect(client.verifyKey()).rejects.toMatchObject({ category: 'network', isRetryable: true });
+      await expect(client.getActivities('2026-11-21', '2026-11-22')).rejects.toMatchObject({ category: 'network', isRetryable: true });
     });
   });
 

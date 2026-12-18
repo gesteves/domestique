@@ -145,15 +145,6 @@ export class GarminClient {
   // Tokens
   // ============================================
 
-  /**
-   * Exchange the key for a token without touching the cache: confirms a key
-   * the athlete just pasted is good. Throws {@link GarminApiError.keyRejected}
-   * when Garmin refuses it.
-   */
-  async verifyKey(): Promise<void> {
-    await this.exchangeKey();
-  }
-
   /** Forget the cached token, e.g. after the athlete removes or replaces the key. */
   async clearCachedToken(): Promise<void> {
     this.memoryToken = null;

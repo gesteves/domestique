@@ -1,17 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const getActivities = vi.fn();
-const verifyKey = vi.fn();
 const clearCachedToken = vi.fn();
 vi.mock('../../src/clients/garmin.js', () => ({
   GarminClient: vi.fn(function () {
-    return { getActivities, verifyKey, clearCachedToken };
+    return { getActivities, clearCachedToken };
   }),
 }));
 
 import { GarminClient } from '../../src/clients/garmin.js';
 import { GarminApiError } from '../../src/errors/index.js';
-import { checkGarmin, forgetGarminToken, verifyGarminKey } from '../../src/web/garmin-check.js';
+import { checkGarmin, forgetGarminToken } from '../../src/web/garmin-check.js';
 
 const rejected = () => GarminApiError.keyRejected({ operation: 'exchange personal API key' }, 401);
 
@@ -50,23 +49,6 @@ describe('checkGarmin', () => {
 
     getActivities.mockRejectedValue(GarminApiError.networkError({ operation: 'fetch activities' }));
     expect(await checkGarmin('key', undefined)).toEqual({ ok: false, problem: 'unreachable' });
-  });
-});
-
-describe('verifyGarminKey', () => {
-  beforeEach(() => {
-    verifyKey.mockReset();
-  });
-
-  it('returns null for a key Garmin accepts, and the problem otherwise', async () => {
-    verifyKey.mockResolvedValue(undefined);
-    expect(await verifyGarminKey('good')).toBeNull();
-
-    verifyKey.mockRejectedValue(rejected());
-    expect(await verifyGarminKey('bad')).toBe('rejected');
-
-    verifyKey.mockRejectedValue(new Error('timed out'));
-    expect(await verifyGarminKey('slow')).toBe('unreachable');
   });
 });
 

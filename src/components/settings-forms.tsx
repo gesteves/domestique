@@ -43,10 +43,10 @@ export function TrainerRoadForm({ configured }: { configured: boolean }) {
 /** Where athletes create a Garmin Connect personal API key. */
 const GARMIN_KEY_PAGE = 'https://connect.garmin.com/app/settings/personalApiToken';
 
-/** Connect Garmin with a personal API key, or replace the saved one. */
+/** Save a Garmin personal API key, or replace the saved one. The row's status says whether Garmin accepts it. */
 export function GarminForm({ configured }: { configured: boolean }) {
   const [state, action, pending] = useActionState(saveGarminApiKey, INITIAL);
-  useDone(state, state.saved, configured ? 'API key replaced.' : 'Garmin connected.');
+  useDone(state, state.saved, 'API key saved.');
   const formId = useId();
   return (
     <>
@@ -70,7 +70,7 @@ export function GarminForm({ configured }: { configured: boolean }) {
           spellcheck={false}
         ></wa-input>
       </form>
-      <FormButtons formId={formId} label={configured ? 'Replace key' : 'Connect Garmin'} icon={configured ? undefined : 'plug'} pending={pending} />
+      <FormButtons formId={formId} label="Save key" pending={pending} />
     </>
   );
 }

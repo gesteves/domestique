@@ -119,14 +119,16 @@ export function Section({ id, title, description, children }: { id: string; titl
   );
 }
 
-export type Status = 'connected' | 'active' | 'paused' | 'off' | 'attention' | 'unavailable' | 'checking';
+export type Status = 'connected' | 'active' | 'paused' | 'off' | 'attention' | 'unverified' | 'invalid' | 'unavailable' | 'checking';
 
-const STATUS: Record<Status, { label: string; variant: 'success' | 'warning' | 'neutral'; icon?: IconName }> = {
+const STATUS: Record<Status, { label: string; variant: 'success' | 'warning' | 'danger' | 'neutral'; icon?: IconName }> = {
   connected: { label: 'Connected', variant: 'success', icon: 'circle-check' },
   active: { label: 'Active', variant: 'success', icon: 'circle-check' },
   paused: { label: 'Paused', variant: 'neutral', icon: 'circle-pause' },
   off: { label: 'Not connected', variant: 'neutral', icon: 'circle-dashed' },
   attention: { label: 'Needs attention', variant: 'warning', icon: 'triangle-exclamation' },
+  unverified: { label: 'Unverified', variant: 'warning', icon: 'triangle-exclamation' },
+  invalid: { label: 'Invalid', variant: 'danger', icon: 'circle-xmark' },
   unavailable: { label: 'Not available', variant: 'neutral', icon: 'ban' },
   checking: { label: 'Checking…', variant: 'neutral' },
 };

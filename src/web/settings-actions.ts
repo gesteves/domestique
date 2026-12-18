@@ -8,7 +8,7 @@ import { MAX_ROUTINES, type RoutineTrigger } from '../users/routines.js';
 import { RoutineManager, type TriggerProblem } from '../users/routine-manager.js';
 import { readRoutineForm } from './routine-form.js';
 import { isCalendarFeed } from './trainerroad-check.js';
-import { forgetGarminToken, verifyGarminKey } from './garmin-check.js';
+import { forgetGarminToken } from './garmin-check.js';
 import { redisScope } from '../users/directory.js';
 import { parseActivityId, runRoutineNow, type RoutineRunNow } from './routine-run.js';
 import { currentViewer, webServices } from './session.js';
@@ -58,19 +58,12 @@ export async function removeTrainerRoadCalendar(): Promise<void> {
   changed(web, viewer.principal.key);
 }
 
-/** Save the Garmin Connect personal API key, after checking Garmin accepts it. */
+/** Save the Garmin Connect personal API key. The settings page checks the saved key and shows its status. */
 export async function saveGarminApiKey(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
   const key = String(form.get('apiKey') ?? '').trim();
   if (!key) {
     return { saved: false, error: 'Paste your Garmin API key.' };
-  }
-  const problem = await verifyGarminKey(key);
-  if (problem === 'rejected') {
-    return { saved: false, error: "Garmin didn't accept that key. Copy it again, or create a new one in Garmin Connect." };
-  }
-  if (problem === 'unreachable') {
-    return { saved: false, error: "Couldn't reach Garmin Connect to check the key. Try again in a moment." };
   }
   await web.settings.setGarminApiKey(viewer.userId, key);
   await forgetGarminToken(redisScope(viewer.principal));
