@@ -58,24 +58,51 @@ export async function removeTrainerRoadCalendar(): Promise<void> {
   changed(web, viewer.principal.key);
 }
 
-/** Save the Garmin Connect personal API key, after checking Garmin accepts it. */
-export async function saveGarminApiKey(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
+export interface GarminFormState extends SettingsFormState {
+  /** Garmin couldn't be reached to check the key: offer to save it anyway. */
+  canSaveUnchecked: boolean;
+  /** The key was saved without checking it. */
+  unchecked: boolean;
+}
+
+/**
+ * Save the Garmin Connect personal API key, after checking Garmin accepts it.
+ * With `unchecked=1` (offered only when Garmin couldn't be reached), the key
+ * is saved without the check: Garmin shows a key once, so the athlete would
+ * otherwise have to keep it somewhere or create another. The settings page
+ * checks the saved key on every visit, and the tools use it as soon as
+ * Garmin answers.
+ */
+export async function saveGarminApiKey(_prev: GarminFormState, form: FormData): Promise<GarminFormState> {
   const { web, viewer } = await requireViewer();
   const key = String(form.get('apiKey') ?? '').trim();
   if (!key) {
-    return { saved: false, error: 'Paste your Garmin API key.' };
+    return { saved: false, error: 'Paste your Garmin API key.', canSaveUnchecked: false, unchecked: false };
   }
-  const problem = await verifyGarminKey(key);
-  if (problem === 'rejected') {
-    return { saved: false, error: "Garmin didn't accept that key. Copy it again, or create a new one in Garmin Connect." };
-  }
-  if (problem === 'unreachable') {
-    return { saved: false, error: "Couldn't reach Garmin Connect to check the key. Try again in a moment." };
+  const unchecked = form.get('unchecked') === '1';
+  if (!unchecked) {
+    const problem = await verifyGarminKey(key);
+    if (problem === 'rejected') {
+      return {
+        saved: false,
+        error: "Garmin didn't accept that key. Copy it again, or create a new one in Garmin Connect.",
+        canSaveUnchecked: false,
+        unchecked: false,
+      };
+    }
+    if (problem === 'unreachable') {
+      return {
+        saved: false,
+        error: "Couldn't reach Garmin Connect to check the key. Try again in a moment, or save it now and check it later.",
+        canSaveUnchecked: true,
+        unchecked: false,
+      };
+    }
   }
   await web.settings.setGarminApiKey(viewer.userId, key);
   await forgetGarminToken(redisScope(viewer.principal));
   changed(web, viewer.principal.key);
-  return { saved: true, error: null };
+  return { saved: true, error: null, canSaveUnchecked: false, unchecked };
 }
 
 /** Remove the Garmin API key. */

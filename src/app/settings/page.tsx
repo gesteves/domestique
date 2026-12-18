@@ -423,8 +423,8 @@ async function GarminRow({ apiKey, scope }: { apiKey: string; scope: string | un
       {!check.ok ? (
         rejected ? (
           <p>
-            Garmin no longer accepts your API key. It may have expired or been deleted. Create a new one in Garmin
-            Connect and replace it here.
+            Garmin doesn't accept your API key. It may have expired, been deleted or been mistyped. Create a new one
+            in Garmin Connect and replace it here.
           </p>
         ) : (
           <p>Couldn't reach Garmin Connect just now. Your key is saved.</p>

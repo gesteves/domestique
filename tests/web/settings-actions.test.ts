@@ -116,29 +116,60 @@ describe('admin actions', () => {
 });
 
 describe('Garmin key', () => {
-  const INITIAL = { saved: false, error: null };
+  const INITIAL = { saved: false, error: null, canSaveUnchecked: false, unchecked: false };
 
   it('asks for a key when the field is blank', async () => {
-    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '   ' }))).toEqual({ saved: false, error: 'Paste your Garmin API key.' });
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '   ' }))).toEqual({
+      saved: false,
+      error: 'Paste your Garmin API key.',
+      canSaveUnchecked: false,
+      unchecked: false,
+    });
     expect(garmin.verifyGarminKey).not.toHaveBeenCalled();
   });
 
-  it("doesn't save a key Garmin rejects, or one it couldn't check", async () => {
+  it("doesn't save a key Garmin rejects, and doesn't offer to save it unchecked", async () => {
     garmin.verifyGarminKey.mockResolvedValue('rejected');
-    expect((await saveGarminApiKey(INITIAL, form({ apiKey: 'bad' }))).error).toMatch(/Garmin didn't accept that key/);
+    const result = await saveGarminApiKey(INITIAL, form({ apiKey: 'bad' }));
+    expect(result.error).toMatch(/Garmin didn't accept that key/);
+    expect(result.canSaveUnchecked).toBe(false);
+    expect(settings.setGarminApiKey).not.toHaveBeenCalled();
+  });
 
+  it("offers to save a key it couldn't check, without saving it yet", async () => {
     garmin.verifyGarminKey.mockResolvedValue('unreachable');
-    expect((await saveGarminApiKey(INITIAL, form({ apiKey: 'key' }))).error).toMatch(/Couldn't reach Garmin Connect/);
-
+    const result = await saveGarminApiKey(INITIAL, form({ apiKey: 'key' }));
+    expect(result.error).toMatch(/Couldn't reach Garmin Connect/);
+    expect(result.canSaveUnchecked).toBe(true);
+    expect(result.saved).toBe(false);
     expect(settings.setGarminApiKey).not.toHaveBeenCalled();
   });
 
   it('saves a trimmed key Garmin accepts, drops the old cached token, and rebuilds the tools', async () => {
     garmin.verifyGarminKey.mockResolvedValue(null);
-    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '  good-key  ' }))).toEqual({ saved: true, error: null });
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '  good-key  ' }))).toEqual({
+      saved: true,
+      error: null,
+      canSaveUnchecked: false,
+      unchecked: false,
+    });
 
     expect(garmin.verifyGarminKey).toHaveBeenCalledWith('good-key');
     expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', 'good-key');
+    expect(garmin.forgetGarminToken).toHaveBeenCalledWith('u1');
+    expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
+  });
+
+  it('saves a key without checking it when asked', async () => {
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '  new-key  ', unchecked: '1' }))).toEqual({
+      saved: true,
+      error: null,
+      canSaveUnchecked: false,
+      unchecked: true,
+    });
+
+    expect(garmin.verifyGarminKey).not.toHaveBeenCalled();
+    expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', 'new-key');
     expect(garmin.forgetGarminToken).toHaveBeenCalledWith('u1');
     expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
   });
