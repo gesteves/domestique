@@ -1,11 +1,10 @@
 'use client';
 
-import { startTransition, useActionState, useId, type FormEvent } from 'react';
+import { useActionState, useId } from 'react';
 import {
   addWhoopFields,
   saveGarminApiKey,
   saveTrainerRoadCalendar,
-  type GarminFormState,
   type SettingsFormState,
   type WhoopFieldsFormState,
 } from '../web/settings-actions.js';
@@ -44,52 +43,15 @@ export function TrainerRoadForm({ configured }: { configured: boolean }) {
 /** Where athletes create a Garmin Connect personal API key. */
 const GARMIN_KEY_PAGE = 'https://connect.garmin.com/app/settings/personalApiToken';
 
-const GARMIN_INITIAL: GarminFormState = { error: null, saved: false, canSaveUnchecked: false, unchecked: false };
-
-/**
- * Connect Garmin with a personal API key, or replace the saved one. Garmin
- * shows a key only once, so the form keeps it after an error (a form
- * `action` would reset the field), and when Garmin can't be reached to check
- * it, offers to save it without checking.
- */
+/** Save a Garmin personal API key, or replace the saved one. The row's status says whether Garmin accepts it. */
 export function GarminForm({ configured }: { configured: boolean }) {
-  const [state, action, pending] = useActionState(saveGarminApiKey, GARMIN_INITIAL);
-  useDone(state, state.saved, () => {
-    if (state.unchecked) return 'Key saved. Domestique checks it when Garmin Connect is back.';
-    return configured ? 'API key replaced.' : 'Garmin connected.';
-  });
+  const [state, action, pending] = useActionState(saveGarminApiKey, INITIAL);
+  useDone(state, state.saved, 'API key saved.');
   const formId = useId();
-
-  const send = (form: HTMLFormElement, unchecked: boolean) => {
-    const data = new FormData(form);
-    if (unchecked) data.set('unchecked', '1');
-    startTransition(() => action(data));
-  };
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    send(event.currentTarget, false);
-  };
-  const saveUnchecked = () => {
-    const form = document.getElementById(formId);
-    if (form instanceof HTMLFormElement && form.reportValidity()) send(form, true);
-  };
-
   return (
     <>
-      <form id={formId} onSubmit={submit} className="space-y-4">
-        {state.error &&
-          (state.canSaveUnchecked ? (
-            <Notice tone="warn">
-              <div className="space-y-3">
-                <p>{state.error}</p>
-                <Button size="s" loading={pending} onClick={saveUnchecked}>
-                  Save without checking
-                </Button>
-              </div>
-            </Notice>
-          ) : (
-            <Notice tone="error">{state.error}</Notice>
-          ))}
+      <form id={formId} action={action} className="space-y-4">
+        {state.error && <Notice tone="error">{state.error}</Notice>}
         <p className="text-muted">
           Create a key on the{' '}
           <a href={GARMIN_KEY_PAGE} target="_blank" rel="noreferrer" className="underline">
@@ -108,7 +70,7 @@ export function GarminForm({ configured }: { configured: boolean }) {
           spellcheck={false}
         ></wa-input>
       </form>
-      <FormButtons formId={formId} label={configured ? 'Replace key' : 'Connect Garmin'} icon={configured ? undefined : 'plug'} pending={pending} />
+      <FormButtons formId={formId} label="Save key" pending={pending} />
     </>
   );
 }

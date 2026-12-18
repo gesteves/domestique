@@ -63,23 +63,6 @@ export async function checkGarmin(apiKey: string, tokenScope: string | undefined
   }
 }
 
-/**
- * Whether Garmin accepts a key the athlete just pasted, by exchanging it for
- * a token. Returns null when it does.
- */
-export async function verifyGarminKey(apiKey: string): Promise<GarminKeyProblem | null> {
-  try {
-    await withTimeout(new GarminClient({ apiKey }).verifyKey());
-    return null;
-  } catch (error) {
-    const problem = problemOf(error);
-    if (problem === 'unreachable') {
-      logWarn('Settings', `Garmin key check failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    return problem;
-  }
-}
-
 /** Drop the athlete's cached Garmin token after their key is replaced or removed. */
 export async function forgetGarminToken(tokenScope: string | undefined): Promise<void> {
   await new GarminClient({ apiKey: '', tokenScope }).clearCachedToken();

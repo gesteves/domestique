@@ -419,15 +419,15 @@ async function GarminRow({ apiKey, scope }: { apiKey: string; scope: string | un
   const check = await checkGarmin(apiKey, scope);
   const rejected = !check.ok && check.problem === 'rejected';
   return (
-    <ServiceRow id="svc-garmin" name="Garmin" status={check.ok ? 'connected' : 'attention'}>
+    <ServiceRow id="svc-garmin" name="Garmin" status={check.ok ? 'connected' : rejected ? 'invalid' : 'unverified'}>
       {!check.ok ? (
         rejected ? (
           <p>
-            Garmin doesn't accept your API key. It may have expired, been deleted or been mistyped. Create a new one
-            in Garmin Connect and replace it here.
+            Garmin doesn't accept this key. It may have expired or been deleted, or it wasn't copied in full. Create a
+            new one in Garmin Connect, then replace it here.
           </p>
         ) : (
-          <p>Couldn't reach Garmin Connect just now. Your key is saved.</p>
+          <p>Your key is saved, but Garmin Connect couldn't be reached to check it. Reload this page to check again.</p>
         )
       ) : check.latest ? (
         <p>
