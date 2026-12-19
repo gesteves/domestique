@@ -10,7 +10,7 @@ vi.mock('../../src/clients/trainerroad.js');
 // against the now-removed `workout_doc` input) keep working unchanged when the
 // input field is renamed to `structure`.
 const mockGenerateWorkoutDoc = vi.fn(
-  async ({ structure }: { sport: 'cycling' | 'running'; structure: string }) => structure
+  async ({ structure }: { sport: 'cycling' | 'running' | 'swimming'; structure: string }) => structure
 );
 vi.mock('../../src/utils/workout-generator.js', () => ({
   generateWorkoutDoc: (...args: Parameters<typeof mockGenerateWorkoutDoc>) =>
@@ -775,7 +775,7 @@ describe('PlanningTools updateWorkout', () => {
     });
   });
 
-  describe('swim workouts (no parsed prose boundary)', () => {
+  describe('swim workouts', () => {
     const swimEvent = {
       id: 300,
       uid: 'uid-300',
@@ -785,32 +785,91 @@ describe('PlanningTools updateWorkout', () => {
       category: 'WORKOUT',
       tags: ['domestique'],
       description: 'Old notes\n\n400 warmup\n8x100 @ CSS',
+      // With no steps to read, Intervals.icu can report all the text as prose.
+      workout_doc: { description: 'Old notes\n\n400 warmup\n8x100 @ CSS' },
     };
+    const form = 'Main Set\n10 × 100 freestyle at CSS pace on 15s rest';
 
-    it('refuses a description-only update rather than duplicating the old description', async () => {
+    beforeEach(() => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(swimEvent);
-      await expect(tools.updateWorkout({ event_id: '300', description: 'New notes' })).rejects.toThrow(
-        'pass both `description` and `structure`'
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(swimEvent);
+    });
+
+    it('replaces all of the text with the new FORM text', async () => {
+      const result = await tools.updateWorkout({ event_id: '300', structure: form });
+
+      expect(mockGenerateWorkoutDoc).toHaveBeenCalledWith({ sport: 'swimming', structure: form });
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('300', expect.objectContaining({ description: form }));
+      expect(result.workout_doc).toBe(form);
+      expect(result.planned).toEqual({ distance: '1000 m/yd' });
+    });
+
+    it.each([
+      ['alone', undefined],
+      ['with a structure', form],
+    ])('refuses a description %s', async (_name, structure) => {
+      await expect(tools.updateWorkout({ event_id: '300', description: 'New notes', structure })).rejects.toThrow(
+        "don't take a `description`"
+      );
+      expect(mockGenerateWorkoutDoc).not.toHaveBeenCalled();
+      expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
+    });
+
+    it("changes nothing when FORM couldn't import the new text", async () => {
+      await expect(tools.updateWorkout({ event_id: '300', structure: 'Main Set\n20 min easy' })).rejects.toThrow(
+        "can't be imported into FORM"
       );
       expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
     });
 
-    it('refuses a structure-only update rather than dropping the old description', async () => {
-      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(swimEvent);
-      await expect(tools.updateWorkout({ event_id: '300', structure: '10x100 @ CSS' })).rejects.toThrow(
-        'pass both `description` and `structure`'
-      );
+    it('leaves the text alone when only other fields change', async () => {
+      const result = await tools.updateWorkout({ event_id: '300', name: 'Renamed' });
+
+      expect(vi.mocked(mockIntervalsClient.updateEvent).mock.calls[0][1]).not.toHaveProperty('description');
+      expect(result.workout_doc).toBe(swimEvent.description);
+      expect(result.planned).toBeUndefined();
     });
 
-    it('accepts description and structure together', async () => {
-      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(swimEvent);
-      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ ...swimEvent, name: 'CSS swim' });
+    it("drops a run's prose when the workout becomes a swim", async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
+        ...swimEvent,
+        type: 'Run',
+        description: 'Easy day\n\n- 30m 6:00/km Pace',
+        workout_doc: { description: 'Easy day', steps: [{ duration: 1800 }] },
+      });
 
-      await tools.updateWorkout({ event_id: '300', description: 'New notes', structure: '10x100 @ CSS' });
+      await tools.updateWorkout({ event_id: '300', type: 'Swim', structure: form });
+
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('300', expect.objectContaining({ description: form }));
+    });
+
+    it("doesn't carry the swim text over when the workout becomes a run", async () => {
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({
+        ...swimEvent,
+        type: 'Run',
+        workout_doc: { steps: [{ duration: 1800 }] },
+      });
+
+      await tools.updateWorkout({ event_id: '300', type: 'Run', structure: '- 30m 6:00/km Pace' });
 
       expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
         '300',
-        expect.objectContaining({ description: 'New notes\n\n10x100 @ CSS' })
+        expect.objectContaining({ description: '- 30m 6:00/km Pace' })
+      );
+    });
+
+    it("keeps the steps of a swim written in Intervals.icu's syntax when its description changes", async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
+        ...swimEvent,
+        description: 'Old notes\n\n- 0.4km Z2 Pace',
+        workout_doc: { description: 'Old notes', steps: [{ distance: 400 }] },
+      });
+
+      await tools.updateWorkout({ event_id: '300', description: 'New notes' });
+
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
+        '300',
+        expect.objectContaining({ description: 'New notes\n\n- 0.4km Z2 Pace' })
       );
     });
   });

@@ -122,6 +122,18 @@ describe('generateWorkoutDoc', () => {
     expect(system).not.toMatch(/Cycling Workout Syntax/i);
   });
 
+  it('selects the FORM system prompt for swimming', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test';
+    mockParse.mockResolvedValueOnce({ parsed_output: { workout_doc: 'x' } });
+    const { generateWorkoutDoc } = await loadModule();
+
+    await generateWorkoutDoc({ sport: 'swimming', structure: 'go' });
+
+    const system = mockParse.mock.calls[0][0].system as string;
+    expect(system).toMatch(/FORM Workout Syntax/i);
+    expect(system).not.toMatch(/Running Workout Syntax/i);
+  });
+
   it('throws when parsed_output is missing workout_doc', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-test';
     mockParse.mockResolvedValueOnce({ parsed_output: { workout_doc: '   ' } });
