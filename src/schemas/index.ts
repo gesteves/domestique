@@ -112,6 +112,17 @@ const WorkoutIntervalZ = z.object({
   average_cadence: z.string().optional().describe('Average cadence during this interval'),
   stride_length: z.string().optional().describe('Average stride length during this interval (running)'),
   average_speed: z.string().optional().describe('Average speed during this interval'),
+  average_pace: z.string().optional().describe('Average pace during this interval (running, walking, hiking, swimming)'),
+  by_third: z
+    .object({
+      power: z.array(z.string()).optional(),
+      heart_rate: z.array(z.string()).optional(),
+      cadence: z.array(z.string()).optional(),
+      pace: z.array(z.string()).optional(),
+    })
+    .optional()
+    .describe('Averages over the first, middle and last third of this interval (90 seconds or longer). Shows changes the interval average hides, such as cadence dropping while a smart trainer holds the power'),
+  end_hr: z.string().optional().describe('Heart rate over the last 10 seconds of this interval (90 seconds or longer); on a recovery, how far heart rate came down'),
   elevation_gain: z.string().optional().describe('Elevation gain during this interval'),
   average_gradient: z.string().optional().describe('Average gradient'),
   wbal_start: z.string().optional().describe("W'bal at interval start; remaining anaerobic capacity"),
@@ -136,6 +147,7 @@ const IntervalGroupZ = z.object({
   average_hr: z.string().optional().describe('Average heart rate across all repetitions in this group'),
   average_cadence: z.string().optional().describe('Average cadence across all repetitions in this group'),
   average_speed: z.string().optional().describe('Average speed across all repetitions in this group'),
+  average_pace: z.string().optional().describe('Average pace across all repetitions in this group (running, walking, hiking, swimming)'),
   distance: z.string().optional().describe('Total distance covered across all repetitions in this group'),
   duration: z.string().optional().describe('Total duration across all repetitions in this group'),
   elevation_gain: z.string().optional().describe('Total elevation gain across all repetitions in this group'),
