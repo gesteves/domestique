@@ -68,7 +68,6 @@ import {
   formatLength,
   formatEnergy,
   formatEnergyKJ,
-  formatCadence,
   isStepLikeActivity,
   roundTo,
   formatMass,
@@ -108,6 +107,8 @@ import { logApiCall, logWarn } from '../utils/logger.js';
 import { WHOOP_FIELD_CODES } from '../webhooks/whoop-fields.js';
 import { memoize } from '../utils/memo.js';
 import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js';
+import { formatRecordedCadence } from '../utils/recorded-cadence.js';
+import { formatAveragePace, intervalProgression } from '../utils/interval-progression.js';
 import { subDays, format, parseISO } from 'date-fns';
 import { fromZonedTime } from 'date-fns-tz';
 
@@ -254,7 +255,8 @@ export interface CustomFieldDefinition {
 
 /**
  * Activity custom fields Domestique already emits under their own names
- * (FORM swim scores, carb intake rate); left out of `custom_fields`.
+ * (FORM swim scores), or works out itself (`CarbIntakeRate`, which goes stale
+ * when carbs are added after the upload); left out of `custom_fields`.
  */
 const MAPPED_ACTIVITY_CUSTOM_FIELDS = new Set([
   'FormScore',
@@ -265,6 +267,12 @@ const MAPPED_ACTIVITY_CUSTOM_FIELDS = new Set([
   'FormIntervalPacing',
   'CarbIntakeRate',
 ]);
+
+/** Carbs eaten per hour, e.g. "75 g/h"; undefined when the intake or duration isn't recorded. */
+function formatCarbIntakeRate(grams: number | null | undefined, seconds: number | null | undefined): string | undefined {
+  if (grams == null || !seconds) return undefined;
+  return `${Math.round(grams / (seconds / 3600))} g/h`;
+}
 
 /** Response of GET /activity/{id}/power-vs-hr (fields used here). */
 interface IntervalsPowerVsHRPlot {
@@ -582,11 +590,6 @@ interface IntervalsActivity {
   FormTimeToNeutral?: number; // Time spent returning head to neutral after inhaling, vs the swimmer's 5-swim average
   FormSetPacing?: number; // Pacing consistency within a set
   FormIntervalPacing?: number; // Pacing consistency within an interval
-
-  // Carb intake rate (g/h), computed by an Intervals.icu custom field as
-  // carbs_ingested / (elapsed_time / 3600). Null when intake or elapsed time
-  // isn't recorded.
-  CarbIntakeRate?: number;
 }
 
 interface IntervalsWellness {
@@ -1999,7 +2002,9 @@ export class IntervalsClient {
       '/intervals'
     );
 
-    // Fetch heat strain and temperature stream data if available
+    // Fetch the streams behind the per-interval heat, temperature and by-third
+    // values, if available
+    let streams: RawActivityStream[] = [];
     let heatStreamData: { time: number[]; heat_strain_index: number[] } | null = null;
     let tempStreamData: { time: number[]; temp: number[] } | null = null;
     try {
@@ -2007,15 +2012,16 @@ export class IntervalsClient {
         type: string;
         data: number[];
       }
-      const streams = await this.fetchActivity<StreamData[]>(
+      const fetched = await this.fetchActivity<StreamData[]>(
         activityId,
-        '/streams?types=heat_strain_index&types=time&types=temp'
+        '/streams?types=heat_strain_index&types=time&types=temp&types=watts&types=heartrate&types=cadence&types=velocity_smooth'
       );
 
-      heatStreamData = parseHeatStrainStreams(streams);
-      tempStreamData = parseTemperatureStreams(streams);
+      heatStreamData = parseHeatStrainStreams(fetched);
+      tempStreamData = parseTemperatureStreams(fetched);
+      if (Array.isArray(fetched)) streams = fetched;
     } catch (error) {
-      // Heat strain or temperature data may not be available for this activity
+      // Streams may not be available for this activity
     }
 
     // Only fetch the activity when the caller didn't tell us the type.
@@ -2034,9 +2040,10 @@ export class IntervalsClient {
       }
     }
 
-    const intervals = (response.icu_intervals || []).map((i) =>
-      this.normalizeInterval(i, resolvedActivityType, resolvedPoolLength, heatStreamData, tempStreamData)
-    );
+    const intervals = (response.icu_intervals || []).map((i) => ({
+      ...this.normalizeInterval(i, resolvedActivityType, resolvedPoolLength, heatStreamData, tempStreamData),
+      ...intervalProgression(streams, i.start_time, i.end_time, resolvedActivityType),
+    }));
     const groups = (response.icu_groups || []).map((g) =>
       this.normalizeIntervalGroup(g, resolvedActivityType, resolvedPoolLength)
     );
@@ -2361,7 +2368,7 @@ export class IntervalsClient {
 
       // Cadence/stride
       average_cadence:
-        raw.average_cadence != null ? formatCadence(raw.average_cadence, activityType) : undefined,
+        raw.average_cadence != null ? formatRecordedCadence(raw.average_cadence, activityType) : undefined,
       stride_length:
         raw.average_stride != null && isStepLikeActivity(activityType)
           ? (isSwim ? formatStrokeLength(raw.average_stride, poolLengthM) : formatStride(raw.average_stride))
@@ -2369,6 +2376,7 @@ export class IntervalsClient {
 
       // Speed (m/s → km/h)
       average_speed: speedKph != null ? formatSpeed(speedKph) : undefined,
+      average_pace: formatAveragePace(raw.average_speed, activityType),
 
       // Elevation
       elevation_gain: elevationGain != null ? formatLength(elevationGain) : undefined,
@@ -2407,8 +2415,9 @@ export class IntervalsClient {
       average_power: raw.average_watts != null ? formatPower(raw.average_watts) : undefined,
       average_hr: raw.average_heartrate ? formatHR(raw.average_heartrate) : undefined,
       average_cadence:
-        raw.average_cadence != null ? formatCadence(raw.average_cadence, activityType) : undefined,
+        raw.average_cadence != null ? formatRecordedCadence(raw.average_cadence, activityType) : undefined,
       average_speed: speedKph != null ? formatSpeed(speedKph) : undefined,
+      average_pace: formatAveragePace(raw.average_speed, activityType),
       distance: distanceKm != null ? formatDistance(distanceKm, isSwim, poolLengthM) : undefined,
       duration: raw.moving_time != null ? formatDuration(raw.moving_time) : undefined,
       elevation_gain: elevationGain != null ? formatLength(elevationGain) : undefined,
@@ -3214,7 +3223,7 @@ export class IntervalsClient {
       power_hr_z2_time:
         activity.icu_power_hr_z2_mins != null ? formatDuration(activity.icu_power_hr_z2_mins * 60) : undefined,
       cadence_z2:
-        activity.icu_cadence_z2 != null ? formatCadence(activity.icu_cadence_z2, activityType) : undefined,
+        activity.icu_cadence_z2 != null ? formatRecordedCadence(activity.icu_cadence_z2, activityType) : undefined,
 
       // Speed, pace, cadence, stride
       average_speed: avgSpeedKph != null ? formatSpeed(avgSpeedKph) : undefined,
@@ -3222,9 +3231,9 @@ export class IntervalsClient {
       gap: gapSecPerKm != null ? formatPace(gapSecPerKm, isSwim) : undefined,
       threshold_pace: thresholdPaceHuman,
       average_cadence:
-        activity.average_cadence != null ? formatCadence(activity.average_cadence, activityType) : undefined,
+        activity.average_cadence != null ? formatRecordedCadence(activity.average_cadence, activityType) : undefined,
       max_cadence:
-        activity.max_cadence != null ? formatCadence(activity.max_cadence, activityType) : undefined,
+        activity.max_cadence != null ? formatRecordedCadence(activity.max_cadence, activityType) : undefined,
       // For swims the value is per-stroke distance; the unit follows the pool.
       average_stride: activity.average_stride != null && isStepLikeActivity(activityType)
         ? (isSwim ? formatStrokeLength(activity.average_stride, poolLengthM) : formatStride(activity.average_stride))
@@ -3277,9 +3286,7 @@ export class IntervalsClient {
       // Fueling
       carbs_used: activity.carbs_used != null ? formatMass(activity.carbs_used) : undefined,
       carbs_intake: activity.carbs_ingested != null ? formatMass(activity.carbs_ingested) : undefined,
-      carb_intake_rate: activity.CarbIntakeRate != null
-        ? `${Math.round(activity.CarbIntakeRate)} g/h`
-        : undefined,
+      carb_intake_rate: formatCarbIntakeRate(activity.carbs_ingested, activity.elapsed_time ?? activity.moving_time),
 
       // Athlete state at the time of the activity
       ctl_at_activity: roundTo(ctlAtActivity, 1),
@@ -4036,7 +4043,7 @@ export class IntervalsClient {
       power_hr_second_half: roundTo(plot.powerHrSecond, 2),
       decoupling: plot.decoupling != null ? formatPercent(plot.decoupling, 1) : undefined,
       power_hr_z2: roundTo(plot.powerHrZ2, 2),
-      cadence_z2: plot.avgCadenceZ2 != null ? formatCadence(plot.avgCadenceZ2, activityType) : undefined,
+      cadence_z2: plot.avgCadenceZ2 != null ? formatRecordedCadence(plot.avgCadenceZ2, activityType) : undefined,
       hr_lag: plot.hrLag != null ? withUnit(plot.hrLag, 's') : undefined,
       warmup_excluded: plot.warmup ? formatDuration(plot.warmup) : undefined,
       cooldown_excluded: plot.cooldown ? formatDuration(plot.cooldown) : undefined,

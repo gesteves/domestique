@@ -105,7 +105,7 @@ export interface NormalizedWorkout {
   max_wbal_depletion?: string; // Largest W' balance drop, e.g. "14 kJ"
   carbs_used?: string; // e.g., "180 g"
   carbs_intake?: string;
-  carb_intake_rate?: string; // e.g., "75 g/h"; sourced from the Intervals.icu CarbIntakeRate custom field
+  carb_intake_rate?: string; // e.g., "75 g/h"; carbs_intake over the elapsed time
 
   // Athlete metrics at time of activity
   weight?: string; // e.g., "74.5 kg"
@@ -1338,6 +1338,11 @@ export interface WorkoutInterval {
 
   // Speed
   average_speed?: string; // e.g., "32.5 km/h"
+  average_pace?: string; // Runs, walks, hikes and swims, e.g., "4:14/km"
+
+  // How the interval progressed (90 seconds or longer)
+  by_third?: IntervalThirds;
+  end_hr?: string; // Average over the last 10 seconds
 
   // Elevation
   elevation_gain?: string; // e.g., "45 m"
@@ -1363,6 +1368,14 @@ export interface WorkoutInterval {
   end_ambient_temperature?: string;
 }
 
+/** Averages over the first, middle and last third of an interval. */
+export interface IntervalThirds {
+  power?: string[]; // e.g., ["315 W", "311 W", "310 W"]
+  heart_rate?: string[];
+  cadence?: string[];
+  pace?: string[]; // Runs, walks, hikes and swims
+}
+
 export interface IntervalGroup {
   id: string; // e.g., "56s@314w91rpm" - human-readable summary
   count: number;
@@ -1370,6 +1383,7 @@ export interface IntervalGroup {
   average_hr?: string;
   average_cadence?: string;
   average_speed?: string; // e.g., "32.5 km/h"
+  average_pace?: string; // Runs, walks, hikes and swims, e.g., "4:14/km"
   distance?: string; // e.g., "1.2 km"
   duration?: string; // e.g., "0:00:56"
   elevation_gain?: string; // e.g., "45 m"

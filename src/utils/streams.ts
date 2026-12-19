@@ -8,6 +8,7 @@
 import { ToolInputError } from '../errors/index.js';
 import { getCurrentUnitPreferences } from './unit-context.js';
 import { isStepLikeActivity } from './format-units.js';
+import { recordedCadence } from './recorded-cadence.js';
 
 const KM_TO_MILES = 0.621371192;
 const METERS_TO_FEET = 3.2808399;
@@ -215,7 +216,7 @@ export function buildChannelOutputs(
       return [{
         name: 'cadence',
         unit: isStepLikeActivity(activityType) ? 'spm' : 'rpm',
-        values: mean().map((v) => round(v, 0)),
+        values: mean().map((v) => round(v == null ? null : recordedCadence(v, activityType), 0)),
       }];
     case 'speed': {
       const factor = imperial ? 3.6 * KM_TO_MILES : 3.6;

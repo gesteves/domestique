@@ -457,18 +457,19 @@ describe('IntervalsClient', () => {
       expect(result[0].zwift_url).toBeUndefined();
     });
 
-    it('formats carb_intake_rate as g/h from the CarbIntakeRate custom field', async () => {
+    it('works out carb_intake_rate from the carbs eaten, not the CarbIntakeRate custom field, which can be stale', async () => {
       const fueledActivity = [{
         id: 'fueled1',
         start_date_local: '2024-12-14T08:00:00',
         start_date: '2024-12-14T15:00:00Z',
         type: 'Ride',
         name: 'Long Ride',
-        moving_time: 7200,
+        moving_time: 6900,
+        elapsed_time: 7200,
         distance: 60000,
         carbs_used: 600,
         carbs_ingested: 150,
-        CarbIntakeRate: 74.6,
+        CarbIntakeRate: 0,
       }];
 
       mockFetch
@@ -480,8 +481,8 @@ describe('IntervalsClient', () => {
       expect(result[0].carb_intake_rate).toBe('75 g/h');
     });
 
-    it('omits carb_intake_rate when the CarbIntakeRate custom field is absent', async () => {
-      // mockActivities[0] has no CarbIntakeRate
+    it('omits carb_intake_rate when no carbs are recorded', async () => {
+      // mockActivities[0] has no carbs_ingested
       mockFetch
         .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(mockActivities) })
         .mockResolvedValue({ ok: true, json: () => Promise.resolve(mockSportSettings) });
