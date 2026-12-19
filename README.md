@@ -47,7 +47,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `get_upcoming_activities` - Planned workouts (Stride, TrainerRoad and Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
 
 ### Workout Management
-- `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description; swims are written as text to paste into the FORM app.
+- `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description; swims are written as text to paste into the FORM app, and workouts without a name get one in a consistent format.
 - `update_workout` - Update a planned workout on the Intervals.icu calendar.
 - `delete_workout` - Delete a planned workout from the Intervals.icu calendar.
 - `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans, and skipping runs already planned in Stride.
@@ -156,9 +156,9 @@ For weather forecasts (optional):
 - `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.
 
 For Anthropic API integration:
-- `ANTHROPIC_API_KEY` - Required for `create_workout` and `update_workout` (server converts the plain-language `structure` field into Intervals.icu workout-doc syntax, or into FORM text for swims). Also enables, when set, Claude for TrainerRoad annotation categorization (Sick/Injured/Holiday/Note), triathlon race priority extraction (A/B/C from the umbrella description), and debug token counting.
+- `ANTHROPIC_API_KEY` - Required for `create_workout` and `update_workout` (server converts the plain-language `structure` field into Intervals.icu workout-doc syntax, or into FORM text for swims, and names workouts created without a `name`). Also enables, when set, Claude for TrainerRoad annotation categorization (Sick/Injured/Holiday/Note), triathlon race priority extraction (A/B/C from the umbrella description), and debug token counting.
 - `ANTHROPIC_CLASSIFIER_MODEL` - Optional override for the model used by the annotation and race-priority classifiers. Defaults to `claude-haiku-5-5`.
-- `ANTHROPIC_WORKOUT_MODEL` - Optional override for the model used by the `create_workout` / `update_workout` structure-to-syntax converter. Defaults to `claude-sonnet-5-5`.
+- `ANTHROPIC_WORKOUT_MODEL` - Optional override for the model used by the `create_workout` / `update_workout` structure-to-syntax converter, and to name workouts. Defaults to `claude-sonnet-5-5`.
 - `ANTHROPIC_TOKEN_COUNTER_MODEL` - Optional override for the model used by dev-only debug token counting. Defaults to `claude-haiku-5-5`.
 
 For error reporting (optional):

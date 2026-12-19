@@ -177,3 +177,43 @@ describe('generateWorkoutDoc', () => {
     expect(mockParse.mock.calls[0][0].model).toBe('claude-haiku-4-5');
   });
 });
+
+describe('generateWorkoutName', () => {
+  beforeEach(() => {
+    mockParse.mockReset();
+    process.env.ANTHROPIC_API_KEY = 'sk-test';
+  });
+
+  afterEach(() => {
+    delete process.env.ANTHROPIC_API_KEY;
+  });
+
+  it('sends the sport, steps and goals with the naming prompt, and returns one clean line', async () => {
+    mockParse.mockResolvedValueOnce({ parsed_output: { name: ' Threshold Run –\n5×3 min ' } });
+    const { generateWorkoutName } = await loadModule();
+
+    const name = await generateWorkoutName({ sport: 'running', structure: ' 5x3 min ', description: 'Raise threshold' });
+
+    expect(name).toBe('Threshold Run – 5×3 min');
+    const call = mockParse.mock.calls[0][0];
+    expect(call.system).toMatch(/You name a planned workout/);
+    expect(call.messages[0].content).toBe('Sport: running\n\nSteps:\n5x3 min\n\nGoals:\nRaise threshold');
+  });
+
+  it.each([
+    ['an empty name', { parsed_output: { name: ' ' } }],
+    ['a refusal', { stop_reason: 'refusal', parsed_output: null }],
+  ])('asks for a name after %s', async (_label, response) => {
+    mockParse.mockResolvedValueOnce(response);
+    const { generateWorkoutName } = await loadModule();
+
+    await expect(generateWorkoutName({ sport: 'running', structure: 'x' })).rejects.toThrow(/Pass a `name`/);
+  });
+
+  it('asks for a name when there is no API key', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const { generateWorkoutName } = await loadModule();
+
+    await expect(generateWorkoutName({ sport: 'running', structure: 'x' })).rejects.toThrow(/pass a `name`/);
+  });
+});

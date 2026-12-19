@@ -17,7 +17,7 @@ import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
 import type { StrideClient } from '../clients/stride.js';
-import { generateWorkoutDoc } from '../utils/workout-generator.js';
+import { generateWorkoutDoc, generateWorkoutName } from '../utils/workout-generator.js';
 import { hasParsedSteps, summarizePlannedWorkout, type ParsedWorkoutEvent, type PlannedWorkoutSummary } from '../utils/workout-check.js';
 import { summarizeFormWorkout } from '../utils/form-workout.js';
 import {
@@ -370,11 +370,20 @@ export class PlanningTools {
     if (input.sport === 'swimming' && input.description?.trim()) {
       throw new ToolInputError(SWIM_DESCRIPTION_ERROR);
     }
-    const workoutDoc = await generateWorkoutDoc({ sport: input.sport, structure });
+    const givenName = input.name?.trim();
+    // sync_trainerroad_runs compares names exactly, so any other name would
+    // be reported as a change on every sync.
+    if (!givenName && input.sport === 'running' && input.trainerroad_uid) {
+      throw new ToolInputError('A run mirrored from TrainerRoad needs its `name`: pass the TrainerRoad workout name verbatim.');
+    }
+    const [workoutDoc, name] = await Promise.all([
+      generateWorkoutDoc({ sport: input.sport, structure }),
+      givenName || generateWorkoutName({ sport: input.sport, structure, description: input.description }),
+    ]);
     return this.createWorkoutInternal({
       scheduled_for: input.scheduled_for,
       start_time: input.start_time,
-      name: input.name,
+      name,
       description: input.description,
       workout_doc: workoutDoc,
       type: typeMap[input.sport],
