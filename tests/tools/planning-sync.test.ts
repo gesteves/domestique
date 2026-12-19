@@ -14,9 +14,11 @@ vi.mock('../../src/clients/trainerroad.js');
 const mockGenerateWorkoutDoc = vi.fn(
   async ({ structure }: { sport: 'cycling' | 'running' | 'swimming'; structure: string }) => structure
 );
+const mockGenerateWorkoutName = vi.fn(async (..._args: unknown[]) => 'Generated Name');
 vi.mock('../../src/utils/workout-generator.js', () => ({
   generateWorkoutDoc: (...args: Parameters<typeof mockGenerateWorkoutDoc>) =>
     mockGenerateWorkoutDoc(...args),
+  generateWorkoutName: (...args: unknown[]) => mockGenerateWorkoutName(...args),
 }));
 
 describe('PlanningTools sync operations', () => {
@@ -926,6 +928,54 @@ describe('PlanningTools sync operations', () => {
       expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
         expect.objectContaining({ description: form })
       );
+    });
+
+    describe('naming', () => {
+      const input = {
+        sport: 'running' as const,
+        scheduled_for: '2024-12-16',
+        description: 'Raise threshold',
+        structure: '5x3 min at threshold',
+      };
+
+      beforeEach(() => {
+        mockGenerateWorkoutName.mockClear();
+        vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
+          id: 403, uid: 'uid-403', name: 'n', start_date_local: '2024-12-16', type: 'Run', category: 'WORKOUT',
+        });
+      });
+
+      it.each([undefined, '  '])('names the workout when the name is %j', async (name) => {
+        await tools.createWorkout({ ...input, name });
+
+        expect(mockGenerateWorkoutName).toHaveBeenCalledWith({
+          sport: 'running',
+          structure: '5x3 min at threshold',
+          description: 'Raise threshold',
+        });
+        expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Generated Name' }));
+      });
+
+      it('keeps a given name', async () => {
+        await tools.createWorkout({ ...input, name: 'Birthday Run' });
+
+        expect(mockGenerateWorkoutName).not.toHaveBeenCalled();
+        expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Birthday Run' }));
+      });
+
+      it('needs the TrainerRoad name for a mirrored run', async () => {
+        await expect(tools.createWorkout({ ...input, trainerroad_uid: 'tr-1' })).rejects.toThrow(/TrainerRoad workout name verbatim/);
+
+        expect(mockGenerateWorkoutName).not.toHaveBeenCalled();
+        expect(mockIntervalsClient.createEvent).not.toHaveBeenCalled();
+      });
+
+      it("saves nothing when the workout can't be named", async () => {
+        mockGenerateWorkoutName.mockRejectedValueOnce(new Error('Pass a `name`'));
+
+        await expect(tools.createWorkout(input)).rejects.toThrow('Pass a `name`');
+        expect(mockIntervalsClient.createEvent).not.toHaveBeenCalled();
+      });
     });
 
     it('throws when structure is empty', async () => {

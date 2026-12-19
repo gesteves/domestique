@@ -10,6 +10,8 @@
  * Sport-specific system prompts live in `src/prompts/` and are loaded at
  * module init.
  *
+ * It also names workouts that `create_workout` gets no `name` for.
+ *
  * Throws when `ANTHROPIC_API_KEY` is missing — at the tool layer that surfaces
  * as a hard error with a clear message, not a silent fallback. Transport / parse
  * failures also throw and are surfaced to the caller.
@@ -37,6 +39,12 @@ const WorkoutDocSchema = z.object({
     .describe(
       'The complete workout, in the syntax the instructions describe, as a single plain string. No code fences, no preamble, no trailing explanation.'
     ),
+});
+
+const NAME_SYSTEM_PROMPT = loadPrompt('workout-name.md');
+
+const WorkoutNameSchema = z.object({
+  name: z.string().describe('The workout name, on one line. No quotes, no explanation.'),
 });
 
 interface GenerateWorkoutDocInput {
@@ -93,26 +101,12 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
     );
   }
 
-  logApiCall('Anthropic', `workout-doc:${input.sport} (model=${getWorkoutModel()})`, 'beta.messages.parse');
-  const message = await anthropic.beta.messages.parse(
-    {
-      model: getWorkoutModel(),
-      max_tokens: MAX_TOKENS,
-      betas: [FALLBACK_BETA],
-      fallbacks: 'default',
-      system: SYSTEM_PROMPTS[input.sport],
-      messages: [
-        {
-          role: 'user',
-          content: structure,
-        },
-      ],
-      output_config: {
-        effort: 'medium',
-        format: betaZodOutputFormat(WorkoutDocSchema),
-      },
-    },
-    { timeout: ANTHROPIC_TIMEOUT_MS }
+  const message = await askClaude(
+    anthropic,
+    `workout-doc:${input.sport}`,
+    SYSTEM_PROMPTS[input.sport],
+    structure,
+    WorkoutDocSchema
   );
 
   if (message.stop_reason === 'refusal') {
@@ -127,6 +121,57 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
     throw new Error('Claude returned an empty workout_doc for the given structure.');
   }
   return workoutDoc;
+}
+
+/**
+ * Name a workout from its `structure` (and goals, when given), following the
+ * naming conventions in `src/prompts/workout-name.md`.
+ *
+ * @throws Error asking the caller for a name when there's no API key or Claude
+ *         gives no name. Transport failures also throw.
+ */
+export async function generateWorkoutName(
+  input: GenerateWorkoutDocInput & { description?: string }
+): Promise<string> {
+  const anthropic = getClient();
+  if (!anthropic) {
+    throw new Error('Set `ANTHROPIC_API_KEY` to have workouts named automatically, or pass a `name`.');
+  }
+
+  const goals = input.description?.trim();
+  const message = await askClaude(
+    anthropic,
+    `workout-name:${input.sport}`,
+    NAME_SYSTEM_PROMPT,
+    `Sport: ${input.sport}\n\nSteps:\n${input.structure.trim()}${goals ? `\n\nGoals:\n${goals}` : ''}`,
+    WorkoutNameSchema
+  );
+
+  const name = message.parsed_output?.name?.replace(/\s+/g, ' ').trim();
+  if (!name) {
+    throw new Error("Claude couldn't name this workout. Pass a `name` and try again.");
+  }
+  return name;
+}
+
+/** One structured-output call to the workout model. */
+function askClaude<T extends z.ZodType>(anthropic: Anthropic, label: string, system: string, content: string, schema: T) {
+  logApiCall('Anthropic', `${label} (model=${getWorkoutModel()})`, 'beta.messages.parse');
+  return anthropic.beta.messages.parse(
+    {
+      model: getWorkoutModel(),
+      max_tokens: MAX_TOKENS,
+      betas: [FALLBACK_BETA],
+      fallbacks: 'default',
+      system,
+      messages: [{ role: 'user', content }],
+      output_config: {
+        effort: 'medium',
+        format: betaZodOutputFormat(schema),
+      },
+    },
+    { timeout: ANTHROPIC_TIMEOUT_MS }
+  );
 }
 
 /**

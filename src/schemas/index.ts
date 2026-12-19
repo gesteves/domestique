@@ -1388,7 +1388,7 @@ const PlannedWorkoutSummarySchema = z.object({
 export const createWorkoutOutputSchema = {
   id: z.number().optional().describe('Intervals.icu event ID'),
   uid: z.string().optional().describe('Intervals.icu event UID'),
-  name: z.string().optional().describe('Name of the created workout'),
+  name: z.string().optional().describe('Name of the created workout, as given or as Domestique wrote it'),
   scheduled_for: z.string().optional().describe('Scheduled date/time'),
   intervals_icu_url: z.string().optional().describe('URL to view the workout in Intervals.icu'),
   workout_doc: z.string().optional().describe('The workout syntax stored on the calendar, converted from `structure`: Intervals.icu workout-doc syntax for cycling/running, FORM text for swimming. Show to the athlete so they can verify what was created; show a swim in a code block, unchanged, so they can copy it into FORM.'),

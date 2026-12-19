@@ -563,8 +563,8 @@ export interface CreateWorkoutInput {
   sport: 'cycling' | 'running' | 'swimming';
   /** Scheduled date in YYYY-MM-DD format or ISO datetime */
   scheduled_for: string;
-  /** Workout name */
-  name: string;
+  /** Workout name. Generated from the structure when omitted; required with `trainerroad_uid`. */
+  name?: string;
   /** Optional prose description: goals, focus, rationale. NOT the structure. Refused for swims. */
   description?: string;
   /**

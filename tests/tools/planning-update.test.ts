@@ -12,9 +12,11 @@ vi.mock('../../src/clients/trainerroad.js');
 const mockGenerateWorkoutDoc = vi.fn(
   async ({ structure }: { sport: 'cycling' | 'running' | 'swimming'; structure: string }) => structure
 );
+const mockGenerateWorkoutName = vi.fn(async (..._args: unknown[]) => 'Generated Name');
 vi.mock('../../src/utils/workout-generator.js', () => ({
   generateWorkoutDoc: (...args: Parameters<typeof mockGenerateWorkoutDoc>) =>
     mockGenerateWorkoutDoc(...args),
+  generateWorkoutName: (...args: unknown[]) => mockGenerateWorkoutName(...args),
 }));
 
 describe('PlanningTools updateWorkout', () => {
