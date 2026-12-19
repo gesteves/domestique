@@ -12,7 +12,7 @@ vi.mock('../../src/clients/trainerroad.js');
 // stored description body keep working (they were written against the now-
 // removed `workout_doc` input — identity passthrough preserves them).
 const mockGenerateWorkoutDoc = vi.fn(
-  async ({ structure }: { sport: 'cycling' | 'running'; structure: string }) => structure
+  async ({ structure }: { sport: 'cycling' | 'running' | 'swimming'; structure: string }) => structure
 );
 vi.mock('../../src/utils/workout-generator.js', () => ({
   generateWorkoutDoc: (...args: Parameters<typeof mockGenerateWorkoutDoc>) =>
@@ -396,14 +396,21 @@ describe('PlanningTools sync operations', () => {
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
     });
 
-    it("doesn't check swims, which are stored verbatim", async () => {
+    it('summarizes swims from the FORM text, not from Intervals.icu', async () => {
       vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({ ...created, type: 'Swim' });
 
-      const result = await tools.createWorkout({ ...input, sport: 'swimming', structure: '400m easy' });
+      const result = await tools.createWorkout({
+        ...input,
+        sport: 'swimming',
+        structure: 'Main Set (2 rounds)\n4 × 100 freestyle at strong effort on 15s rest\n100 choice',
+      });
 
       expect(mockIntervalsClient.getEvent).not.toHaveBeenCalled();
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
-      expect(result.planned).toBeUndefined();
+      expect(result.planned).toEqual({
+        distance: '1000 m/yd',
+        steps_without_target: ['100 choice (in "Main Set (2 rounds)")'],
+      });
     });
   });
 
@@ -659,7 +666,7 @@ describe('PlanningTools sync operations', () => {
         sport: 'swimming',
         scheduled_for: '2024-12-16',
         name: 'Threshold 10x100',
-        structure: 'Warmup\n- 400m easy\n\nMain Set 10x\n- 100m Z4 Pace\n- 20s rest\n\nCooldown\n- 200m easy',
+        structure: 'Main Set\n1000 freestyle at easy effort',
       });
 
       expect(result.id).toBe(300);
@@ -668,60 +675,32 @@ describe('PlanningTools sync operations', () => {
       expect(result.intervals_icu_url).toContain('2024-12-16');
     });
 
-    it('should create swimming workout with optional description', async () => {
-      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
-        id: 301,
-        uid: 'uid-301',
-        name: 'Endurance Swim',
-        start_date_local: '2024-12-17',
-        type: 'Swim',
-        category: 'WORKOUT',
-      });
-
-      const result = await tools.createWorkout({
-        sport: 'swimming',
-        scheduled_for: '2024-12-17',
-        name: 'Endurance Swim',
-        description: 'Focus on long steady sets',
-        structure: 'Main Set\n- 2000m Z2 Pace',
-      });
-
-      expect(result.id).toBe(301);
-
-      // Verify createEvent was called with correct parameters
-      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
-        expect.objectContaining({
+    it('refuses a description, so the event holds only FORM text', async () => {
+      await expect(
+        tools.createWorkout({
+          sport: 'swimming',
+          scheduled_for: '2024-12-17',
           name: 'Endurance Swim',
-          type: 'Swim',
-          category: 'WORKOUT',
-          tags: ['domestique'],
+          description: 'Focus on long steady sets',
+          structure: 'Main Set\n1000 freestyle at easy effort',
         })
-      );
+      ).rejects.toThrow(/don't take a `description`/);
+      expect(mockGenerateWorkoutDoc).not.toHaveBeenCalled();
+      expect(mockIntervalsClient.createEvent).not.toHaveBeenCalled();
     });
 
-    it('should put description before structure in the stored body', async () => {
-      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
-        id: 302,
-        uid: 'uid-302',
-        name: 'Ordered Swim',
-        start_date_local: '2024-12-22',
-        type: 'Swim',
-        category: 'WORKOUT',
-      });
+    it("saves nothing when FORM couldn't import the converted text", async () => {
+      mockGenerateWorkoutDoc.mockResolvedValueOnce('Main Set\n20 min easy');
 
-      await tools.createWorkout({
-        sport: 'swimming',
-        scheduled_for: '2024-12-22',
-        name: 'Ordered Swim',
-        description: 'Notes about the swim',
-        structure: 'Warmup\n- 400m easy',
-      });
-
-      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
-        expect.objectContaining({
-          description: 'Notes about the swim\n\nWarmup\n- 400m easy',
+      await expect(
+        tools.createWorkout({
+          sport: 'swimming',
+          scheduled_for: '2024-12-17',
+          name: 'Timed Swim',
+          structure: 'swim easy for 20 minutes',
         })
-      );
+      ).rejects.toThrow(/can't be imported into FORM[\s\S]*20 min easy/);
+      expect(mockIntervalsClient.createEvent).not.toHaveBeenCalled();
     });
 
     it('should add midnight time when only date is provided', async () => {
@@ -738,7 +717,7 @@ describe('PlanningTools sync operations', () => {
         sport: 'swimming',
         scheduled_for: '2024-12-23',
         name: 'Date Only Swim',
-        structure: '- 1000m Z2 Pace',
+        structure: 'Main Set\n1000 freestyle at easy effort',
       });
 
       expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
@@ -762,7 +741,7 @@ describe('PlanningTools sync operations', () => {
         sport: 'swimming',
         scheduled_for: '2024-12-24T06:00:00',
         name: 'Datetime Swim',
-        structure: '- 1500m Z3 Pace',
+        structure: 'Main Set\n1000 freestyle at easy effort',
       });
 
       expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
@@ -786,7 +765,7 @@ describe('PlanningTools sync operations', () => {
         sport: 'swimming',
         scheduled_for: '2024-12-18',
         name: 'Tagged Swim',
-        structure: '- 800m Z2 Pace',
+        structure: 'Main Set\n1000 freestyle at easy effort',
       });
 
       expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
@@ -810,7 +789,7 @@ describe('PlanningTools sync operations', () => {
         sport: 'swimming',
         scheduled_for: '2024-12-19',
         name: 'Swim Type Test',
-        structure: '- 500m Z3 Pace',
+        structure: 'Main Set\n1000 freestyle at easy effort',
       });
 
       expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
@@ -834,7 +813,7 @@ describe('PlanningTools sync operations', () => {
         sport: 'swimming',
         scheduled_for: '2024-12-20',
         name: 'No External ID',
-        structure: '- 1000m Z2 Pace',
+        structure: 'Main Set\n1000 freestyle at easy effort',
       });
 
       const callArgs = vi.mocked(mockIntervalsClient.createEvent).mock.calls[0][0];
@@ -851,7 +830,7 @@ describe('PlanningTools sync operations', () => {
           sport: 'swimming',
           scheduled_for: '2024-12-20',
           name: 'Failed Swim',
-          structure: '- 400m Z1 Pace',
+          structure: 'Main Set\n1000 freestyle at easy effort',
         })
       ).rejects.toThrow('API request failed');
     });
@@ -870,7 +849,7 @@ describe('PlanningTools sync operations', () => {
         sport: 'swimming',
         scheduled_for: '2024-12-21',
         name: 'Structure Test',
-        structure: '- 600m Z2 Pace',
+        structure: 'Main Set\n1000 freestyle at easy effort',
       });
 
       expect(result).toHaveProperty('id');
@@ -924,23 +903,28 @@ describe('PlanningTools sync operations', () => {
       expect(result.workout_doc).toBe('Main Set\n- 20m 4:30/km Pace');
     });
 
-    it('does NOT call generateWorkoutDoc for swimming; stores structure verbatim', async () => {
+    it('calls generateWorkoutDoc for swimming and stores only its text', async () => {
       vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
         id: 402, uid: 'uid-402', name: 'Threshold Set', start_date_local: '2024-12-16',
         type: 'Swim', category: 'WORKOUT',
       });
+      const form = 'Main Set\n10 × 100 freestyle at strong effort on 1:45';
+      mockGenerateWorkoutDoc.mockResolvedValueOnce(form);
 
       const result = await tools.createWorkout({
         sport: 'swimming',
         scheduled_for: '2024-12-16',
         name: 'Threshold Set',
-        structure: '10x100m on 1:45',
+        structure: '10x100m free, strong, on 1:45',
       });
 
-      expect(mockGenerateWorkoutDoc).not.toHaveBeenCalled();
-      expect(result.workout_doc).toBe('10x100m on 1:45');
+      expect(mockGenerateWorkoutDoc).toHaveBeenCalledWith({
+        sport: 'swimming',
+        structure: '10x100m free, strong, on 1:45',
+      });
+      expect(result.workout_doc).toBe(form);
       expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ description: '10x100m on 1:45' })
+        expect.objectContaining({ description: form })
       );
     });
 

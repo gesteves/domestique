@@ -31,7 +31,7 @@ export interface PlannedWorkoutSummary {
   distance?: string;
   /** Planned training load */
   load?: number;
-  /** Steps with no pace, power or heart-rate target, as written */
+  /** Steps with no pace, power or heart-rate target (for swims, no effort), as written */
   steps_without_target?: string[];
 }
 

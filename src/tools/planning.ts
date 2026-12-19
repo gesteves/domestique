@@ -18,7 +18,8 @@ import { mergeRaces } from '../utils/race-utils.js';
 import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
 import type { StrideClient } from '../clients/stride.js';
 import { generateWorkoutDoc } from '../utils/workout-generator.js';
-import { hasParsedSteps, summarizePlannedWorkout, type ParsedWorkoutEvent } from '../utils/workout-check.js';
+import { hasParsedSteps, summarizePlannedWorkout, type ParsedWorkoutEvent, type PlannedWorkoutSummary } from '../utils/workout-check.js';
+import { summarizeFormWorkout } from '../utils/form-workout.js';
 import {
   CALENDAR_API_TO_DISPLAY,
   apiCategoryForKind,
@@ -216,6 +217,14 @@ function sportFromIntervalsType(type: string): 'cycling' | 'running' | 'swimming
   return null;
 }
 
+/**
+ * A swim event holds only the text to paste into FORM, so the athlete can copy
+ * all of it: prose around it would end up in FORM's import.
+ */
+const SWIM_DESCRIPTION_ERROR =
+  "Swim workouts don't take a `description`: the event holds only the text to paste into FORM. " +
+  'Put the steps in `structure`, leave `description` out, and tell the athlete the goals in your reply.';
+
 export class PlanningTools {
   constructor(
     private intervals: IntervalsClient,
@@ -358,9 +367,10 @@ export class PlanningTools {
     if (!structure) {
       throw new ToolInputError('`structure` is required: a plain-language description of the workout.');
     }
-    const workoutDoc = input.sport === 'swimming'
-      ? structure
-      : await generateWorkoutDoc({ sport: input.sport, structure });
+    if (input.sport === 'swimming' && input.description?.trim()) {
+      throw new ToolInputError(SWIM_DESCRIPTION_ERROR);
+    }
+    const workoutDoc = await generateWorkoutDoc({ sport: input.sport, structure });
     return this.createWorkoutInternal({
       scheduled_for: input.scheduled_for,
       start_time: input.start_time,
@@ -387,6 +397,9 @@ export class PlanningTools {
     carbs_per_hour?: number;
     tags?: string[];
   }): Promise<CreateWorkoutResponse> {
+    // Intervals.icu reads no steps from FORM text, so check it before saving.
+    const swim = params.type === 'Swim' ? summarizeFormWorkout(params.workout_doc) : undefined;
+
     const timezone = await this.intervals.getAthleteTimezoneStrict();
     const scheduledDate = resolveScheduledFor(params.scheduled_for, params.start_time, timezone);
 
@@ -403,8 +416,7 @@ export class PlanningTools {
       ...(params.carbs_per_hour !== undefined ? { carbs_per_hour: Math.round(params.carbs_per_hour) } : {}),
     });
 
-    // Swim structures are stored verbatim and not parsed into steps.
-    const saved = params.type === 'Swim' ? undefined : await this.savedPlan(response.id, response);
+    const saved = swim ? undefined : await this.savedPlan(response.id, response);
     if (saved && !hasParsedSteps(saved)) {
       let removed = true;
       try {
@@ -430,7 +442,7 @@ export class PlanningTools {
       scheduled_for: response.start_date_local,
       intervals_icu_url: `https://intervals.icu/calendar/${scheduledDate.split('T')[0]}`,
       workout_doc: params.workout_doc,
-      ...(saved ? { planned: summarizePlannedWorkout(saved) } : {}),
+      ...(swim ? { planned: swim } : saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
   }
 
@@ -489,31 +501,31 @@ export class PlanningTools {
     // independently. Intervals.icu stores them concatenated as
     // `${description}\n\n${workout_doc}` in the event's `description` field
     // but exposes the parsed prose as `workout_doc.description` on read,
-    // which we use as a reliable boundary. For swimming, `workout_doc` is
-    // not parsed (it was stored verbatim), so `workout_doc.description` is
-    // empty and there's no reliable boundary between the prose and the swim
-    // structure. Replacing only one half would then either duplicate the old
-    // description or drop it, so require both in that case.
-    const existingCombined = existingEvent.description ?? '';
-    const existingProse = existingEvent.workout_doc?.description ?? '';
-    const existingIsSwim = sportFromIntervalsType(existingEvent.type ?? '') === 'swimming';
-    if (
-      existingIsSwim &&
-      !existingProse &&
-      existingCombined &&
-      (description === undefined) !== (structure === undefined)
-    ) {
+    // which we use as a reliable boundary. Swims Domestique writes are FORM
+    // text with no steps Intervals.icu can read, and no prose: all of it is
+    // the structure, and a new structure replaces all of it. (A swim the
+    // athlete wrote in Intervals.icu's own syntax has steps, and splits as a
+    // ride or run does.)
+    const sport = sportFromIntervalsType(type ?? existingEvent.type ?? '');
+    const existingIsPlainSwim =
+      sportFromIntervalsType(existingEvent.type ?? '') === 'swimming' && !hasParsedSteps(existingEvent);
+    if (description?.trim() && sport === 'swimming' && (structure !== undefined || existingIsPlainSwim)) {
+      throw new ToolInputError(SWIM_DESCRIPTION_ERROR);
+    }
+    if (description !== undefined && structure === undefined && existingIsPlainSwim) {
       throw new ToolInputError(
-        'For swim workouts, pass both `description` and `structure` when changing either one: ' +
-        'the stored swim text has no reliable boundary between the two, so one cannot be replaced without the other.'
+        "This swim's text can't be split into a description and a structure. Pass `structure` too, to replace all of it."
       );
     }
+    const existingCombined = existingEvent.description ?? '';
+    const existingProse = existingIsPlainSwim ? '' : existingEvent.workout_doc?.description ?? '';
     const prefix = existingProse ? `${existingProse}\n\n` : '';
     const existingWorkoutDoc = existingCombined.startsWith(prefix)
       ? existingCombined.slice(prefix.length)
       : existingCombined;
 
     let newWorkoutDoc = existingWorkoutDoc;
+    let swim: PlannedWorkoutSummary | undefined;
 
     if (structure !== undefined) {
       const trimmedStructure = structure.trim();
@@ -522,25 +534,21 @@ export class PlanningTools {
           '`structure` is empty: provide a plain-language description of the workout, or omit the field to leave it unchanged.'
         );
       }
-      // Resolve the sport — prefer the new `type` when it's being updated,
-      // otherwise fall back to the existing event's type. Needed to pick the
-      // right system prompt for Claude (and to skip the call for swimming).
-      const sportType = type ?? existingEvent.type ?? '';
-      const sport = sportFromIntervalsType(sportType);
+      // The sport picks the system prompt for Claude.
       if (!sport) {
         throw new ToolInputError(
-          `Cannot determine sport from event type "${sportType}". ` +
+          `Cannot determine sport from event type "${type ?? existingEvent.type ?? ''}". ` +
           `Pass \`type\` ("Run", "Ride", or "Swim") alongside \`structure\`.`
         );
       }
-      newWorkoutDoc = sport === 'swimming'
-        ? trimmedStructure
-        : await generateWorkoutDoc({ sport, structure: trimmedStructure });
+      newWorkoutDoc = await generateWorkoutDoc({ sport, structure: trimmedStructure });
+      // Intervals.icu reads no steps from FORM text, so check it before saving.
+      if (sport === 'swimming') swim = summarizeFormWorkout(newWorkoutDoc);
       updatedFields.push('structure');
     }
 
     if (description !== undefined || structure !== undefined) {
-      const newProse = description ?? existingProse;
+      const newProse = swim ? '' : description ?? existingProse;
       updatePayload.description = newProse && newWorkoutDoc
         ? `${newProse}\n\n${newWorkoutDoc}`
         : newProse || newWorkoutDoc;
@@ -588,10 +596,8 @@ export class PlanningTools {
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
     // Check the steps when the syntax changed, or when the sport it's read as
-    // changed on a workout that had steps. Swim structures are stored
-    // verbatim and not parsed into steps.
-    const finalSport = sportFromIntervalsType(type ?? existingEvent.type ?? '');
-    const checkSteps = finalSport !== 'swimming' &&
+    // changed on a workout that had steps. Swims were checked above.
+    const checkSteps = sport !== 'swimming' &&
       (structure !== undefined || (type !== undefined && hasParsedSteps(existingEvent)));
     const saved = checkSteps ? await this.savedPlan(response.id, response) : undefined;
     if (saved && !hasParsedSteps(saved)) {
@@ -609,7 +615,7 @@ export class PlanningTools {
       intervals_icu_url: `https://intervals.icu/calendar/${scheduledDate.split('T')[0]}`,
       updated_fields: updatedFields,
       workout_doc: newWorkoutDoc,
-      ...(saved ? { planned: summarizePlannedWorkout(saved) } : {}),
+      ...(swim ? { planned: swim } : saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
   }
 

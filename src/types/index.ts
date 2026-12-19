@@ -565,13 +565,13 @@ export interface CreateWorkoutInput {
   scheduled_for: string;
   /** Workout name */
   name: string;
-  /** Optional prose description: goals, focus, rationale. NOT the structure. */
+  /** Optional prose description: goals, focus, rationale. NOT the structure. Refused for swims. */
   description?: string;
   /**
    * Plain-language description of the workout's steps (warmup, intervals,
-   * recoveries, cooldown). For cycling/running, this is converted server-side
-   * into Intervals.icu workout-doc syntax via Claude. For swimming, it is
-   * stored verbatim (Intervals.icu has no structured swim syntax).
+   * recoveries, cooldown). Converted server-side via Claude: into Intervals.icu
+   * workout-doc syntax for cycling/running, and into the text FORM goggles
+   * import for swimming.
    */
   structure: string;
   /** TrainerRoad workout UID for orphan tracking. Only meaningful for runs. */
@@ -601,15 +601,16 @@ export interface CreateWorkoutResponse {
   /** URL to view the workout in Intervals.icu */
   intervals_icu_url: string;
   /**
-   * The generated/stored Intervals.icu workout-doc syntax. For cycling and
-   * running this is Claude's conversion of `structure`; for swimming it is
-   * `structure` verbatim. Surfaced so the caller can show the user what was
-   * actually written to the calendar.
+   * Claude's conversion of `structure`: Intervals.icu workout-doc syntax for
+   * cycling and running, FORM text for swimming. Surfaced so the caller can
+   * show the user what was actually written to the calendar.
    */
-  workout_doc: string;  /**
+  workout_doc: string;
+  /**
    * What Intervals.icu read from the saved syntax: planned duration, distance
-   * and load, and the steps without a target. Absent for swims, and when the
-   * saved workout couldn't be read back.
+   * and load, and the steps without a target. For swims, the distance and the
+   * steps without an effort, read from the FORM text. Absent when the saved
+   * workout couldn't be read back.
    */
   planned?: PlannedWorkoutSummary;
 }
@@ -626,8 +627,8 @@ export interface UpdateWorkoutInput {
   description?: string;
   /**
    * New plain-language description of the workout's steps (optional).
-   * Converted server-side via Claude for cycling/running; stored verbatim
-   * for swimming.
+   * Converted server-side via Claude. For a swim, replaces all of the event's
+   * text.
    */
   structure?: string;
   /** New scheduled date in YYYY-MM-DD format or ISO datetime (optional) */
@@ -663,14 +664,15 @@ export interface UpdateWorkoutResponse {
   /** Fields that were updated */
   updated_fields: string[];
   /**
-   * The Intervals.icu workout-doc syntax stored after the update — the freshly
-   * converted/stored value when `structure` was provided, otherwise the
-   * pre-existing syntax. Surfaced so the caller can show the user what's now
-   * on the calendar.
+   * The workout syntax stored after the update — the freshly converted value
+   * when `structure` was provided, otherwise the pre-existing syntax. Surfaced
+   * so the caller can show the user what's now on the calendar.
    */
-  workout_doc: string;  /**
+  workout_doc: string;
+  /**
    * What Intervals.icu read from the saved syntax, when `structure` (or the
-   * sport of a structured workout) changed. Absent for swims.
+   * sport of a structured workout) changed. For swims, what the FORM text says,
+   * when `structure` changed.
    */
   planned?: PlannedWorkoutSummary;
 }

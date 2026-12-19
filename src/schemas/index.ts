@@ -1380,10 +1380,10 @@ export const todaysActivitiesOutputSchema = {
 
 const PlannedWorkoutSummarySchema = z.object({
   duration: z.string().optional().describe('Planned duration'),
-  distance: z.string().optional().describe('Planned distance'),
+  distance: z.string().optional().describe('Planned distance. For swims, the total of every set and round, in the unit of the pool'),
   load: z.number().optional().describe('Planned training load'),
-  steps_without_target: z.array(z.string()).optional().describe('Steps Intervals.icu found no pace, power or heart-rate target on, each with its cue and length, and its repeat if any. Expected for RPE-only or free-ride steps; anywhere else, the structure was missing a target.'),
-}).describe('What Intervals.icu read from the saved workout. Check the duration against what was intended: a large gap means a step was misread, such as `400m` (400 minutes) where 0.4 km was meant.');
+  steps_without_target: z.array(z.string()).optional().describe('Steps Intervals.icu found no pace, power or heart-rate target on, each with its cue and length, and its repeat if any. Expected for RPE-only or free-ride steps; anywhere else, the structure was missing a target. For swims, steps with no effort.'),
+}).describe('What Intervals.icu read from the saved workout. Check the duration against what was intended: a large gap means a step was misread, such as `400m` (400 minutes) where 0.4 km was meant. For swims, Domestique reads it from the FORM text, and there is no duration or load: check the distance.');
 
 export const createWorkoutOutputSchema = {
   id: z.number().optional().describe('Intervals.icu event ID'),
@@ -1391,7 +1391,7 @@ export const createWorkoutOutputSchema = {
   name: z.string().optional().describe('Name of the created workout'),
   scheduled_for: z.string().optional().describe('Scheduled date/time'),
   intervals_icu_url: z.string().optional().describe('URL to view the workout in Intervals.icu'),
-  workout_doc: z.string().optional().describe('The Intervals.icu workout-doc syntax stored on the calendar — the result of converting `structure` for cycling/running, or the verbatim `structure` for swimming. Show to the athlete so they can verify what was created.'),
+  workout_doc: z.string().optional().describe('The workout syntax stored on the calendar, converted from `structure`: Intervals.icu workout-doc syntax for cycling/running, FORM text for swimming. Show to the athlete so they can verify what was created; show a swim in a code block, unchanged, so they can copy it into FORM.'),
   planned: PlannedWorkoutSummarySchema.optional(),
 } as const;
 
@@ -1407,7 +1407,7 @@ export const updateWorkoutOutputSchema = {
   scheduled_for: z.string().optional().describe('Scheduled date/time'),
   intervals_icu_url: z.string().optional().describe('URL to view the workout in Intervals.icu'),
   updated_fields: z.array(z.string()).optional().describe('Fields that were updated'),
-  workout_doc: z.string().optional().describe('The Intervals.icu workout-doc syntax stored on the calendar after the update — the freshly converted/stored value when `structure` was provided, otherwise the pre-existing syntax.'),
+  workout_doc: z.string().optional().describe('The workout syntax stored on the calendar after the update — the freshly converted value when `structure` was provided, otherwise the pre-existing syntax. Show a swim in a code block, unchanged, so the athlete can copy it into FORM.'),
   planned: PlannedWorkoutSummarySchema.optional(),
 } as const;
 

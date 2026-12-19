@@ -1,12 +1,14 @@
 /**
- * Convert a plain-language description of a workout's structure into
- * Intervals.icu's workout-doc syntax via Claude.
+ * Convert a plain-language description of a workout's structure into workout
+ * syntax via Claude: Intervals.icu's workout-doc syntax for rides and runs, and
+ * the text FORM goggles import for swims.
  *
  * `create_workout` and `update_workout` accept a `structure` field — a free-form
  * description of warmup / intervals / recoveries / cooldown — and this util
  * turns that into syntax the Intervals.icu API will parse into structured
- * steps. Sport-specific system prompts (cycling, running) live in
- * `src/prompts/` and are loaded at module init.
+ * steps, or, for swims, text the athlete can paste into the FORM app.
+ * Sport-specific system prompts live in `src/prompts/` and are loaded at
+ * module init.
  *
  * Throws when `ANTHROPIC_API_KEY` is missing — at the tool layer that surfaces
  * as a hard error with a clear message, not a silent fallback. Transport / parse
@@ -21,18 +23,21 @@ import { getWorkoutModel } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
 import { logApiCall } from './logger.js';
 
-const CYCLING_SYSTEM_PROMPT = loadPrompt('cycling-workout-structure.md');
-const RUNNING_SYSTEM_PROMPT = loadPrompt('running-workout-structure.md');
+export type WorkoutGeneratorSport = 'cycling' | 'running' | 'swimming';
+
+const SYSTEM_PROMPTS: Record<WorkoutGeneratorSport, string> = {
+  cycling: loadPrompt('cycling-workout-structure.md'),
+  running: loadPrompt('running-workout-structure.md'),
+  swimming: loadPrompt('swimming-workout-structure.md'),
+};
 
 const WorkoutDocSchema = z.object({
   workout_doc: z
     .string()
     .describe(
-      'The complete Intervals.icu workout-doc syntax as a single plain string. No code fences, no preamble, no trailing explanation.'
+      'The complete workout, in the syntax the instructions describe, as a single plain string. No code fences, no preamble, no trailing explanation.'
     ),
 });
-
-export type WorkoutGeneratorSport = 'cycling' | 'running';
 
 interface GenerateWorkoutDocInput {
   sport: WorkoutGeneratorSport;
@@ -46,10 +51,6 @@ function getClient(): Anthropic | null {
   if (!apiKey) return null;
   if (!client) client = new Anthropic({ apiKey });
   return client;
-}
-
-function systemPromptFor(sport: WorkoutGeneratorSport): string {
-  return sport === 'cycling' ? CYCLING_SYSTEM_PROMPT : RUNNING_SYSTEM_PROMPT;
 }
 
 /**
@@ -72,9 +73,8 @@ const MAX_TOKENS = 16_000;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /**
- * Convert a plain-language `structure` description into Intervals.icu
- * workout-doc syntax. Cycling and running only — swimming is stored verbatim
- * and shouldn't reach this function.
+ * Convert a plain-language `structure` description into workout syntax:
+ * Intervals.icu's for cycling and running, FORM's for swimming.
  *
  * @throws Error when `ANTHROPIC_API_KEY` is not set (caller decides how to
  *         surface). Transport and parse failures also throw.
@@ -89,7 +89,7 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
   if (!anthropic) {
     throw new Error(
       'Set `ANTHROPIC_API_KEY` to enable workout-structure conversion. ' +
-        '`create_workout` and `update_workout` need it to turn the `structure` field into Intervals.icu syntax.'
+        '`create_workout` and `update_workout` need it to turn the `structure` field into workout syntax.'
     );
   }
 
@@ -100,7 +100,7 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
       max_tokens: MAX_TOKENS,
       betas: [FALLBACK_BETA],
       fallbacks: 'default',
-      system: systemPromptFor(input.sport),
+      system: SYSTEM_PROMPTS[input.sport],
       messages: [
         {
           role: 'user',
