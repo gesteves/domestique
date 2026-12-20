@@ -1,12 +1,12 @@
-import { StrictMode, useMemo, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { useMemo, useState } from 'react';
+import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, edgeAnchor, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
 import { clock, distanceLabel, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, spanLabel } from '../shared/format.js';
 import { Button, ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
-type Kind = 'power' | 'pace' | 'hr';
+export type Kind = 'power' | 'pace' | 'hr';
 
 interface CurveSeries {
   start_date: string;
@@ -78,7 +78,7 @@ const LABELED = { power: [5, 60, 300, 1200], hr: [5, 300, 1200, 3600], pace: [40
 
 const DISPLAY_MODES = ['inline', 'fullscreen'] as const;
 
-function CurveView() {
+export function CurveView() {
   const view = useView<Record<string, unknown>, Output>('curve', [...DISPLAY_MODES]);
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
@@ -127,14 +127,7 @@ function CurveView() {
   };
 
   const tooltip = (i: number) => (
-    <>
-      <div className="when">{kind === 'pace' ? distanceLabel(curve.x[i]) : spanLabel(curve.x[i])}</div>
-      <TooltipRow color={metric.color} label={hasComparison ? currentName : 'Best'} value={`${yFormat(curve.current[i]!)} ${curve.unit}`} />
-      {hasComparison && curve.comparison[i] != null && (
-        <TooltipRow color="var(--ink-3)" label={previousName} value={`${yFormat(curve.comparison[i]!)} ${curve.unit}`} />
-      )}
-      {curve.activities[i] && <div className="when" style={{ marginTop: 4, marginBottom: 0 }}>Click to open in Intervals.icu</div>}
-    </>
+    <CurveTooltip curve={curve} i={i} kind={kind} color={metric.color} currentName={hasComparison ? currentName : 'Best'} previousName={hasComparison ? previousName : null} yFormat={yFormat} />
   );
 
   const labels = (scales: Scales) => (
@@ -206,8 +199,8 @@ function CurveView() {
             x={curve.x}
             xScale="log"
             series={[
-              ...(hasComparison ? [{ id: 'previous', label: previousName, color: 'var(--ink-3)', values: curve.comparison, comparison: true }] : []),
-              { id: 'current', label: currentName, color: metric.color, values: curve.current },
+              ...(hasComparison ? [{ id: 'previous', label: previousName, color: 'var(--ink-3)', values: curve.comparison, comparison: true, unit: curve.unit }] : []),
+              { id: 'current', label: currentName, color: metric.color, values: curve.current, unit: curve.unit },
             ]}
             height={fullscreen ? 420 : 220}
             yReverse={kind === 'pace'}
@@ -222,6 +215,9 @@ function CurveView() {
             topSpace={10}
           />
           {kind === 'pace' && <p className="subtitle">Pace in min{curve.unit}. Faster is higher.</p>}
+          <div className="visually-hidden">
+            <CurveTable curve={curve} kind={kind} currentName={currentName} previousName={hasComparison ? previousName : null} yFormat={yFormat} />
+          </div>
         </div>
       )}
       {view.canFullscreen && (
@@ -230,6 +226,38 @@ function CurveView() {
         </div>
       )}
     </ViewRoot>
+  );
+}
+
+/**
+ * The tooltip at one point of the curve. Either period can lack a value
+ * there: the earlier one often reaches durations this one doesn't.
+ */
+export function CurveTooltip({
+  curve,
+  i,
+  kind,
+  color,
+  currentName,
+  previousName,
+  yFormat,
+}: {
+  curve: Curve;
+  i: number;
+  kind: Kind;
+  color: string;
+  currentName: string;
+  previousName: string | null;
+  yFormat: (v: number) => string;
+}) {
+  const value = (v: number | null | undefined) => (v == null ? '—' : `${yFormat(v)} ${curve.unit}`);
+  return (
+    <>
+      <div className="when">{kind === 'pace' ? distanceLabel(curve.x[i]) : spanLabel(curve.x[i])}</div>
+      <TooltipRow color={color} label={currentName} value={value(curve.current[i])} />
+      {previousName && curve.comparison[i] != null && <TooltipRow color="var(--ink-3)" label={previousName} value={value(curve.comparison[i])} />}
+      {curve.activities[i] && <div className="when" style={{ marginTop: 4, marginBottom: 0 }}>Click to open in Intervals.icu</div>}
+    </>
   );
 }
 
@@ -244,7 +272,7 @@ function kindOf(tool: string | undefined, output: Output | null): Kind | null {
   return null;
 }
 
-interface Curve {
+export interface Curve {
   x: number[];
   current: Array<number | null>;
   comparison: Array<number | null>;
@@ -424,8 +452,4 @@ function sportPlural(sport: string): string {
   return sport === 'cycling' ? 'rides' : sport === 'running' ? 'runs' : sport === 'swimming' ? 'swims' : 'workouts';
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <CurveView />
-  </StrictMode>
-);
+mountView(CurveView);

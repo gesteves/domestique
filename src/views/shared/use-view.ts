@@ -41,6 +41,7 @@ export function useView<TInput = Record<string, unknown>, TOutput = Record<strin
   const [context, setContext] = useState<McpUiHostContext>({});
   const [input, setInput] = useState<TInput | null>(null);
   const [result, setResult] = useState<CallToolResult | null>(null);
+  const [cancelled, setCancelled] = useState(false);
   const started = useRef(false);
 
   useEffect(() => {
@@ -53,6 +54,8 @@ export function useView<TInput = Record<string, unknown>, TOutput = Record<strin
     };
     view.ontoolinput = (params) => setInput((params.arguments ?? {}) as TInput);
     view.ontoolresult = (params) => setResult(params as CallToolResult);
+    // Without this, a call the person stopped leaves the skeleton up for good.
+    view.ontoolcancelled = () => setCancelled(true);
     view.onhostcontextchanged = update;
     view.onteardown = async () => ({});
     view
@@ -68,20 +71,26 @@ export function useView<TInput = Record<string, unknown>, TOutput = Record<strin
   const canFullscreen = (context.availableDisplayModes ?? []).includes('fullscreen') && displayModes.includes('fullscreen');
 
   // Called straight from a click: hosts only honor a request that follows a user gesture.
+  // A host that refuses keeps the view as it is.
   const toggleFullscreen = useCallback(() => {
     if (!app) return;
-    void app.requestDisplayMode({ mode: displayMode === 'fullscreen' ? 'inline' : 'fullscreen' }).then((r) =>
-      setContext((previous) => ({ ...previous, displayMode: r.mode }))
-    );
+    app
+      .requestDisplayMode({ mode: displayMode === 'fullscreen' ? 'inline' : 'fullscreen' })
+      .then((r) => setContext((previous) => ({ ...previous, displayMode: r.mode })))
+      .catch(() => {});
   }, [app, displayMode]);
 
   return {
     app,
     context,
     input,
-    output: result && !result.isError ? ((result.structuredContent ?? null) as TOutput | null) : null,
+    output: result && !result.isError ? (structuredOutput(result) as TOutput | null) : null,
     viewData: (result?._meta?.[VIEW_DATA_KEY] as Record<string, unknown> | undefined) ?? null,
-    failure: result?.isError ? failureMessage(result) : null,
+    failure: result?.isError
+      ? failureMessage(result)
+      : cancelled && !result
+        ? 'This was stopped before it finished. Ask again to see it.'
+        : null,
     displayMode,
     canFullscreen,
     toggleFullscreen,
@@ -106,9 +115,27 @@ function applyHostContext(context: McpUiHostContext): void {
   }
 }
 
-/** The error a Domestique tool returned: its own explanation, from structuredContent. */
+/**
+ * A result's structured content. Domestique sends the same JSON as text, so a
+ * host that drops structuredContent still gives the view its data.
+ */
+export function structuredOutput(result: CallToolResult): Record<string, unknown> | null {
+  if (result.structuredContent) return result.structuredContent as Record<string, unknown>;
+  for (const block of result.content ?? []) {
+    if (block.type !== 'text') continue;
+    try {
+      const parsed: unknown = JSON.parse(block.text);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch {
+      // Not JSON: a plain-text result.
+    }
+  }
+  return null;
+}
+
+/** The error a Domestique tool returned: its own explanation, from its structured content. */
 export function failureMessage(result: CallToolResult): string {
-  const error = (result.structuredContent as { error?: { message?: string; how_to_fix?: string } } | undefined)?.error;
+  const error = (structuredOutput(result) as { error?: { message?: string } } | null)?.error;
   if (error?.message) return error.message;
   return 'Domestique couldn’t load this.';
 }
@@ -122,7 +149,7 @@ export async function callTool<T>(
   const result = await app.callServerTool({ name, arguments: args });
   if (result.isError) throw new Error(failureMessage(result));
   return {
-    output: result.structuredContent as T,
+    output: structuredOutput(result) as T,
     viewData: (result._meta?.[VIEW_DATA_KEY] as Record<string, unknown> | undefined) ?? null,
   };
 }

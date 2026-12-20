@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { Suspense, type ComponentProps, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
 import { getConfig } from '../../auth/middleware.js';
@@ -492,6 +492,11 @@ function Garmin({ apiKey, scope }: { apiKey: string | null; scope: string | unde
   );
 }
 
+/** The task list, once each task's last run has been read. */
+async function Tasks({ runs, ...props }: Omit<ComponentProps<typeof RoutineList>, 'runs'> & { runs: ReturnType<typeof lastRoutineRuns> }) {
+  return <RoutineList {...props} runs={await runs} />;
+}
+
 /** The signed-in athlete's connector URL, connected apps and services. */
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const web = webServices();
@@ -510,7 +515,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     web.routines.list(viewer.userId),
     searchParams,
   ]);
-  const runs = await lastRoutineRuns(routines.map((r) => r.id));
+  // Read from Redis, which can be slow to answer while it reconnects: the
+  // task list streams in after the rest of the page.
+  const runs = lastRoutineRuns(routines.map((r) => r.id));
   const whoopMessage = messageFor(WHOOP_MESSAGES, params.whoop);
   const whoopLinked = whoopConnectedAt !== null;
   const unavailable = taskAvailability(web, whoopLinked);
@@ -561,15 +568,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           title="Claude tasks"
           description="Start a Claude Code task when something happens in Intervals.icu or Whoop."
         >
-          <RoutineList
-            routines={routines}
-            runs={runs}
-            unavailable={unavailable}
-            whoopLinked={whoopLinked}
-            offered={config.intervalsWebhookSecret !== null || web.whoopConnect !== null}
-            isOwner={principal.isOwner}
-            timezoneNote={<TimezoneNote profile={intervalsProfile} />}
-          />
+          <Suspense fallback={<p className="text-muted">Loading your tasks…</p>}>
+            <Tasks
+              routines={routines}
+              runs={runs}
+              unavailable={unavailable}
+              whoopLinked={whoopLinked}
+              offered={config.intervalsWebhookSecret !== null || web.whoopConnect !== null}
+              isOwner={principal.isOwner}
+              timezoneNote={<TimezoneNote profile={intervalsProfile} />}
+            />
+          </Suspense>
         </Section>
       </main>
     </>

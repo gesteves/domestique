@@ -1,5 +1,4 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
 import { clock, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, signed } from '../shared/format.js';
 import { Header, Notice, Readouts, Skeleton, Status, ViewRoot, type ReadoutItem } from '../shared/ui.js';
@@ -53,7 +52,7 @@ interface Output {
 
 const DISPLAY_MODES = ['inline'] as const;
 
-function TodayView() {
+export function TodayView() {
   const view = useView<Record<string, never>, Output>('today', [...DISPLAY_MODES]);
   const data = view.output;
 
@@ -174,8 +173,10 @@ function hoursMinutes(seconds: number): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
-function WorkoutList({ planned, completed }: { planned: Planned[]; completed: Completed[] }) {
-  if (planned.length === 0 && completed.length === 0) {
+export function WorkoutList({ planned, completed }: { planned: Planned[]; completed: Completed[] }) {
+  // A planned workout already done shows once, as done.
+  const pending = planned.filter((p) => !isDone(p, completed));
+  if (pending.length === 0 && completed.length === 0) {
     return <p className="subtitle">Nothing planned today.</p>;
   }
   return (
@@ -187,7 +188,7 @@ function WorkoutList({ planned, completed }: { planned: Planned[]; completed: Co
           <Status tone="good">{parseClockTime(w.start_time) ? `Done at ${parseClockTime(w.start_time)}` : 'Done'}</Status>
         </li>
       ))}
-      {planned.slice(0, Math.max(0, planned.length - completedMatches(planned, completed))).map((w, i) => (
+      {pending.map((w, i) => (
         <li key={`p${i}`}>
           <span className="day-name">{w.name ?? w.sport ?? 'Workout'}</span>
           <span className="day-meta">
@@ -200,9 +201,10 @@ function WorkoutList({ planned, completed }: { planned: Planned[]; completed: Co
   );
 }
 
-/** Planned workouts already done: matched loosely by name, since TrainerRoad rides arrive renamed. */
-function completedMatches(planned: Planned[], completed: Completed[]): number {
-  return planned.filter((p) => completed.some((c) => p.name && c.name?.toLowerCase().includes(p.name.toLowerCase()))).length;
+/** Whether a planned workout is done: matched loosely by name, since TrainerRoad rides arrive renamed. */
+function isDone(planned: Planned, completed: Completed[]): boolean {
+  const name = planned.name?.toLowerCase();
+  return !!name && completed.some((c) => c.name?.toLowerCase().includes(name));
 }
 
 function shortDuration(value: string | undefined): string | null {
@@ -253,8 +255,4 @@ function missingNotes(status: Record<string, string>): string | null {
   return `Couldn’t load ${list} just now. Ask again in a moment.`;
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <TodayView />
-  </StrictMode>
-);
+mountView(TodayView);

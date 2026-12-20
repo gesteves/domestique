@@ -21,7 +21,15 @@ interface BugsnagStatic {
   }): BugsnagClient;
 }
 
-let bugsnagClient: BugsnagClient | null = null;
+/**
+ * The Bugsnag client lives on `globalThis`: Next.js compiles this module into
+ * the startup bundle and, separately, into the route and page bundles, each
+ * with its own module-level variables. Startup calls initBugsnag(), so a
+ * plain `let` here left pages, server actions and the auth routes with a
+ * client that was never started, and their errors never reached Bugsnag.
+ */
+const BUGSNAG_KEY = Symbol.for('domestique.bugsnag');
+const holder = globalThis as unknown as Record<symbol, BugsnagClient | null | undefined>;
 
 /**
  * Initialize Bugsnag error reporting if BUGSNAG_API_KEY is set.
@@ -35,7 +43,7 @@ export function initBugsnag(): void {
   }
 
   const Bugsnag = require('@bugsnag/js') as BugsnagStatic;
-  bugsnagClient = Bugsnag.start({
+  holder[BUGSNAG_KEY] = Bugsnag.start({
     apiKey,
     appVersion: process.env.npm_package_version ?? '0.0.0',
     releaseStage: process.env.NODE_ENV ?? 'development',
@@ -49,7 +57,7 @@ export function initBugsnag(): void {
  * Get the Bugsnag client instance, or null if not initialized.
  */
 export function getBugsnagClient(): BugsnagClient | null {
-  return bugsnagClient;
+  return holder[BUGSNAG_KEY] ?? null;
 }
 
 /**
@@ -57,7 +65,7 @@ export function getBugsnagClient(): BugsnagClient | null {
  * @internal
  */
 export function _setBugsnagClientForTesting(client: BugsnagClient | null): void {
-  bugsnagClient = client;
+  holder[BUGSNAG_KEY] = client;
 }
 
 /**
@@ -91,6 +99,7 @@ function format(scope: string, message: string): string {
  * so failures are still grouped and visible in Bugsnag.
  */
 function reportToBugsnag(scope: string, message: string, error?: unknown): void {
+  const bugsnagClient = getBugsnagClient();
   if (!bugsnagClient) return;
   const err = error instanceof Error ? error : new Error(`${scope}: ${message}`);
   bugsnagClient.notify(err, (event) => {
@@ -278,6 +287,7 @@ export function logApiError(error: ApiError, context?: Partial<ApiErrorLogContex
   }
 
   // Report to Bugsnag
+  const bugsnagClient = getBugsnagClient();
   if (bugsnagClient) {
     bugsnagClient.notify(error, (event) => {
       event.context = logContext.operation;
@@ -309,6 +319,7 @@ export function logUnexpectedError(error: unknown, toolName?: string): void {
     console.error(`${prefix} Stack: ${error.stack}`);
   }
 
+  const bugsnagClient = getBugsnagClient();
   if (bugsnagClient) {
     if (error instanceof Error) {
       bugsnagClient.notify(error, (event) => {

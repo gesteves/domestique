@@ -1,5 +1,5 @@
-import { StrictMode, useEffect, useMemo, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { mountView } from '../shared/mount.js';
 import type { App } from '@modelcontextprotocol/ext-apps';
 import { assistantName, callTool, useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
@@ -65,7 +65,7 @@ const DISPLAY_MODES = ['inline', 'fullscreen'] as const;
 /** Room above the first chart for the interval strip. */
 const STRIP_SPACE = 28;
 
-function WorkoutView() {
+export function WorkoutView() {
   const view = useView<Input, Output>('workout', [...DISPLAY_MODES]);
   const workout = view.output?.workout;
   const [streams, setStreams] = useState<Streams | null>(null);
@@ -75,6 +75,7 @@ function WorkoutView() {
 
   useEffect(() => {
     if (!view.app || !workout?.id || workout.unavailable) return;
+    let current = true;
     setStreamError(null);
     const run = /run|walk|hike/i.test(workout.activity_type ?? '');
     const swim = /swim/i.test(workout.activity_type ?? '');
@@ -83,8 +84,11 @@ function WorkoutView() {
       channels: ['power', 'heart_rate', run || swim ? 'pace' : 'speed', 'cadence', 'altitude'],
       points: 800,
     })
-      .then(({ output }) => setStreams(output))
-      .catch((e: Error) => setStreamError(e.message));
+      .then(({ output }) => current && setStreams(output))
+      .catch((e: Error) => current && setStreamError(e.message));
+    return () => {
+      current = false;
+    };
   }, [view.app, workout?.id, workout?.unavailable, workout?.activity_type, attempt]);
 
   if (view.failure) {
@@ -110,7 +114,7 @@ function WorkoutView() {
   const subtitle = [day != null ? `${longDay(day)}${time ? ` at ${time}` : ''}` : null, kind].filter(Boolean).join(', ');
 
   return (
-    <ViewRoot mode={view.displayMode}>
+    <ViewRoot mode={view.displayMode} busy={!streams && !streamError && !workout.unavailable}>
       <Header title={workout.name ?? 'Workout'} subtitle={subtitle} />
       <Readouts items={readouts(workout, fullscreen)} />
       {workout.unavailable ? (
@@ -180,11 +184,14 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
   const [selected, setSelected] = useState<string>(() => leadChannel(workout.activity_type, channels.map((c) => c.name)));
   const [hover, setHover] = useState<number | null>(null);
   const [section, setSection] = useState<Section | null>(null);
+  // The latest section asked for: a slower answer for an earlier one is dropped.
+  const latest = useRef(0);
   const intervals = useMemo(() => toBlocks(workout.intervals ?? []), [workout.intervals]);
 
   if (channels.length === 0) return <Notice>This workout has no recorded power, heart rate, speed or cadence.</Notice>;
 
   const selectRange = (from: number, to: number, label?: string, stats?: Interval) => {
+    const request = ++latest.current;
     if (stats) {
       setSection({ from, to, label, stats });
       return;
@@ -195,8 +202,8 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
       from_minute: Math.round((from / 60) * 10) / 10,
       to_minute: Math.round((to / 60) * 10) / 10,
     })
-      .then(({ output }) => setSection({ from, to, stats: output.segment }))
-      .catch((e: Error) => setSection({ from, to, error: e.message }));
+      .then(({ output }) => request === latest.current && setSection({ from, to, stats: output.segment }))
+      .catch((e: Error) => request === latest.current && setSection({ from, to, error: e.message }));
   };
 
   const tooltip = (shown: Channel[]) => (i: number) => (
@@ -232,7 +239,7 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
         <LineChart
           label={chartLabel(channel, x)}
           x={x}
-          series={[{ id: channel.name, label: style(channel.name).label, color: style(channel.name).color, values: channel.values }]}
+          series={[{ id: channel.name, label: style(channel.name).label, color: style(channel.name).color, values: channel.values, unit: unitLabel(channel) }]}
           height={intervals.length ? 200 : 180}
           yReverse={channel.name === 'pace'}
           formatX={clock}
@@ -270,6 +277,7 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
                     color: style(c.name).color,
                     values: c.values,
                     fill: c.name === 'altitude',
+                    unit: unitLabel(c),
                   },
                 ]}
                 height={c.name === 'altitude' ? 60 : index === 0 ? 90 + (intervals.length ? STRIP_SPACE : 0) : 76}
@@ -294,7 +302,15 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
       {intervals.length > 0 && (
         <aside aria-label="Section" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
           {section ? (
-            <SectionCard section={section} workout={workout} app={app} onClear={() => setSection(null)} />
+            <SectionCard
+              section={section}
+              workout={workout}
+              app={app}
+              onClear={() => {
+                latest.current++;
+                setSection(null);
+              }}
+            />
           ) : null}
           <IntervalList blocks={intervals} onPick={selectRange} active={section} />
         </aside>
@@ -477,8 +493,4 @@ function SectionCard({ section, workout, app, onClear }: { section: Section; wor
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <WorkoutView />
-  </StrictMode>
-);
+mountView(WorkoutView);
