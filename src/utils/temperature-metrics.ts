@@ -54,24 +54,31 @@ export function calculateTemperatureMetrics(
     throw new Error('Time and temperature data arrays must have the same length');
   }
 
-  // Calculate min and max temperature
-  const minTemp = tempData.length > 0 ? Math.min(...tempData) : 0;
-  const maxTemp = tempData.length > 0 ? Math.max(...tempData) : 0;
+  // Streams can carry null gaps (sensor dropouts): leave them out, or they
+  // count as 0 °C. A loop, not Math.min(...), which overflows the stack on
+  // very long streams.
+  const recorded = tempData.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  let minTemp = recorded.length > 0 ? Infinity : 0;
+  let maxTemp = recorded.length > 0 ? -Infinity : 0;
+  for (const v of recorded) {
+    if (v < minTemp) minTemp = v;
+    if (v > maxTemp) maxTemp = v;
+  }
 
   // Calculate median temperature
   // Median is more robust to outliers and brief temperature changes (e.g., air temp during transitions)
   let medianTemp = 0;
-  if (tempData.length > 0) {
-    const sorted = [...tempData].sort((a, b) => a - b);
+  if (recorded.length > 0) {
+    const sorted = [...recorded].sort((a, b) => a - b);
     const mid = Math.floor(sorted.length / 2);
     medianTemp = sorted.length % 2 === 0
       ? (sorted[mid - 1] + sorted[mid]) / 2
       : sorted[mid];
   }
 
-  // Start is first value, end is last value
-  const startTemp = tempData.length > 0 ? tempData[0] : 0;
-  const endTemp = tempData.length > 0 ? tempData[tempData.length - 1] : 0;
+  // Start is the first recorded value, end the last
+  const startTemp = recorded.length > 0 ? recorded[0] : 0;
+  const endTemp = recorded.length > 0 ? recorded[recorded.length - 1] : 0;
 
   return {
     min_ambient_temperature: Math.round(minTemp * 10) / 10, // Round to 1 decimal

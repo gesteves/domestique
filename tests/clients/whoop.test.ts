@@ -174,6 +174,41 @@ describe('WhoopClient', () => {
       ],
     };
 
+    it('follows next_token on the cycle, sleep and recovery collections', async () => {
+      // Two days, each endpoint split across two pages (Whoop's default page is only 10).
+      const shift = <T extends { id: number }>(r: T, id: number, extra: object) => ({ ...r, id, ...extra });
+      const cycle2 = shift(mockCycles.records[0], 2, { start: '2024-12-15T20:00:00Z', end: '2024-12-16T20:00:00Z' });
+      const sleep2 = shift(mockSleeps.records[0], 102, { cycle_id: 2, start: '2024-12-15T22:00:00Z', end: '2024-12-16T06:00:00Z' });
+      const recovery2 = { ...mockRecoveries.records[0], cycle_id: 2, sleep_id: 102, created_at: '2024-12-16T08:00:00Z' };
+      const ok = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
+      mockFetch.mockImplementation(async (input: string) => {
+        const url = new URL(input);
+        const paged = url.searchParams.has('nextToken');
+        if (url.pathname.endsWith('/cycle')) return ok(paged ? { records: [cycle2] } : { ...mockCycles, next_token: 'c2' });
+        if (url.pathname.endsWith('/activity/sleep')) return ok(paged ? { records: [sleep2] } : { ...mockSleeps, next_token: 's2' });
+        return ok(paged ? { records: [recovery2] } : { ...mockRecoveries, next_token: 'r2' });
+      });
+
+      const result = await client.getRecoveries('2024-12-15', '2024-12-16');
+
+      expect(result.map((r) => r.date).sort()).toEqual(['2024-12-15', '2024-12-16']);
+      expect(mockFetch).toHaveBeenCalledTimes(6);
+      for (const [input] of mockFetch.mock.calls) expect(new URL(input).searchParams.get('limit')).toBe('25');
+    });
+
+    it('leaves sleep performance out when Whoop did not score it, rather than reporting 0%', async () => {
+      const { sleep_performance_percentage: _omit, ...score } = mockSleeps.records[0].score;
+      const sleeps = { records: [{ ...mockSleeps.records[0], score }] };
+      const ok = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
+      mockFetch.mockResolvedValueOnce(ok(mockCycles)).mockResolvedValueOnce(ok(sleeps)).mockResolvedValueOnce(ok(mockRecoveries));
+
+      const [entry] = await client.getRecoveries('2024-12-15', '2024-12-15');
+
+      expect(entry.sleep.sleep_performance).toBeUndefined();
+      expect(entry.sleep.sleep_performance_level).toBeUndefined();
+      expect(entry.sleep.sleep_performance_level_description).toBeUndefined();
+    });
+
     it('should fetch and transform recovery data following cycle → sleep → recovery chain', async () => {
       // getRecoveries fetches cycles, sleeps, and recoveries in parallel
       mockFetch
@@ -909,6 +944,21 @@ describe('WhoopClient', () => {
       expect(result[0].distance).toBe('8.5 km');
       expect(result[0].elevation_gain).toBe('45 m');
       expect(result[0].zone_durations?.zone_3).toBe('0:20:00'); // 1200000 ms
+    });
+
+    it('reads every page, 25 at a time', async () => {
+      const second = { ...mockWorkouts.records[0], id: 1002, start: '2024-12-15T15:00:00Z', end: '2024-12-15T16:00:00Z' };
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ ...mockWorkouts, next_token: 'page-2' }) })
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ records: [second] }) });
+
+      const result = await client.getWorkouts('2024-12-15', '2024-12-15');
+
+      expect(result.map((w) => w.id).sort()).toEqual(['1001', '1002']);
+      const [first, next] = mockFetch.mock.calls.map((c) => new URL(c[0]));
+      expect(first.searchParams.get('limit')).toBe('25');
+      expect(next.searchParams.get('nextToken')).toBe('page-2');
+      expect(next.searchParams.get('start')).toBe(first.searchParams.get('start'));
     });
 
     it('should skip workouts with null score (unscored/pending)', async () => {

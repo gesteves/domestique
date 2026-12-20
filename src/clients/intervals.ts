@@ -131,7 +131,11 @@ const TRAINING_AVAILABILITY_MAP: Record<string, TrainingAvailability> = {
   LIMITED: 'Limited',
   UNAVAILABLE: 'Unavailable',
 };
-const ANNOTATION_LOOKBACK_DAYS = 30;
+/**
+ * How far before a range getAnnotations looks for annotations still running
+ * into it: a long injury or illness note can start months before.
+ */
+const ANNOTATION_LOOKBACK_DAYS = 365;
 
 // Race categories on Intervals.icu — first-class A/B/C priority is encoded in
 // the `category` enum on the event itself.
@@ -1662,7 +1666,8 @@ export class IntervalsClient {
   ): PowerZone[] {
     const result: PowerZone[] = [];
 
-    for (let i = 0; i < names.length; i++) {
+    // More names than boundaries would read past the end; stop at the shorter.
+    for (let i = 0; i < Math.min(names.length, zones.length); i++) {
       const lowPercent = i === 0 ? 0 : zones[i - 1];
       const highPercent = zones[i] >= 999 ? null : zones[i];
 
@@ -1700,7 +1705,8 @@ export class IntervalsClient {
   ): PaceZone[] {
     const result: PaceZone[] = [];
 
-    for (let i = 0; i < names.length; i++) {
+    // More names than boundaries would read past the end; stop at the shorter.
+    for (let i = 0; i < Math.min(names.length, zones.length); i++) {
       const lowPercent = i === 0 ? 0 : zones[i - 1];
       const highPercent = zones[i] >= 999 ? null : zones[i];
 
@@ -2516,7 +2522,7 @@ export class IntervalsClient {
    * date span overlaps the given range. The Intervals.icu /events endpoint
    * filters strictly by start_date_local, so a multi-day annotation that began
    * before `rangeStart` would be missed by a naive query. Workaround: extend
-   * `oldest` backward by 30 days and overlap-filter client-side.
+   * `oldest` backward by a year and overlap-filter client-side.
    */
   async getAnnotations(rangeStart: string, rangeEnd: string): Promise<Annotation[]> {
     const lookbackStart = subDays(parseISO(rangeStart), ANNOTATION_LOOKBACK_DAYS);
@@ -2838,9 +2844,11 @@ export class IntervalsClient {
       if (customFields) wellness.custom_fields = customFields;
       if (!this.hasWellnessData(wellness)) return null;
       return await this.attachWellnessSources(wellness);
-    } catch {
-      // No wellness data for today
-      return null;
+    } catch (error) {
+      // A 404 means no record for today; anything else is a real failure,
+      // which callers report as such rather than as an empty day.
+      if (error instanceof IntervalsApiError && error.statusCode === 404) return null;
+      throw error;
     }
   }
 
@@ -3295,7 +3303,7 @@ export class IntervalsClient {
       ctl_at_activity: roundTo(ctlAtActivity, 1),
       atl_at_activity: roundTo(atlAtActivity, 1),
       tsb_at_activity:
-        ctlAtActivity !== undefined && atlAtActivity !== undefined ? roundTo(ctlAtActivity - atlAtActivity, 1) : undefined,
+        ctlAtActivity != null && atlAtActivity != null ? roundTo(ctlAtActivity - atlAtActivity, 1) : undefined,
       weight: activity.icu_weight != null ? formatWeight(activity.icu_weight) : undefined,
       resting_hr: activity.icu_resting_hr != null ? formatHR(activity.icu_resting_hr) : undefined,
 

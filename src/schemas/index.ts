@@ -513,6 +513,11 @@ const WeeklyTrainingLoadZ = z.object({
   eftp: z.array(EstimatedFtpZ).optional().describe("Intervals.icu's estimated FTP per sport on the week's last reported day"),
 }).passthrough();
 
+const unavailableSourcesField = z
+  .array(z.enum(['intervals.icu', 'trainerroad', 'stride']))
+  .optional()
+  .describe('Calendars whose planned workouts failed to load, so the planned workouts are incomplete: an empty list does not mean nothing is planned. Retrying may help. Omitted when every source loaded');
+
 const TrainingLoadProjectionZ = z.object({
   start_date: z.string().describe('First projected day (tomorrow)'),
   end_date: z.string().describe('Last projected day'),
@@ -522,6 +527,7 @@ const TrainingLoadProjectionZ = z.object({
   end_ctl: z.number().describe('Projected CTL on the last day'),
   end_atl: z.number().describe('Projected ATL on the last day'),
   end_tsb: z.number().describe('Projected TSB on the last day'),
+  unavailable_sources: unavailableSourcesField,
 }).passthrough();
 
 const TrainingLoadSummaryZ = z.object({
@@ -1126,6 +1132,7 @@ export const periodReviewOutputSchema = {
   races: z.array(RaceZ).describe('Races in the period: single-discipline races from Intervals.icu and triathlons from TrainerRoad'),
   annotations: annotationsField,
   training_phase: trainingPhaseField,
+  unavailable_sources: unavailableSourcesField,
   days: z.array(z.object({
     date: z.string().describe('Date'),
     planned: z.array(z.object({
@@ -1174,6 +1181,7 @@ export const upcomingActivitiesOutputSchema = {
   races: z.array(RaceZ).describe('Upcoming races within the requested range: single-discipline races from Intervals.icu and triathlons from the TrainerRoad calendar'),
   annotations: annotationsField,
   training_phase: trainingPhaseField,
+  unavailable_sources: unavailableSourcesField,
   weekly_targets: z.array(z.object({
     week_start: z.string().describe('First day of the week the target is for'),
     name: z.string().optional().describe('Target name'),
@@ -1299,7 +1307,7 @@ const TodaysOverviewZ = z.object({
 const dataStatusField = z
   .record(z.string(), z.enum(['not_configured', 'fetch_failed', 'no_data']))
   .optional()
-  .describe("Why a section is missing, keyed by section (e.g. whoop_recovery, whoop_sleep, whoop_strain, fitness, wellness, completed_workouts, planned_workouts, weather). not_configured: the source isn't connected. fetch_failed: the source errored; retrying may help. no_data: the source responded but has nothing for today yet (e.g. Whoop hasn't scored recovery). Omitted when nothing is missing");
+  .describe("Why a section is missing, keyed by section (e.g. whoop_recovery, whoop_sleep, whoop_strain, fitness, wellness, completed_workouts, planned_workouts, weather). not_configured: the source isn't connected. fetch_failed: the source errored; retrying may help. For planned_workouts, fetch_failed means at least one calendar failed, so the list may be incomplete. no_data: the source responded but has nothing for today yet (e.g. Whoop hasn't scored recovery). Omitted when nothing is missing");
 
 const CompactCurrentWeatherZ = CurrentWeatherZ.pick({
   condition: true,

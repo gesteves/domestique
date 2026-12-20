@@ -245,4 +245,24 @@ describe('parseDateRangeInTimezone', () => {
       endDate: '2024-12-14',
     });
   });
+
+  it('rejects a range whose oldest is after its newest', () => {
+    expect(() => parseDateRangeInTimezone('2024-12-15', '2024-12-01', 'UTC')).toThrow(DateParseError);
+    expect(() => parseDateRangeInTimezone('2024-12-15', '2024-12-01', 'UTC')).toThrow(/is after "newest"/);
+  });
+
+  it('reads a month and day without a year as the one that has passed', () => {
+    // chrono alone would pick March 2025, the nearer one, from mid-December 2024.
+    expect(parseDateRangeInTimezone('March 1', undefined, 'UTC').startDate).toBe('2024-03-01');
+    expect(parseDateRangeInTimezone('December 1', undefined, 'UTC').startDate).toBe('2024-12-01');
+    expect(parseDateRangeInTimezone('March 1 2023', undefined, 'UTC').startDate).toBe('2023-03-01');
+  });
+});
+
+describe('parseDateStringInTimezone with impossible ISO dates', () => {
+  it('rejects a day that does not exist instead of passing it through', () => {
+    expect(() => parseDateStringInTimezone('2026-02-31', 'UTC', 'oldest')).toThrow(DateParseError);
+    expect(() => parseDateStringInTimezone('2026-13-01', 'UTC')).toThrow(DateParseError);
+    expect(parseDateStringInTimezone('2024-02-29', 'UTC')).toBe('2024-02-29');
+  });
 });

@@ -8,6 +8,7 @@ import type { StrideClient } from '../clients/stride.js';
 import type {
   PlannedWorkout,
   PlannedWorkoutCopy,
+  PlannedWorkoutSource,
   NormalizedWorkout,
   StrainActivity,
   WhoopMatchedData,
@@ -335,8 +336,8 @@ export function sportToActivityType(sport: string): ActivityType | undefined {
 /**
  * Fetch planned workouts from Stride, TrainerRoad and Intervals.icu in
  * parallel, then merge and deduplicate them: Stride's sessions win, then
- * TrainerRoad's (both have more detail than their Intervals.icu copies).
- * Gracefully handles fetch failures from any source.
+ * TrainerRoad's (both have more detail than their Intervals.icu copies). A
+ * source that fails is left out and named in `unavailable_sources`.
  */
 export async function fetchAndMergePlannedWorkouts(
   intervals: IntervalsClient,
@@ -345,20 +346,30 @@ export async function fetchAndMergePlannedWorkouts(
   endDate: string,
   timezone: string,
   stride: StrideClient | null = null
-): Promise<PlannedWorkout[]> {
+): Promise<PlannedWorkoutsResult> {
+  const unavailable: PlannedWorkoutSource[] = [];
+  const orEmpty = (source: PlannedWorkoutSource, what: string) => (e: unknown): PlannedWorkout[] => {
+    logWarn('WorkoutUtils', `Error fetching ${what}`, e);
+    unavailable.push(source);
+    return [];
+  };
   const [strideWorkouts, trWorkouts, icuWorkouts] = await Promise.all([
-    stride?.getPlannedWorkouts(startDate, endDate, timezone).catch((e) => {
-      logWarn('WorkoutUtils', 'Error fetching Stride sessions', e);
-      return [];
-    }) ?? Promise.resolve([]),
-    trainerroad?.getPlannedWorkouts(startDate, endDate, timezone).catch((e) => {
-      logWarn('WorkoutUtils', 'Error fetching TrainerRoad workouts', e);
-      return [];
-    }) ?? Promise.resolve([]),
-    intervals.getPlannedEvents(startDate, endDate).catch((e) => {
-      logWarn('WorkoutUtils', 'Error fetching Intervals.icu events', e);
-      return [];
-    }),
+    stride?.getPlannedWorkouts(startDate, endDate, timezone).catch(orEmpty('stride', 'Stride sessions')) ?? Promise.resolve([]),
+    trainerroad?.getPlannedWorkouts(startDate, endDate, timezone).catch(orEmpty('trainerroad', 'TrainerRoad workouts')) ??
+      Promise.resolve([]),
+    intervals.getPlannedEvents(startDate, endDate).catch(orEmpty('intervals.icu', 'Intervals.icu events')),
   ]);
-  return mergePlannedWorkoutSources([strideWorkouts, trWorkouts, icuWorkouts]);
+  return {
+    workouts: mergePlannedWorkoutSources([strideWorkouts, trWorkouts, icuWorkouts]),
+    unavailable_sources: unavailable,
+  };
+}
+
+/**
+ * Merged planned workouts, and the sources that failed to load: when any did,
+ * the list is incomplete, and an empty list doesn't mean nothing is planned.
+ */
+export interface PlannedWorkoutsResult {
+  workouts: PlannedWorkout[];
+  unavailable_sources: PlannedWorkoutSource[];
 }

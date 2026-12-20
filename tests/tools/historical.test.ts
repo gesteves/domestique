@@ -679,6 +679,15 @@ describe('HistoricalTools', () => {
       expect(result.summary).toEqual(mockTrainingLoadTrends.summary);
     });
 
+    it('says when the projection is missing a calendar', async () => {
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue(mockTrainingLoadTrends);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockRejectedValue(new Error('ICU down'));
+
+      const result = await tools.getTrainingLoadTrends({ oldest: '2024-12-01', newest: '2024-12-17' });
+
+      expect(result.projection).toMatchObject({ planned_workouts: 0, unavailable_sources: ['intervals.icu'] });
+    });
+
     it('seeds a future-only range from today and leaves today out of the rows', async () => {
       vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue({
         ...mockTrainingLoadTrends,

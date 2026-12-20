@@ -487,7 +487,7 @@ export class HistoricalTools {
       // the future), then a projection from planned workouts.
       const actualStart = startDate <= today ? startDate : today;
       const tomorrow = addDaysToYMD(today, 1);
-      const [actual, planned] = await Promise.all([
+      const [actual, { workouts: planned, unavailable_sources }] = await Promise.all([
         this.intervals.getTrainingLoadTrends(actualStart, today),
         fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, tomorrow, endDate, timezone, this.stride),
       ]);
@@ -509,6 +509,7 @@ export class HistoricalTools {
             end_ctl: last.ctl,
             end_atl: last.atl,
             end_tsb: last.tsb,
+            ...(unavailable_sources.length > 0 ? { unavailable_sources } : {}),
           };
         }
       } else {
@@ -1455,7 +1456,7 @@ export class HistoricalTools {
         : Promise.resolve([] as Race[]),
       kind === 'week'
         ? fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, start, end, timezone, this.stride)
-        : Promise.resolve([]),
+        : Promise.resolve({ workouts: [], unavailable_sources: [] }),
       kind === 'week' && hasPast
         ? this.intervals.getActivities(start, completedEnd, undefined, { skipExpensiveCalls: true })
             .catch(warn('activities', [] as NormalizedWorkout[]))
@@ -1534,7 +1535,8 @@ export class HistoricalTools {
       training_phase: trainingPhase,
     };
     if (kind === 'week') {
-      review.days = pairPlannedWithCompleted(start, end, today, planned, completed);
+      review.days = pairPlannedWithCompleted(start, end, today, planned.workouts, completed);
+      if (planned.unavailable_sources.length > 0) review.unavailable_sources = planned.unavailable_sources;
     }
     return review;
   }

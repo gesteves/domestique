@@ -10,12 +10,14 @@ import type {
   TodaysActivitiesResponse,
   TodaysWorkouts,
   DailySummary,
+  DataStatus,
   WorkoutWithWhoop,
 } from '../../types/index.js';
 
 /** Response type for upcoming activities (subset used by hints) */
 interface UpcomingActivitiesResponse {
   workouts: PlannedWorkout[];
+  unavailable_sources?: string[];
 }
 
 /**
@@ -54,12 +56,15 @@ function unsyncedRunsHint(workouts: PlannedWorkout[]): string | undefined {
 export const trainerroadSyncHint: HintGenerator<TodaysPlannedWorkoutsResponse | UpcomingActivitiesResponse> = (
   data
 ) => {
+  // Without Intervals.icu's calendar every TrainerRoad run looks unsynced.
+  if (data.unavailable_sources?.includes('intervals.icu')) return undefined;
   return unsyncedRunsHint(data.workouts);
 };
 
 /** The workout lists both today tools share. */
 interface TodaysWorkoutsResponse {
   workouts: TodaysWorkouts;
+  data_status?: DataStatus;
 }
 
 /**
@@ -67,6 +72,8 @@ interface TodaysWorkoutsResponse {
  * `workouts.planned`).
  */
 export const todaysSyncHint: HintGenerator<TodaysWorkoutsResponse> = (data) => {
+  // A calendar failed to load, possibly Intervals.icu's: every run could look unsynced.
+  if (data.data_status?.planned_workouts === 'fetch_failed') return undefined;
   return unsyncedRunsHint(data.workouts.planned);
 };
 

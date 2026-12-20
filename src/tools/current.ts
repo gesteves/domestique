@@ -481,7 +481,7 @@ export class CurrentTools {
     const currentDateTime = getCurrentTimeInTimezone(timezone);
 
     // Fetch, merge, and deduplicate from every source
-    const merged = await fetchAndMergePlannedWorkouts(
+    const { workouts, unavailable_sources } = await fetchAndMergePlannedWorkouts(
       this.intervals,
       this.trainerroad,
       today,
@@ -492,7 +492,8 @@ export class CurrentTools {
 
     return {
       current_time: currentDateTime,
-      workouts: await this.withStrideSteps(merged),
+      workouts: await this.withStrideSteps(workouts),
+      ...(unavailable_sources.length > 0 ? { unavailable_sources } : {}),
     };
   }
 
@@ -611,6 +612,7 @@ export class CurrentTools {
       ? []
       : fullDetail ? completedAll : completedAll.map(withZoneTimesOnly);
     const planned = type === 'races' ? [] : plannedResponse?.workouts ?? [];
+    if (plannedResponse?.unavailable_sources?.length) status.planned_workouts = 'fetch_failed';
     const races: Race[] = type === 'workouts' ? [] : (todaysRace ? [todaysRace] : []);
 
     const tssCompleted = completed.reduce((sum, w) => sum + (w.tss || 0), 0);

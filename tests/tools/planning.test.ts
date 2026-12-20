@@ -95,6 +95,25 @@ describe('PlanningTools', () => {
       },
     ];
 
+    it('names the calendars that failed, so an empty list is not read as nothing planned', async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trainerroadWorkouts);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockRejectedValue(new Error('ICU down'));
+
+      const result = await tools.getUpcomingActivities({ oldest: '2024-12-15' });
+
+      expect(result.workouts.map((w) => w.id)).toEqual(['tr-1', 'tr-2']);
+      expect(result.unavailable_sources).toEqual(['intervals.icu']);
+    });
+
+    it('omits unavailable_sources when every calendar loads', async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trainerroadWorkouts);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue(intervalsWorkouts);
+
+      const result = await tools.getUpcomingActivities({ oldest: '2024-12-15' });
+
+      expect(result).not.toHaveProperty('unavailable_sources');
+    });
+
     it('should return merged workouts from both sources', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trainerroadWorkouts);
       vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue(intervalsWorkouts);

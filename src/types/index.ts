@@ -359,16 +359,16 @@ export interface WhoopSleepData {
   sleep_needed: WhoopSleepNeeded;
   /** Respiratory rate (e.g., "16 breaths/min") */
   respiratory_rate?: string;
-  /** Sleep performance vs. sleep need (e.g., "92%") */
-  sleep_performance: string;
+  /** Sleep performance vs. sleep need (e.g., "92%"); absent when Whoop didn't score it */
+  sleep_performance?: string;
   /** Sleep consistency score (e.g., "85%") */
   sleep_consistency?: string;
   /** Sleep efficiency (e.g., "92%") */
   sleep_efficiency?: string;
   /** Sleep performance level: Optimal (≥85%), Sufficient (70-85%), Poor (<70%) */
-  sleep_performance_level: 'Optimal' | 'Sufficient' | 'Poor';
+  sleep_performance_level?: 'Optimal' | 'Sufficient' | 'Poor';
   /** Human-readable sleep performance description from Whoop */
-  sleep_performance_level_description: string;
+  sleep_performance_level_description?: string;
   /** The approximate time the user fell asleep, in the user's local timezone */
   sleep_start?: string;
   /** The approximate time the user woke up, in the user's local timezone */
@@ -896,7 +896,12 @@ export interface TrainingLoadProjection {
   end_ctl: number;
   end_atl: number;
   end_tsb: number;
+  /** Calendars whose planned workouts failed to load, so the projection may be missing load */
+  unavailable_sources?: PlannedWorkoutSource[];
 }
+
+/** A calendar planned workouts come from. */
+export type PlannedWorkoutSource = 'intervals.icu' | 'trainerroad' | 'stride';
 
 // Activity matching result
 export interface MatchedActivity {
@@ -1826,8 +1831,10 @@ export interface TodaysCompletedWorkoutsResponse {
 export interface TodaysPlannedWorkoutsResponse {
   /** Current time in ISO 8601 format (YYYY-MM-DDTHH:mm:ss±HH:mm) in the user's local timezone */
   current_time: string;
-  /** Planned workouts from TrainerRoad and Intervals.icu */
+  /** Planned workouts from Stride, TrainerRoad and Intervals.icu */
   workouts: PlannedWorkout[];
+  /** Calendars that failed to load, so `workouts` is incomplete */
+  unavailable_sources?: PlannedWorkoutSource[];
 }
 
 
@@ -2187,6 +2194,8 @@ export interface PeriodReview {
   races: Race[];
   annotations: Annotation[];
   training_phase?: TrainingPhase | null;
+  /** Calendars whose planned workouts failed to load (weeks only) */
+  unavailable_sources?: PlannedWorkoutSource[];
   days?: PeriodReviewDay[];
 }
 
