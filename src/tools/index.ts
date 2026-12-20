@@ -690,7 +690,7 @@ export class ToolRegistry {
         start_time: z.string().optional().describe('New start time, 24-hour HH:MM; keeps the date unless scheduled_for is also given'),
         indoor: z.boolean().optional().describe('Whether the workout is done indoors (trainer or treadmill)'),
         carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour'),
-        add_tags: z.array(z.string()).optional().describe('Tags to add'),
+        add_tags: z.array(z.string()).optional().describe('Tags to add. "domestique" is reserved for runs synced from TrainerRoad and is ignored'),
         remove_tags: z.array(z.string()).optional().describe('Tags to remove (the domestique tag always stays)'),
       },
       outputSchema: schemas.updateWorkoutOutputSchema,

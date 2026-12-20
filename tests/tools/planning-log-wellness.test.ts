@@ -57,6 +57,15 @@ describe('PlanningTools logWellness', () => {
     expect(intervals.updateWellness).toHaveBeenCalledWith('2026-05-07', { comments: 'Slept badly\nLeft calf tight' });
   });
 
+  it("doesn't add the same comment twice when a call is retried", async () => {
+    vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ comments: 'Slept badly\nLeft calf tight' });
+
+    const result = await tools.logWellness({ comments: 'Left calf tight' });
+
+    expect(intervals.updateWellness).not.toHaveBeenCalled();
+    expect(result.skipped_fields).toEqual([{ field: 'comments', reason: "already the day's latest comment; not added again" }]);
+  });
+
   it('fills device-type values only when empty, reporting the rest as skipped', async () => {
     vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ sleepSecs: 27000, weight: null, systolic: null, diastolic: null });
 

@@ -1488,10 +1488,6 @@ export const syncTrainerRoadRunsOutputSchema = {
     name: z.string().optional(),
     reason: z.string().optional(),
   }).passthrough()).describe('Details of deleted orphans'),
-  updated: z.array(z.object({
-    name: z.string().optional(),
-    changes: z.array(z.string()).optional(),
-  }).passthrough()).describe('Details of updated workouts'),
   errors: z.array(z.string()).describe('Any errors encountered during sync'),
 } as const;
 
