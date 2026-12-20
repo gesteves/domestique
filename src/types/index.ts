@@ -844,6 +844,8 @@ export type RacePriority = 'A' | 'B' | 'C';
  * umbrella+leg pattern is the only available representation).
  */
 export interface Race {
+  /** Intervals.icu event ID, for a race from Intervals.icu: what update/delete_calendar_event take */
+  id?: string;
   /** Scheduled date/time in ISO 8601 format (YYYY-MM-DDTHH:mm:ss±HH:mm) in the user's timezone */
   scheduled_for: string;
   /** Name of the race */
@@ -1082,6 +1084,8 @@ export interface SportSettings {
 
 /** A weekly target from the Intervals.icu calendar. */
 export interface WeeklyTarget {
+  /** Intervals.icu event ID: what update/delete_calendar_event take */
+  id: string;
   week_start: string;
   name?: string;
   sport?: ActivityType;
@@ -1892,6 +1896,8 @@ export interface PowerCurvesResponse {
   activity_count: number;
   durations_analyzed: string[]; // Human-readable labels
   summary: PowerCurveSummary;
+  /** Best power at each requested duration, in the order asked for */
+  bests?: Array<{ duration: string } & Partial<PowerBest>>;
   /** Models Intervals.icu fits to the best-effort curve over the range */
   models?: Array<{ model: string; critical_power?: string; w_prime?: string; pmax?: string; ftp?: string }>;
   // null when compare_to_* params were not supplied (omitted from the response, since nulls are stripped).
@@ -1965,6 +1971,8 @@ export interface PaceCurvesResponse {
   activity_count: number;
   distances_analyzed: string[];
   summary: PaceCurveSummary;
+  /** Best time at each requested distance, in the order asked for */
+  bests?: Array<{ distance: string } & Partial<PaceBest>>;
   /** Critical-speed models Intervals.icu fits to the best-effort curve over the range */
   models?: Array<{ model: string; critical_pace: string; d_prime?: string; fit_r2?: number }>;
   // null when compare_to_* params were not supplied (omitted from the response, since nulls are stripped).
@@ -2025,6 +2033,8 @@ export interface HRCurvesResponse {
   activity_count: number;
   durations_analyzed: string[];
   summary: HRCurveSummary;
+  /** Maximum sustained HR at each requested duration, in the order asked for */
+  bests?: Array<{ duration: string } & Partial<HRBest>>;
   // null when compare_to_* params were not supplied (omitted from the response, since nulls are stripped).
   comparison: {
     previous_period: Period;

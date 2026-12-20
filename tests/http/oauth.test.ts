@@ -98,6 +98,17 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
     expect(registryConfigs[0].trainerroad).toBeNull();
   });
 
+  it("doesn't advertise list-changed notifications, which a stateless server never sends", async () => {
+    await inviteFriend();
+    const token = await connectorToken(appFetch, 'friend');
+
+    const res = await appFetch(MCP_URL, mcpRequest('server/discover', `Bearer ${token}`));
+
+    const body = await res.text();
+    const json = JSON.parse(body.startsWith('{') ? body : body.split('\n').find((l) => l.startsWith('data:'))!.slice(5));
+    expect(json.result.capabilities.tools).toEqual({ listChanged: false });
+  });
+
   it('refuses sign-in to an athlete who is not invited', async () => {
     const res = await signIn(browser(appFetch), 'stranger');
 

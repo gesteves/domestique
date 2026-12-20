@@ -100,7 +100,7 @@ import {
   parseTemperatureStreams,
 } from '../utils/temperature-metrics.js';
 import { calculateDynamicsMetrics, DYNAMICS_STREAM_TYPES, type DynamicsMetrics } from '../utils/dynamics-metrics.js';
-import { IntervalsApiError, type ErrorContext } from '../errors/index.js';
+import { IntervalsApiError, ToolInputError, type ErrorContext } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
 import { httpRequestJson, httpRequestVoid } from './http.js';
 import { logApiCall, logWarn } from '../utils/logger.js';
@@ -2561,6 +2561,8 @@ export class IntervalsClient {
       .map((e) => {
         const sport = this.activityTypeToSport(e.type);
         return {
+          // The numeric event id, which update/delete_calendar_event take.
+          id: String(e.id),
           week_start: e.start_date_local.slice(0, 10),
           ...(e.name ? { name: e.name } : {}),
           ...(sport ? { sport } : {}),
@@ -2605,6 +2607,8 @@ export class IntervalsClient {
       return null;
     }
     return {
+      // The numeric event id, which update/delete_calendar_event take.
+      id: String(event.id),
       scheduled_for: localStringToISO8601WithTimezone(event.start_date_local, timezone),
       name: event.name,
       description: event.description,
@@ -4004,11 +4008,6 @@ export class IntervalsClient {
   }
 
   /**
-   * Fetch the activity's `time` stream (elapsed seconds at each sample).
-   * Returns null when the activity has no time stream (e.g. a manual entry
-   * with no recorded data); API errors propagate.
-   */
-  /**
    * Stats for part of an activity, computed by Intervals.icu the way it
    * computes an interval's. The window is in minutes from the start; it is
    * converted to sample indices through the activity's time stream.
@@ -4022,13 +4021,13 @@ export class IntervalsClient {
       this.fetchActivity<IntervalsActivity>(activityId, '', { operation: 'fetch activity' }),
     ]);
     if (!time) {
-      throw new Error('This activity has no recorded time stream, so a section of it can\'t be analyzed.');
+      throw new ToolInputError("This activity has no recorded time stream, so a section of it can't be analyzed. Leave out from_minute, to_minute and last_minutes.");
     }
     const { start, end } = resolveStreamWindow(time[time.length - 1], window);
     const startIndex = secondsToSampleIndex(time, start);
     const endIndex = secondsToSampleIndex(time, end);
     if (endIndex <= startIndex) {
-      throw new Error('That section is too short to analyze.');
+      throw new ToolInputError('That section is too short to analyze. Widen the window.');
     }
     const raw = await this.fetchActivity<IntervalsRawInterval>(
       activityId,
@@ -4097,6 +4096,11 @@ export class IntervalsClient {
     return Array.isArray(streams) ? streams : [];
   }
 
+  /**
+   * Fetch the activity's `time` stream (elapsed seconds at each sample).
+   * Returns null when the activity has no time stream (e.g. a manual entry
+   * with no recorded data); API errors propagate.
+   */
   private async fetchTimeStream(activityId: string): Promise<number[] | null> {
     const streams = await this.fetchActivity<Array<{ type: string; data: number[] | null }>>(
       activityId,

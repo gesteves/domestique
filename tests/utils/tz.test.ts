@@ -8,6 +8,7 @@ import {
   isTimestampInLocalDateRange,
   parseDateStringInTimezone,
   parseDateRangeInTimezone,
+  RANGE_LIMITS,
 } from '../../src/utils/tz.js';
 import { DateParseError } from '../../src/errors/index.js';
 
@@ -217,6 +218,19 @@ describe('parseDateStringInTimezone', () => {
 });
 
 describe('parseDateRangeInTimezone', () => {
+  it("refuses a range longer than the tool's limit, saying what to do instead", () => {
+    const limit = { maxDays: 366, instead: 'Split it.' };
+    expect(parseDateRangeInTimezone('2023-12-15', '2024-12-14', 'UTC', limit)).toEqual({ startDate: '2023-12-15', endDate: '2024-12-14' });
+    expect(() => parseDateRangeInTimezone('2022-01-01', '2024-12-14', 'UTC', limit)).toThrow(
+      'That range is 1079 days; this tool covers at most 366 per call. Split it.'
+    );
+  });
+
+  it('lets totals reach five years, and activity history about six months', () => {
+    expect(() => parseDateRangeInTimezone('2020-01-01', '2024-12-14', 'UTC', RANGE_LIMITS.totals)).not.toThrow();
+    expect(() => parseDateRangeInTimezone('2024-01-01', '2024-12-14', 'UTC', RANGE_LIMITS.activityHistory)).toThrow('get_activity_totals');
+  });
+
   it('returns explicit oldest and newest', () => {
     expect(parseDateRangeInTimezone('2024-12-01', '2024-12-15', 'UTC')).toEqual({
       startDate: '2024-12-01',

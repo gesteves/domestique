@@ -373,3 +373,33 @@ export interface PlannedWorkoutsResult {
   workouts: PlannedWorkout[];
   unavailable_sources: PlannedWorkoutSource[];
 }
+
+/** How far into a range Stride sessions get their steps: each is one more call to Stride. */
+export const STRIDE_STEPS_DAYS = 14;
+
+/**
+ * Add the prescribed steps to the Stride sessions among planned workouts,
+ * for sessions up to `untilDate` (YYYY-MM-DD, inclusive). Best effort: a
+ * session whose workout can't be read is returned without them. Shared by
+ * the today and upcoming tools, so a day's workouts look the same in both.
+ */
+export async function withStrideSteps(
+  stride: StrideClient | null | undefined,
+  workouts: PlannedWorkout[],
+  untilDate?: string
+): Promise<PlannedWorkout[]> {
+  if (!stride) return workouts;
+  return Promise.all(
+    workouts.map(async (workout) => {
+      if (workout.source !== 'stride') return workout;
+      if (untilDate && workout.scheduled_for.slice(0, 10) > untilDate) return workout;
+      try {
+        const steps = await stride.getPlannedSteps(workout.id);
+        return steps ? { ...workout, steps } : workout;
+      } catch (e) {
+        logWarn('PlannedWorkouts', `Error fetching the steps of Stride session ${workout.id}`, e);
+        return workout;
+      }
+    })
+  );
+}

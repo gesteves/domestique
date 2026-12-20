@@ -1248,7 +1248,7 @@ describe('IntervalsClient', () => {
         const body = new URL(url).pathname.endsWith('/streams') ? [] : { id: 'i1', type: 'Ride' };
         return { ok: true, json: () => Promise.resolve(body) };
       });
-      await expect(client.getActivitySegment('i1', { from_minute: 5 })).rejects.toThrow('time stream');
+      await expect(client.getActivitySegment('i1', { from_minute: 5 })).rejects.toThrow(expect.objectContaining({ name: 'ToolInputError', message: expect.stringContaining('time stream') }));
     });
   });
 
@@ -1723,6 +1723,8 @@ describe('IntervalsClient', () => {
         priority: 'A',
       });
       expect(result[1]).toMatchObject({
+        // The numeric event id, which update/delete_calendar_event take.
+        id: '2',
         name: 'Local Crit',
         sport: 'Cycling',
         priority: 'B',
@@ -3071,7 +3073,7 @@ describe('IntervalsClient', () => {
       const targets = await client.getWeeklyTargets('2024-12-18', '2024-12-25');
 
       expect(targets).toEqual([
-        { week_start: '2024-12-16', name: 'Build week', sport: 'Cycling', load: 450, time: '10:00:00', distance: '250.0 km' },
+        { id: '9', week_start: '2024-12-16', name: 'Build week', sport: 'Cycling', load: 450, time: '10:00:00', distance: '250.0 km' },
       ]);
       const url = new URL(mockFetch.mock.calls[0][0] as string);
       expect(url.searchParams.get('oldest')).toBe('2024-12-12');

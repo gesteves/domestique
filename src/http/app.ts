@@ -188,7 +188,12 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     async (ctx) => {
       const athlete = ctx.authInfo?.extra?.athlete as Athlete | undefined;
       if (!athlete) throw new Error('MCP request without an authenticated athlete');
-      const server = new McpServer({ name: 'domestique', version: '1.0.0' });
+      // Nothing ever sends a list-changed notification (each request gets a
+      // fresh server), so don't invite clients to listen for one.
+      const server = new McpServer(
+        { name: 'domestique', version: '1.0.0' },
+        { capabilities: { tools: { listChanged: false }, resources: { listChanged: false } } }
+      );
       // The views' sandbox origin is derived from the server's URL: the
       // configured one in sign-in mode, else the one the client connected to.
       const serverUrl = config.auth

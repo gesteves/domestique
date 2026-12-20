@@ -40,18 +40,23 @@ const CREATES_EXTERNAL: ToolAnnotations = {
   idempotentHint: false,
   openWorldHint: true,
 };
+// Any tool that overwrites what's there (an update, a replace) is
+// destructive; one that only fills empty fields or adds is not.
 const MODIFIES_EXTERNAL: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,
   idempotentHint: true,
   openWorldHint: true,
 };
+const FILLS_EXTERNAL: ToolAnnotations = { ...MODIFIES_EXTERNAL, destructiveHint: false };
 
 // The same, for Domestique's own data (routines, settings): no outside
 // service is involved, so the world is closed.
 const LOCAL_READ_ONLY: ToolAnnotations = { ...READ_ONLY, openWorldHint: false };
 const LOCAL_CREATES: ToolAnnotations = { ...CREATES_EXTERNAL, openWorldHint: false };
-const LOCAL_MODIFIES: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+// Pausing and resuming change nothing the athlete wrote.
+const LOCAL_TOGGLES: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const LOCAL_UPDATES: ToolAnnotations = { ...LOCAL_TOGGLES, destructiveHint: true };
 const LOCAL_DESTRUCTIVE: ToolAnnotations = { ...DESTRUCTIVE, openWorldHint: false };
 // Starting a routine starts a Claude Code session, every time.
 const STARTS_ROUTINE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
@@ -395,7 +400,10 @@ export class ToolRegistry {
       description: def.description,
       // SDK v2 only accepts raw Zod shapes through deprecated overloads;
       // wrap them here so every ToolDef can keep declaring plain shapes.
-      inputSchema: z.object(def.inputSchema),
+      // Strict, so a misnamed argument (`sports` for `sport`) is an error
+      // the model can fix, not silently ignored; the schema also says so
+      // (`additionalProperties: false`).
+      inputSchema: z.strictObject(def.inputSchema),
       outputSchema: z.object(def.outputSchema),
       annotations: def.annotations,
     };
@@ -624,7 +632,7 @@ export class ToolRegistry {
     register({
       name: 'get_upcoming_activities',
       title: 'Upcoming Activities',
-      description: `Planned workouts and races in a future date range. Workouts are merged from Stride, TrainerRoad and Intervals.icu (a workout in more than one is listed once, from Stride first, then TrainerRoad, because they carry more detail, with its copies in \`also_planned_in\`; Stride sessions are changed in Stride, not with this server's workout tools); races come from Stride (with its own A/B/C priority), Intervals.icu (single-discipline races, with native A/B/C priority) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — race \`description\` often carries the race priority (A/B/C) and course notes, so read it before recommending training adjustments. Also returns calendar annotations from Intervals.icu, Stride and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE}`,
+      description: `Planned workouts and races in a future date range. Workouts are merged from Stride, TrainerRoad and Intervals.icu (a workout in more than one is listed once, from Stride first, then TrainerRoad, because they carry more detail, with its copies in \`also_planned_in\`; Stride sessions are changed in Stride, not with this server's workout tools; those in the first two weeks include their prescribed steps); races come from Stride (with its own A/B/C priority), Intervals.icu (single-discipline races, with native A/B/C priority) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — race \`description\` often carries the race priority (A/B/C) and course notes, so read it before recommending training adjustments. Also returns calendar annotations from Intervals.icu, Stride and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE}`,
       inputSchema: {
         oldest: z.string().max(MAX_SHORT).optional().describe('Start date (defaults to today; e.g., "2024-01-01", "tomorrow")'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to 7 days from start)'),
@@ -931,7 +939,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         custom_fields: z.record(z.string().max(MAX_SHORT), z.union([z.string().max(MAX_SHORT), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom wellness fields, keyed by display name"),
       },
       outputSchema: schemas.logWellnessOutputSchema,
-      annotations: MODIFIES_EXTERNAL,
+      annotations: FILLS_EXTERNAL,
       handler: async (args: LogWellnessInput) => this.planningTools.logWellness(args),
     });
 
@@ -981,9 +989,9 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         oldest: z.string().max(MAX_SHORT).optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
-        durations: z.array(z.number()).max(MAX_LIST).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200, 7200])'),
+        durations: z.array(z.number().positive()).max(MAX_LIST).optional().describe('More durations, in seconds (e.g., [180, 480]). Each one\'s best comes back in `bests`, in this order; the summary still covers the standard durations'),
         compare_to_oldest: z.string().max(MAX_SHORT).optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
-        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date'),
+        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date. Give both compare_to_ dates or neither'),
       },
       outputSchema: schemas.powerCurveOutputSchema,
       annotations: READ_ONLY,
@@ -1002,10 +1010,10 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
         sport: z.enum(['running', 'swimming']).describe('Sport to analyze'),
-        distances: z.array(z.number()).max(MAX_LIST).optional().describe('Custom distances in meters (e.g., [400, 1000, 5000])'),
+        distances: z.array(z.number().positive()).max(MAX_LIST).optional().describe('More distances, in meters (e.g., [3000, 15000]). Each one\'s best comes back in `bests`, in this order; the summary still covers the standard distances'),
         gap: z.boolean().optional().describe('Use gradient-adjusted pace for running (normalizes for hills)'),
         compare_to_oldest: z.string().max(MAX_SHORT).optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
-        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date'),
+        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date. Give both compare_to_ dates or neither'),
       },
       outputSchema: schemas.paceCurveOutputSchema,
       annotations: READ_ONLY,
@@ -1024,9 +1032,9 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
         sport: z.enum(['cycling', 'running', 'swimming']).optional().describe('Filter by sport (omit for all sports)'),
-        durations: z.array(z.number()).max(MAX_LIST).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200])'),
+        durations: z.array(z.number().positive()).max(MAX_LIST).optional().describe('More durations, in seconds (e.g., [180, 480]). Each one\'s maximum comes back in `bests`, in this order; the summary still covers the standard durations'),
         compare_to_oldest: z.string().max(MAX_SHORT).optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
-        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date'),
+        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date. Give both compare_to_ dates or neither'),
       },
       outputSchema: schemas.hrCurveOutputSchema,
       annotations: READ_ONLY,
@@ -1085,7 +1093,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         quiet_hours: QUIET_HOURS.nullable().optional().describe(`${QUIET_HOURS.description}. Null removes them`),
       },
       outputSchema: schemas.routineOutputSchema,
-      annotations: LOCAL_MODIFIES,
+      annotations: LOCAL_UPDATES,
       handler: async (args: UpdateRoutineArgs) => tools.updateRoutine(args),
     });
 
@@ -1095,7 +1103,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description: "Pauses one of the athlete's routines: nothing starts it until it's resumed. Everything else about it stays.",
       inputSchema: { id: ROUTINE_ID },
       outputSchema: schemas.routineOutputSchema,
-      annotations: LOCAL_MODIFIES,
+      annotations: LOCAL_TOGGLES,
       handler: async (args: { id: string }) => tools.setRoutinePaused(args.id, true),
     });
 
@@ -1105,7 +1113,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description: "Resumes one of the athlete's paused routines, so its trigger starts it again.",
       inputSchema: { id: ROUTINE_ID },
       outputSchema: schemas.routineOutputSchema,
-      annotations: LOCAL_MODIFIES,
+      annotations: LOCAL_TOGGLES,
       handler: async (args: { id: string }) => tools.setRoutinePaused(args.id, false),
     });
 
@@ -1142,7 +1150,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         url: z.string().max(MAX_URL).describe("The TrainerRoad calendar feed URL"),
       },
       outputSchema: schemas.setTrainerRoadCalendarOutputSchema,
-      annotations: { ...MODIFIES_EXTERNAL, destructiveHint: false },
+      annotations: MODIFIES_EXTERNAL,
       handler: async (args: { url: string }) => tools.setTrainerRoadCalendar(args.url),
     });
 

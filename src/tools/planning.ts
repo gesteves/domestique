@@ -13,7 +13,7 @@ import {
   parseWeightToKg,
   type LogActivitySport,
 } from '../utils/activity-input.js';
-import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, mergePlannedWorkoutSources, sportToActivityType } from '../utils/workout-utils.js';
+import { DOMESTIQUE_TAG, STRIDE_STEPS_DAYS, fetchAndMergePlannedWorkouts, mergePlannedWorkoutSources, sportToActivityType, withStrideSteps } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { eventEndForLastDay, lastDayOfEvent } from '../utils/event-dates.js';
 import { mergeRaces } from '../utils/race-utils.js';
@@ -355,9 +355,13 @@ export class PlanningTools {
       workouts = workouts.filter((w) => w.sport === activityType);
     }
 
-    const sortedWorkouts = workouts.sort(
-      (a, b) => new Date(a.scheduled_for).getTime() - new Date(b.scheduled_for).getTime()
-    );
+    const sortedWorkouts = type === 'races'
+      ? []
+      : await withStrideSteps(
+          this.stride,
+          workouts.sort((a, b) => new Date(a.scheduled_for).getTime() - new Date(b.scheduled_for).getTime()),
+          addDaysToYMD(startDateStr, STRIDE_STEPS_DAYS - 1)
+        );
 
     // ICU races are returned within range (API filtered); TR's getUpcomingRaces
     // is unbounded — range-filter the merged set at this layer.

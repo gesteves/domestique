@@ -246,4 +246,11 @@ describe('routine and TrainerRoad tools', () => {
     expect(tools.get('delete_routine')!.annotations).toMatchObject({ destructiveHint: true, openWorldHint: false });
     expect(tools.get('run_routine')!.annotations).toMatchObject({ idempotentHint: false, openWorldHint: true });
   });
+
+  it('mark tools that overwrite what the athlete saved as destructive, and toggles as not', () => {
+    expect(tools.get('update_routine')!.annotations).toMatchObject({ destructiveHint: true });
+    expect(tools.get('set_trainerroad_calendar')!.annotations).toMatchObject({ destructiveHint: true });
+    expect(tools.get('pause_routine')!.annotations).toMatchObject({ destructiveHint: false });
+    expect(tools.get('resume_routine')!.annotations).toMatchObject({ destructiveHint: false });
+  });
 });

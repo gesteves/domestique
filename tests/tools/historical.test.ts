@@ -735,6 +735,10 @@ describe('HistoricalTools', () => {
   });
 
   describe('getPeriodReview', () => {
+    it("names the date parameter, not oldest, when it can't be read", async () => {
+      await expect(tools.getPeriodReview({ period: 'week', date: 'the blue moon' })).rejects.toMatchObject({ parameterName: 'date' });
+    });
+
     const totalsFor = (activities: number, seconds: number, km: number, load: number) => ({
       totals: {
         activities,
@@ -1055,22 +1059,40 @@ describe('HistoricalTools', () => {
       );
     });
 
-    it('should handle custom durations', async () => {
+    it('returns the best at each custom duration, and keeps the standard summary', async () => {
+      const durations = [5, 10, 30, 60, 120, 300, 1200, 3600, 7200];
+      const at = (secs: number, watts: number) => ({ duration_seconds: secs, duration_label: '', watts, watts_per_kg: watts / 75 });
       vi.mocked(mockIntervalsClient.getPowerCurves).mockResolvedValue({
-        durations: [10, 120],
-        activities: [],
+        durations,
+        activities: [
+          { activity_id: 'i1', date: '2024-12-02', weight_kg: 75, curve: durations.map((d) => at(d, d === 120 ? 420 : d === 1200 ? 300 : 500)) },
+          { activity_id: 'i2', date: '2024-12-09', weight_kg: 75, curve: durations.map((d) => at(d, d === 120 ? 450 : 0)) },
+        ],
       });
 
-      await tools.getPowerCurve({
-        oldest: '2024-12-01',
-        durations: [10, 120],
-      });
+      const result = await tools.getPowerCurve({ oldest: '2024-12-01', durations: [120, 10, 9999] });
 
-      expect(mockIntervalsClient.getPowerCurves).toHaveBeenCalledWith(
-        '2024-12-01',
-        '2024-12-15',
-        'Ride',
-        [10, 120]
+      // The defaults are fetched too, merged in order.
+      expect(mockIntervalsClient.getPowerCurves).toHaveBeenCalledWith('2024-12-01', '2024-12-15', 'Ride', [5, 10, 30, 60, 120, 300, 1200, 3600, 7200, 9999]);
+      expect(result.bests).toEqual([
+        { duration: '2min', power: '450 W', power_to_weight: '6.0 W/kg', activity_id: 'i2', date: '2024-12-09' },
+        { duration: '10s', power: '500 W', power_to_weight: '6.7 W/kg', activity_id: 'i1', date: '2024-12-02' },
+        // Asked for, but not in what came back: listed with no power.
+        { duration: '2hr 46min' },
+      ]);
+      expect(result.summary.estimated_ftp).toBe('285 W');
+    });
+
+    it('leaves bests out when no custom durations were asked for', async () => {
+      vi.mocked(mockIntervalsClient.getPowerCurves).mockResolvedValue({ durations: [5, 30, 60, 300, 1200, 3600, 7200], activities: mockPowerCurveActivities });
+      const result = await tools.getPowerCurve({ oldest: '2024-12-01' });
+      expect(result).not.toHaveProperty('bests');
+    });
+
+    it('refuses half a comparison period instead of skipping the comparison', async () => {
+      vi.mocked(mockIntervalsClient.getPowerCurves).mockResolvedValue({ durations: [5], activities: [] });
+      await expect(tools.getPowerCurve({ oldest: '2024-12-01', compare_to_oldest: '2024-11-01' })).rejects.toThrow(
+        'Pass both compare_to_oldest and compare_to_newest'
       );
     });
 
@@ -1323,6 +1345,23 @@ describe('HistoricalTools', () => {
       expect(result.sport).toBeNull(); // No sport filter
       expect(result.summary.max_5s?.hr).toBe('190 bpm');
       expect(result.summary.max_20min?.hr).toBe('165 bpm');
+    });
+
+    it("doesn't chart the ride curve for a season across all sports", async () => {
+      vi.mocked(mockIntervalsClient.getHRCurves).mockResolvedValue({ durations: [5, 30, 60, 300, 1200, 3600, 7200], activities: mockHRActivities });
+      // The season's dates are read from the ride curve, which has points.
+      vi.mocked(mockIntervalsClient.getAthleteCurve).mockResolvedValue({
+        start_date: '2024-11-01',
+        end_date: '2024-12-15',
+        power_models: [],
+        pace_models: [],
+        points: { x: [5, 60], y: [190, 180], activity_ids: ['i1', 'i1'] },
+      } as never);
+
+      const result = await tools.getHRCurve({ season: 'current' });
+
+      expect(mockIntervalsClient.getHRCurves).toHaveBeenCalledWith('2024-11-01', '2024-12-15', undefined, expect.any(Array));
+      expect(getViewData(result)).toBeUndefined();
     });
 
     it('should filter by sport', async () => {
