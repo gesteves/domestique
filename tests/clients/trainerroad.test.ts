@@ -79,10 +79,7 @@ END:VCALENDAR`;
 
   describe('getPlannedWorkouts', () => {
     it('should fetch and parse iCal data', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
 
@@ -116,10 +113,7 @@ END:VCALENDAR`;
         'END:VCALENDAR',
       ].join('\n');
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(icsWithTrailingSpace),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(icsWithTrailingSpace));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -129,10 +123,7 @@ END:VCALENDAR`;
     });
 
     it('should parse TSS from description', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -140,10 +131,7 @@ END:VCALENDAR`;
     });
 
     it('should parse IF from description', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -151,10 +139,7 @@ END:VCALENDAR`;
     });
 
     it('should filter events by date range', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-17');
 
@@ -163,10 +148,7 @@ END:VCALENDAR`;
     });
 
     it('should always fetch fresh data', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockImplementation(async () => new Response(mockIcsData));
 
       await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
       await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
@@ -191,10 +173,7 @@ VERSION:2.0
 PRODID:-//TrainerRoad//Calendar//EN
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(emptyIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(emptyIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
 
@@ -216,10 +195,7 @@ DESCRIPTION:TSS 119, IF 0.89, kJ(Cal) 1186.  Description: Heng Shan consists of 
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(todayIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(todayIcs));
 
       const result = await client.getTodayWorkouts();
 
@@ -231,10 +207,7 @@ END:VCALENDAR`;
 
   describe('getUpcomingWorkouts', () => {
     it('should return workouts for next N days', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getUpcomingWorkouts(7);
 
@@ -250,10 +223,7 @@ END:VCALENDAR`;
 
   describe('sport detection', () => {
     it('should detect Bike sport by default', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -272,10 +242,7 @@ DESCRIPTION:TSS 30, IF 0.65.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(runIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(runIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -294,10 +261,7 @@ DESCRIPTION:TSS 40, IF 0.70.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(swimIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(swimIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -316,10 +280,7 @@ DESCRIPTION:TSS 128, IF 0.80, kJ(Cal) 1503. Garrowby +7 is a 4x18-minute segment
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(garrowbyIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(garrowbyIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -340,10 +301,7 @@ DESCRIPTION:Easy rowing session.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(rowIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(rowIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -362,10 +320,7 @@ DESCRIPTION:TSS 95, IF 0.75. Brundage +2 is a steady endurance ride.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(brunIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(brunIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -385,10 +340,7 @@ DESCRIPTION:Endless Pool
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(endlessPoolIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(endlessPoolIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -408,10 +360,7 @@ DESCRIPTION:Some unrelated description
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(endlessPoolIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(endlessPoolIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -430,10 +379,7 @@ DESCRIPTION:TSS 95, IF 0.75. Workout to do in the Endless Pool sometime.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(descriptionOnlyIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(descriptionOnlyIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -455,10 +401,7 @@ DESCRIPTION:TSS 30, IF 0.60.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(shortIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(shortIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -478,10 +421,7 @@ DESCRIPTION:TSS 93, IF 0.61, kJ(Cal) 1544.  Description: Apikuni is 2.5 hours of
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(longIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(longIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -501,10 +441,7 @@ DESCRIPTION:TSS 40, IF 0.65.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(runIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(runIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -514,10 +451,7 @@ END:VCALENDAR`;
     });
 
     it('should parse duration from workout name for all-day events', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -540,10 +474,7 @@ DESCRIPTION: Description: Boise
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(annotationIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(annotationIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -565,10 +496,7 @@ DESCRIPTION:TSS 80, IF 0.90.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(zwiftIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(zwiftIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -587,10 +515,7 @@ DESCRIPTION:TSS 60, IF 0.70. Join the Zwift group ride!
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(zwiftIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(zwiftIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -609,10 +534,7 @@ DESCRIPTION:TSS 75, IF 0.85.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(zwiftIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(zwiftIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -620,10 +542,7 @@ END:VCALENDAR`;
     });
 
     it('should default to trainerroad source for regular workouts', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mockIcsData),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -646,10 +565,7 @@ DESCRIPTION:TSS 44, IF 0.66.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(dateOnlyIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(dateOnlyIcs));
 
       // Pass a timezone to get consistent output
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
@@ -671,10 +587,7 @@ DESCRIPTION:TSS 51. Description: Holiday Spirit.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(dateTimeIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(dateTimeIcs));
 
       // Pass a timezone to get consistent output (16:00 UTC = 08:00 PST)
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
@@ -702,10 +615,7 @@ DESCRIPTION:TSS 44.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mixedIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mixedIcs));
 
       // Pass a timezone to get consistent output
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
@@ -738,10 +648,7 @@ DESCRIPTION:TSS 81, IF 0.64, kJ(Cal) 1263.  Description: Gibbs consists of 2 hou
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
       expect(result[0].expected_tss).toBe(81);
@@ -767,10 +674,7 @@ DESCRIPTION:${desc}
 END:VEVENT
 END:VCALENDAR`;
 
-        mockFetch.mockResolvedValueOnce({
-          ok: true,
-          text: () => Promise.resolve(ics),
-        });
+        mockFetch.mockResolvedValueOnce(new Response(ics));
 
         const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
         expect(result[0].expected_tss).toBe(expected);
@@ -789,10 +693,7 @@ DESCRIPTION:Intensity Factor: 85%
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
       expect(result[0].expected_if).toBe(0.85);
@@ -813,10 +714,7 @@ DESCRIPTION:TSS 81, IF 0.64.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
 
@@ -838,10 +736,7 @@ DESCRIPTION:Take it easy today.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
 
@@ -861,10 +756,7 @@ DESCRIPTION:TSS 60.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
 
@@ -908,10 +800,7 @@ DESCRIPTION:Run leg
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(raceIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(raceIcs));
 
       const result = await client.getPlannedWorkouts('2026-06-07', '2026-06-07');
 
@@ -932,10 +821,7 @@ DESCRIPTION:TSS 81, IF 0.64.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(workoutIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(workoutIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
 
@@ -963,10 +849,7 @@ DESCRIPTION:Swim leg
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(partialMatchIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(partialMatchIcs));
 
       const result = await client.getPlannedWorkouts('2026-06-07', '2026-06-07');
 
@@ -995,10 +878,7 @@ DESCRIPTION:TSS 81.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(mixedIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(mixedIcs));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
 
@@ -1027,10 +907,7 @@ DESCRIPTION:Warmup workout
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(differentDayIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(differentDayIcs));
 
       // Query only June 7 - should include the workout
       const result = await client.getPlannedWorkouts('2026-06-07', '2026-06-07');
@@ -1053,10 +930,7 @@ DESCRIPTION:TSS 81, IF 0.64. A great endurance workout.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
 
@@ -1076,10 +950,7 @@ DESCRIPTION:TSS 40. Easy pace.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16', 'America/Los_Angeles');
 
@@ -1126,10 +997,7 @@ DESCRIPTION:Run leg
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces('America/Los_Angeles');
 
@@ -1157,10 +1025,7 @@ DESCRIPTION:TSS 75. Power workout.
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces('America/Los_Angeles');
 
@@ -1192,10 +1057,7 @@ DESCRIPTION:Not related
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces('America/Los_Angeles');
 
@@ -1227,10 +1089,7 @@ DESCRIPTION:Swim
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces('America/Los_Angeles');
 
@@ -1262,10 +1121,7 @@ DESCRIPTION:Swim leg
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces('America/Los_Angeles');
 
@@ -1297,10 +1153,7 @@ DESCRIPTION:Swim
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces('America/Los_Angeles');
 
@@ -1349,10 +1202,7 @@ DESCRIPTION:Run leg
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces('America/Los_Angeles');
 
@@ -1382,10 +1232,7 @@ DTEND;VALUE=DATE:20260621
 SUMMARY:0:35 - Boulder 70.3
 END:VEVENT
 END:VCALENDAR`;
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces();
 
@@ -1415,10 +1262,7 @@ DTEND;VALUE=DATE:20260621
 SUMMARY:0:35 - Mystery Tri
 END:VEVENT
 END:VCALENDAR`;
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getUpcomingRaces();
 
@@ -1441,10 +1285,7 @@ DESCRIPTION:Description: Resting today
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
 
@@ -1470,10 +1311,7 @@ SUMMARY:Beach trip
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-25');
 
@@ -1499,10 +1337,7 @@ SUMMARY:Past trip
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
 
@@ -1520,10 +1355,7 @@ SUMMARY:Future trip
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
 
@@ -1549,10 +1381,7 @@ DESCRIPTION:Swim leg
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
 
@@ -1577,10 +1406,7 @@ SUMMARY:1:00 - Recovery ride
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
 
@@ -1599,10 +1425,7 @@ DESCRIPTION:Out of town
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20', 'UTC');
 
@@ -1636,10 +1459,7 @@ SUMMARY:0:30 - Recovery spin
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
 
@@ -1659,10 +1479,7 @@ DESCRIPTION:feeling unwell
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
       vi.mocked(categorizeAnnotation).mockResolvedValueOnce('Sick');
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
@@ -1686,10 +1503,7 @@ SUMMARY:Some annotation
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
       vi.mocked(categorizeAnnotation).mockResolvedValueOnce(null);
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
@@ -1716,10 +1530,7 @@ SUMMARY:Travel day
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getAnnotations('2024-12-16', '2024-12-20');
 
@@ -1778,10 +1589,7 @@ END:VEVENT
 END:VCALENDAR`;
 
     it('emits a single-day annotation per phase marker that falls in range', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(phaseIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(phaseIcs));
 
       const result = await client.getTrainingPhaseStarts('2024-12-15', '2025-01-31');
 
@@ -1806,10 +1614,7 @@ SUMMARY:  build
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getTrainingPhaseStarts('2024-12-15', '2024-12-20');
 
@@ -1830,10 +1635,7 @@ SUMMARY:1:00 - Build
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getTrainingPhaseStarts('2024-12-15', '2024-12-20');
 
@@ -1841,10 +1643,7 @@ END:VCALENDAR`;
     });
 
     it('excludes events outside the requested range', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(phaseIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(phaseIcs));
 
       const result = await client.getTrainingPhaseStarts('2025-02-01', '2025-02-28');
 
@@ -1870,10 +1669,7 @@ END:VEVENT
 END:VCALENDAR`;
 
     it('returns the active phase with computed week and weeks_remaining', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(phaseIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(phaseIcs));
 
       // 14 days into Build (Dec 29 → Jan 12); next phase Jan 26 → 14 days remain
       const result = await client.getCurrentTrainingPhase('2025-01-12');
@@ -1888,10 +1684,7 @@ END:VCALENDAR`;
     });
 
     it('returns null when no marker is on or before the queried date', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(phaseIcs),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(phaseIcs));
 
       const result = await client.getCurrentTrainingPhase('2024-12-01');
 
@@ -1909,10 +1702,7 @@ SUMMARY:Build
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getCurrentTrainingPhase('2025-01-15');
 
@@ -1949,10 +1739,7 @@ SUMMARY:Specialty
 END:VEVENT
 END:VCALENDAR`;
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        text: () => Promise.resolve(ics),
-      });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getCurrentTrainingPhase('2025-01-15');
 
@@ -1988,7 +1775,7 @@ DTEND;VALUE=DATE:20250121
 SUMMARY:Build
 END:VEVENT
 END:VCALENDAR`;
-      mockFetch.mockResolvedValueOnce({ ok: true, text: () => Promise.resolve(ics) });
+      mockFetch.mockResolvedValueOnce(new Response(ics));
 
       const result = await client.getCurrentTrainingPhase('2025-01-08');
 

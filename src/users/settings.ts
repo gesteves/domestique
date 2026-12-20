@@ -3,6 +3,7 @@ import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Database } from '../db/index.js';
 import { strideConnection, userSettings, whoopConnection } from '../db/schema.js';
 import { logWarn } from '../utils/logger.js';
+import { TRAINERROAD_HOSTS } from '../clients/trainerroad.js';
 
 /** An athlete's own integrations, decrypted. */
 export interface UserSettings {
@@ -156,7 +157,6 @@ export class UserSettingsStore {
 }
 
 /** Hosts a TrainerRoad calendar feed may come from. */
-const TRAINERROAD_HOSTS = new Set(['www.trainerroad.com', 'trainerroad.com', 'api.trainerroad.com']);
 
 /**
  * Validate a TrainerRoad private calendar feed URL. Only TrainerRoad's own

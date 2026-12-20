@@ -33,6 +33,17 @@ describe('RoutineClient', () => {
     });
     expect(JSON.parse(init.body)).toEqual({ text: 'Intervals.icu activity i12345 was uploaded.' });
     expect(init.signal).toBeInstanceOf(AbortSignal);
+    // A redirect could carry the token to another host.
+    expect(init.redirect).toBe('error');
+  });
+
+  it("doesn't copy fetch's message, which can quote the fire URL, into the error", async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('Failed to parse URL from https://api.anthropic.com/v1/claude_code/routines/trig_secret/fire'));
+
+    const error = await client.fire('i1').catch((e) => e);
+    expect(error).toBeInstanceOf(RoutineApiError);
+    expect(error.message).not.toContain('trig_secret');
+    expect(error.message).toContain('network error');
   });
 
   it.each([400, 401, 403, 404, 422])('throws a permanent error on a %i', async (status) => {

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Archivo } from 'next/font/google';
+import { headers } from 'next/headers.js';
 import type { ReactNode } from 'react';
 import { WebAwesome } from '../components/web-awesome.js';
 import { Toaster } from '../components/wa.js';
@@ -15,7 +16,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Reading the request makes every page render per request, which the
+  // nonce in src/proxy.ts needs: a page prerendered at build time would carry
+  // scripts without it, and the policy would block them.
+  await headers();
   return (
     <html lang="en" className={`wa-theme-default wa-light ${archivo.variable}`}>
       <body className="min-h-screen bg-paper font-sans text-ink antialiased">

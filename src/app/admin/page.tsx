@@ -4,7 +4,7 @@ import { ConfirmButton } from '../../components/confirm-button.js';
 import { InviteForm } from '../../components/invite-form.js';
 import { LocalDate } from '../../components/local-date.js';
 import { Button, Nav, PageHeading, Section, ServiceList } from '../../components/ui.js';
-import { reinviteAthlete, withdrawInvite } from '../../web/admin-actions.js';
+import { deleteAthleteData, reinviteAthlete, withdrawInvite } from '../../web/admin-actions.js';
 import { buildRoster, type RosterEntry } from '../../web/roster.js';
 import { currentViewer, webServices } from '../../web/session.js';
 
@@ -50,18 +50,30 @@ function RosterRow({ entry }: { entry: RosterEntry }) {
           question={`Remove ${name}?`}
           detail={
             entry.status === 'joined'
-              ? 'This signs them out and cuts off their connected apps right away. Their settings are kept in case you invite them again.'
+              ? 'This signs them out and cuts off their connected apps right away. Their settings are kept in case you invite them again, and you can delete them afterwards.'
               : "They won't be able to sign in."
           }
         />
       )}
       {entry.status === 'no_access' && (
-        <form action={reinviteAthlete}>
-          <input type="hidden" name="athleteId" value={entry.athleteId} />
-          <Button type="submit" icon="user-plus">
-            Invite again
-          </Button>
-        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <ConfirmButton
+            action={deleteAthleteData}
+            fields={{ athleteId: entry.athleteId }}
+            label="Delete data"
+            appearance="plain"
+            confirmLabel="Delete data"
+            done={`${name}'s data deleted.`}
+            question={`Delete ${name}'s data?`}
+            detail="This deletes their settings and tasks, and disconnects their Whoop, Stride, Claude and ChatGPT. Their Intervals.icu data isn't touched. This can't be undone; if you invite them again, they start over."
+          />
+          <form action={reinviteAthlete}>
+            <input type="hidden" name="athleteId" value={entry.athleteId} />
+            <Button type="submit" icon="user-plus">
+              Invite again
+            </Button>
+          </form>
+        </div>
       )}
     </div>
   );

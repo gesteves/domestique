@@ -16,6 +16,11 @@ env:
   # visible to the test job, where `npm ci` runs third-party install scripts.
   # Only the deploy step receives it.
 
+# The jobs only check out the code; nothing uses the GITHUB_TOKEN to write,
+# so `npm ci`'s install scripts get a read-only token.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

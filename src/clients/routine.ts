@@ -69,6 +69,8 @@ export class RoutineClient {
       logUrl: 'routine fire URL',
       method: 'POST',
       timeoutMs: TIMEOUT_MS,
+      // The token goes in the header: never let a redirect carry it elsewhere.
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${this.config.token}`,
         'anthropic-version': API_VERSION,
@@ -95,9 +97,10 @@ export class RoutineClient {
           status
         );
       },
+      // Only our own timeout message is copied: fetch's messages can quote the URL.
       toNetworkError: (context, original) =>
         new RoutineApiError(
-          `Routine request failed: ${original?.message ?? 'network error'}`,
+          `Routine request failed: ${original?.message.startsWith('request timed out') ? original.message : 'network error'}`,
           'network',
           true,
           context

@@ -1,4 +1,5 @@
-import { TrainerRoadClient } from '../clients/trainerroad.js';
+import { TrainerRoadClient, TRAINERROAD_REDIRECTS } from '../clients/trainerroad.js';
+import { fetchWithRedirectPolicy } from '../clients/http.js';
 import { logWarn } from '../utils/logger.js';
 
 /** What the settings page shows about a saved TrainerRoad calendar. */
@@ -48,7 +49,7 @@ const FEED_CHECK_BYTES = 1024;
 /** Whether a URL serves an iCalendar feed. Only its first bytes are read: a feed can be large. */
 export async function isCalendarFeed(url: string): Promise<boolean> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(FEED_CHECK_TIMEOUT_MS) });
+    const response = await fetchWithRedirectPolicy(url, { signal: AbortSignal.timeout(FEED_CHECK_TIMEOUT_MS) }, TRAINERROAD_REDIRECTS);
     if (!response.ok || !response.body) return false;
     const reader = response.body.getReader();
     const decoder = new TextDecoder();

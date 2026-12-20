@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache.js';
 import { redirect } from 'next/navigation.js';
 import { getConfig } from '../auth/middleware.js';
 import { normalizeAthleteId } from '../auth/allowlist.js';
+import { deleteAthleteData as deleteData } from '../users/offboarding.js';
 import { currentViewer, webServices } from './session.js';
 
 export interface InviteFormState {
@@ -51,5 +52,17 @@ export async function withdrawInvite(form: FormData): Promise<void> {
   const principal = await web.directory.principalForAthlete(athleteId);
   await web.directory.removeInvite(athleteId);
   if (principal) web.invalidate(principal.key);
+  revalidatePath('/admin');
+}
+
+/**
+ * Delete what Domestique keeps for an athlete whose invite was removed (owner
+ * only). Their Intervals.icu data isn't touched.
+ */
+export async function deleteAthleteData(form: FormData): Promise<void> {
+  const web = await requireOwner();
+  const result = await deleteData(web, String(form.get('athleteId') ?? ''));
+  if (result === 'invited') throw new Error('Remove their invite before deleting their data');
+  if (result === 'owner') throw new Error("You can't delete your own data here");
   revalidatePath('/admin');
 }

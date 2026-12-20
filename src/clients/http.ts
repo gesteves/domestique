@@ -27,8 +27,77 @@ export function describeFetchError(error: unknown, timeoutMs: number = DEFAULT_H
   return error instanceof Error ? error : undefined;
 }
 
+/**
+ * Where a request may be redirected: `'error'` refuses any redirect, and a
+ * host set follows HTTPS redirects only to those hosts (or the request's own).
+ * Leave it unset to follow redirects anywhere, fetch's default.
+ */
+export type RedirectPolicy = 'error' | { hosts: ReadonlySet<string> };
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 5;
+
+/**
+ * `fetch` with a {@link RedirectPolicy}. A redirect the policy refuses throws
+ * an Error whose message names no URL, since feed URLs carry secrets.
+ */
+export async function fetchWithRedirectPolicy(url: string, init: RequestInit, policy?: RedirectPolicy): Promise<Response> {
+  if (policy === undefined) return fetch(url, init);
+  if (policy === 'error') return fetch(url, { ...init, redirect: 'error' });
+  const origin = new URL(url).hostname;
+  let current = url;
+  for (let hop = 0; ; hop++) {
+    const response = await fetch(current, { ...init, redirect: 'manual' });
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+    const location = response.headers.get('location');
+    await response.body?.cancel().catch(() => {});
+    if (!location || hop >= MAX_REDIRECTS) throw new Error('too many redirects, or a redirect with no location');
+    const next = new URL(location, current);
+    if (next.protocol !== 'https:' || (next.hostname !== origin && !policy.hosts.has(next.hostname))) {
+      throw new Error(`redirected to a host that isn't allowed (${next.hostname})`);
+    }
+    current = next.toString();
+  }
+}
+
+/** Thrown by {@link readTextCapped} when a body is over its limit. */
+export class ResponseTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`response is larger than ${Math.round(maxBytes / (1024 * 1024))} MB`);
+    this.name = 'ResponseTooLargeError';
+  }
+}
+
+/** A response body as text, refusing more than `maxBytes` of it. */
+export async function readTextCapped(response: Response, maxBytes: number): Promise<string> {
+  const declared = Number(response.headers.get('content-length'));
+  if (declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new ResponseTooLargeError(maxBytes);
+  }
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new ResponseTooLargeError(maxBytes);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 export interface HttpRequestOptions {
   url: string;
+  /** Where the request may be redirected; see {@link RedirectPolicy}. */
+  redirect?: RedirectPolicy;
+  /** Largest response body read by {@link httpRequestText}; unset for no limit. */
+  maxBytes?: number;
   /** Per-request timeout in ms. Defaults to {@link DEFAULT_HTTP_TIMEOUT_MS}. */
   timeoutMs?: number;
   /**
@@ -59,12 +128,11 @@ async function performFetch(opts: HttpRequestOptions): Promise<Response> {
   const method = opts.method ?? 'GET';
   const timeoutMs = opts.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   try {
-    return await fetch(opts.url, {
-      method,
-      headers: opts.headers,
-      body: opts.body,
-      signal: requestTimeoutSignal(timeoutMs),
-    });
+    return await fetchWithRedirectPolicy(
+      opts.url,
+      { method, headers: opts.headers, body: opts.body, signal: requestTimeoutSignal(timeoutMs) },
+      opts.redirect
+    );
   } catch (error) {
     const networkError = opts.toNetworkError(opts.context, describeFetchError(error, timeoutMs));
     logApiError(networkError, { method, url: opts.logUrl ?? opts.url });
@@ -113,7 +181,14 @@ export async function httpRequestJson<T>(opts: HttpRequestOptions): Promise<T> {
 export async function httpRequestText(opts: HttpRequestOptions): Promise<string> {
   const response = await performFetch(opts);
   await throwIfNotOk(response, opts);
-  return response.text();
+  if (opts.maxBytes === undefined) return response.text();
+  try {
+    return await readTextCapped(response, opts.maxBytes);
+  } catch (error) {
+    const networkError = opts.toNetworkError(opts.context, describeFetchError(error, opts.timeoutMs));
+    logApiError(networkError, { method: opts.method ?? 'GET', url: opts.logUrl ?? opts.url });
+    throw networkError;
+  }
 }
 
 /**

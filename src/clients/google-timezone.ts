@@ -6,7 +6,7 @@ import {
   googleErrorBuilders,
 } from './google-api-error-helpers.js';
 import { httpRequestJson } from './http.js';
-import { logApiCall, logApiError } from '../utils/logger.js';
+import { logApiCall, logApiError, coordsForLog } from '../utils/logger.js';
 
 const GOOGLE_TIMEZONE_API_BASE = 'https://maps.googleapis.com/maps/api/timezone';
 
@@ -106,11 +106,11 @@ export class GoogleTimezoneClient {
     url.searchParams.set('timestamp', String(ts));
     url.searchParams.set('key', this.config.apiKey);
 
-    logApiCall('GoogleTimezone', `/timezone/json (${latitude},${longitude})`);
+    logApiCall('GoogleTimezone', `/timezone/json (${coordsForLog(latitude, longitude)})`);
 
     const context: ErrorContext = {
       operation: 'fetch time zone',
-      resource: `${latitude},${longitude}`,
+      resource: `${coordsForLog(latitude, longitude)}`,
     };
 
     const response = await httpRequestJson<GoogleTimezoneResponse>({

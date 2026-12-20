@@ -46,5 +46,8 @@ export function parseRoutineUrl(raw: string): string | null {
     return null;
   }
   if (url.protocol !== 'https:' || url.hostname !== 'api.anthropic.com' || !url.pathname.endsWith('/fire')) return null;
+  // Credentials or a port in the URL: fetch rejects the first with the URL in
+  // its message, and the real fire URL has neither.
+  if (url.username || url.password || url.port) return null;
   return url.toString();
 }

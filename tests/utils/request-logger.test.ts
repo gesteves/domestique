@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { logMcpRequest, isMcpRequestLoggingEnabled } from '../../src/utils/request-logger.js';
+import { logMcpRequest, isMcpRequestLoggingEnabled, redactArguments } from '../../src/utils/request-logger.js';
 
 describe('request-logger', () => {
   let consoleLogSpy: ReturnType<typeof vi.spyOn>;
@@ -163,6 +163,33 @@ describe('request-logger', () => {
       expect(consoleLogSpy).toHaveBeenCalledTimes(1);
       const parsed = parsePayload(0);
       expect(parsed).toEqual({ method: 'ping', id: 4 });
+    });
+  });
+
+  describe('redactArguments', () => {
+    it('redacts secrets and URLs, and logs prose as its length', () => {
+      expect(
+        redactArguments({
+          url: 'https://www.trainerroad.com/app/calendar/ical/secret-token',
+          calendar: 'webcal://www.trainerroad.com/app/calendar/ical/secret-token',
+          comments: 'Left calf tight',
+          oldest: '2026-12-01',
+          sports: ['running'],
+          duration: 30,
+        })
+      ).toEqual({
+        url: '[redacted]',
+        calendar: '[redacted URL]',
+        comments: '[15 characters]',
+        oldest: '2026-12-01',
+        sports: ['running'],
+        duration: 30,
+      });
+    });
+
+    it('leaves anything but an object as it is', () => {
+      expect(redactArguments(undefined)).toBeUndefined();
+      expect(redactArguments(['a'])).toEqual(['a']);
     });
   });
 });

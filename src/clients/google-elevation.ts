@@ -5,7 +5,7 @@ import {
   googleErrorBuilders,
 } from './google-api-error-helpers.js';
 import { httpRequestJson } from './http.js';
-import { logApiCall } from '../utils/logger.js';
+import { logApiCall, coordsForLog } from '../utils/logger.js';
 
 const GOOGLE_ELEVATION_API_BASE = 'https://maps.googleapis.com/maps/api/elevation';
 
@@ -95,14 +95,14 @@ export class GoogleElevationClient {
     url.searchParams.set('locations', `${latitude},${longitude}`);
     url.searchParams.set('key', this.config.apiKey);
 
-    logApiCall('GoogleElevation', `/elevation/json (${latitude},${longitude})`);
+    logApiCall('GoogleElevation', `/elevation/json (${coordsForLog(latitude, longitude)})`);
 
     return httpRequestJson<GoogleElevationResponse>({
       url: url.toString(),
       headers: { Accept: 'application/json' },
       context: {
         operation: 'fetch elevation',
-        resource: `${latitude},${longitude}`,
+        resource: `${coordsForLog(latitude, longitude)}`,
       },
       ...googleElevationHttpErrorBuilders,
     });
