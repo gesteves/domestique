@@ -93,7 +93,6 @@ describe('syncThresholds', () => {
         '- running max HR 190 bpm → 194 bpm',
       ].join('\n'),
       start_date_local: '2026-12-14T00:00:00',
-      tags: ['domestique'],
     });
   });
 

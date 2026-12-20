@@ -31,7 +31,7 @@ describe('PlanningTools calendar event lifecycle', () => {
   });
 
   describe('createCalendarEvent', () => {
-    it('creates a single-day SeasonStart with the domestique tag and no end_date', async () => {
+    it('creates a single-day SeasonStart with no tags and no end_date', async () => {
       vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
         id: 200,
         uid: 'uid-200',
@@ -55,12 +55,12 @@ describe('PlanningTools calendar event lifecycle', () => {
         expect.objectContaining({
           category: 'SEASON_START',
           start_date_local: '2025-01-01T00:00:00',
-          tags: ['domestique'],
         })
       );
       expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
         expect.not.objectContaining({ end_date_local: expect.anything() })
       );
+      expect(vi.mocked(mockIntervalsClient.createEvent).mock.calls[0][0]).not.toHaveProperty('tags');
     });
 
     it('creates a multi-day Sick annotation with end_date', async () => {
@@ -87,7 +87,6 @@ describe('PlanningTools calendar event lifecycle', () => {
           category: 'SICK',
           start_date_local: '2024-12-16T00:00:00',
           end_date_local: '2024-12-19T00:00:00',
-          tags: ['domestique'],
         })
       );
     });
@@ -180,7 +179,7 @@ describe('PlanningTools calendar event lifecycle', () => {
         expect.objectContaining({
           name: 'Flu',
           description: 'Fever, body aches',
-          tags: ['domestique'],
+          tags: [],
         })
       );
     });
@@ -477,7 +476,6 @@ describe('PlanningTools calendar event lifecycle', () => {
         moving_time: 5700,
         carbs_per_hour: 60,
         start_date_local: '2025-03-01T00:00:00',
-        tags: ['domestique'],
       }));
       expect(result.category).toBe('Race');
       expect(result.details).toEqual({ sport: 'running', priority: 'B', distance: '21.1 km', duration: '1:35:00', carbs_per_hour: 60 });
@@ -532,15 +530,15 @@ describe('PlanningTools calendar event lifecycle', () => {
       ).rejects.toThrow('priority only applies to race entries, not note.');
     });
 
-    it("changes a Domestique race's priority and keeps its tags", async () => {
+    it("changes a race's priority, dropping the domestique tag and keeping the others", async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
-        id: 600, name: 'Gran Fondo', start_date_local: '2025-05-10T00:00:00', type: 'Ride', category: 'RACE_B', tags: ['domestique'],
+        id: 600, name: 'Gran Fondo', start_date_local: '2025-05-10T00:00:00', type: 'Ride', category: 'RACE_B', tags: ['domestique', 'gravel'],
       } as never);
       vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue({ id: 600, uid: 'u', name: 'Gran Fondo' } as never);
 
       const result = await tools.updateCalendarEvent({ event_id: '600', priority: 'A' });
 
-      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('600', { category: 'RACE_A', tags: ['domestique'] });
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('600', { category: 'RACE_A', tags: ['gravel'] });
       expect(result.updated_fields).toEqual(['priority']);
       expect(result.details).toMatchObject({ priority: 'A', sport: 'cycling' });
     });

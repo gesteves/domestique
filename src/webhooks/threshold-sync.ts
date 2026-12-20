@@ -3,7 +3,6 @@ import type { StrideClient } from '../clients/stride.js';
 import { getRedisClient } from '../utils/redis.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { getTodayInTimezone } from '../utils/tz.js';
-import { DOMESTIQUE_TAG } from '../utils/workout-utils.js';
 import type { RetryOutcome } from './redis-retry-queue.js';
 
 const SCOPE = 'ThresholdSync';
@@ -211,7 +210,6 @@ async function noteChanges(intervals: ThresholdSyncTarget['intervals'], changes:
       description: changes.map((c) => `- ${line(c)}`).join('\n'),
       // Intervals.icu wants a datetime here, even for a whole-day note.
       start_date_local: `${getTodayInTimezone(timezone)}T00:00:00`,
-      tags: [DOMESTIQUE_TAG],
     });
   } catch (error) {
     logWarn(SCOPE, 'Writing the note about the thresholds from Stride failed', error);
