@@ -337,22 +337,6 @@ export async function releaseRefreshLock(lockId: string, scope?: string): Promis
 }
 
 /**
- * Check if a refresh lock is currently held
- */
-export async function isRefreshLockHeld(scope?: string): Promise<boolean> {
-  try {
-    const client = await getRedisClient();
-    if (!client) return false;
-
-    const lockValue = await client.get(whoopTokenKeys(scope).refreshLock);
-    return lockValue !== null;
-  } catch (error) {
-    logError('Redis', 'Error checking refresh lock', error);
-    return false;
-  }
-}
-
-/**
  * Store OAuth tokens in Redis.
  * Access token is cached until 5 minutes before expiry
  * Refresh token is stored with version tracking for concurrent update detection

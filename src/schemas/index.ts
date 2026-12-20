@@ -234,6 +234,7 @@ const PedalingMetricsZ = z.object({
 const WorkoutSummaryZ = z.object({
   id: z.string().optional().describe('Unique ID of the completed activity in Intervals.icu'),
   start_time: z.string().optional().describe("Activity start time in the user's local timezone"),
+  local_start_time: z.string().optional().describe('The same start on the local clock where the activity took place, with its offset. Only present when that differs from start_time, i.e. while travelling'),
   end_time: z.string().optional().describe("Activity end time in the user's local timezone: the start plus elapsed time, pauses included"),
   activity_type: z.string().optional().describe('Sport or discipline of the activity'),
   name: z.string().optional().describe('Name of the activity'),

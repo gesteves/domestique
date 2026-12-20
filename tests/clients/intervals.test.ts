@@ -1143,8 +1143,10 @@ describe('IntervalsClient', () => {
 
       const dynamicsCalls = mockFetch.mock.calls.filter(([url]) => new URL(url as string).searchParams.getAll('types').includes('stance_time'));
       expect(dynamicsCalls).toHaveLength(1);
+      // The same call carries the streams the intervals read.
       expect(new URL(dynamicsCalls[0][0] as string).searchParams.getAll('types')).toEqual([
-        'time', 'stance_time', 'vertical_ratio', 'left_right_balance', 'respiration', 'core_temperature',
+        'time', 'heat_strain_index', 'temp', 'watts', 'heartrate', 'cadence', 'velocity_smooth',
+        'stance_time', 'vertical_ratio', 'left_right_balance', 'respiration', 'core_temperature',
       ]);
       expect(result.running_dynamics).toEqual({ ground_contact_time: '262 ms', vertical_ratio: '8.2%' });
       expect(result.pedaling).toEqual({ balance: { left: '53.5%', right: '46.5%' } });
@@ -3284,225 +3286,6 @@ describe('IntervalsClient', () => {
     });
   });
 
-  describe('getActivityHeatMetrics', () => {
-    it('should return comprehensive heat metrics when data is available', async () => {
-      const mockStreams = [
-        {
-          type: 'time',
-          data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-        },
-        {
-          type: 'heat_strain_index',
-          data: [0.5, 0.8, 1.5, 2.0, 3.5, 5.0, 6.0, 7.5, 8.0, 9.0],
-        },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockStreams),
-      });
-
-      const result = await client.getActivityHeatMetrics('i113367711');
-
-      expect(result).not.toBeNull();
-      expect(result?.zones).toHaveLength(4);
-      expect(result?.zones[0].name).toBe('Zone 1: No Heat Strain');
-      expect(result?.max_heat_strain_index).toBe(9.0);
-      expect(result?.median_heat_strain_index).toBeGreaterThan(0);
-    });
-
-    it('should return null when heat strain data is not available', async () => {
-      const mockStreams = [
-        {
-          type: 'time',
-          data: [0, 1, 2, 3, 4],
-        },
-        {
-          type: 'power',
-          data: [100, 200, 150, 180, 220],
-        },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockStreams),
-      });
-
-      const result = await client.getActivityHeatMetrics('i113367711');
-
-      expect(result).toBeNull();
-    });
-
-    it('should return null when API call fails', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-      });
-
-      const result = await client.getActivityHeatMetrics('i113367711');
-
-      expect(result).toBeNull();
-    });
-  });
-
-  describe('getActivityTemperatureMetrics', () => {
-    it('should return comprehensive temperature metrics when data is available', async () => {
-      const mockStreams = [
-        {
-          type: 'time',
-          data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-        },
-        {
-          type: 'temp',
-          data: [18.5, 19.0, 19.5, 20.0, 20.5, 21.0, 21.5, 22.0, 22.5, 23.0],
-        },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockStreams),
-      });
-
-      const result = await client.getActivityTemperatureMetrics('i113367711');
-
-      expect(result).not.toBeNull();
-      expect(result?.min_ambient_temperature).toBe(18.5);
-      expect(result?.max_ambient_temperature).toBe(23.0);
-      expect(result?.start_ambient_temperature).toBe(18.5);
-      expect(result?.end_ambient_temperature).toBe(23.0);
-      expect(result?.median_ambient_temperature).toBeGreaterThan(18);
-      expect(result?.median_ambient_temperature).toBeLessThan(24);
-    });
-
-    it('should return null when temperature data is not available', async () => {
-      const mockStreams = [
-        {
-          type: 'time',
-          data: [0, 1, 2, 3, 4],
-        },
-        {
-          type: 'power',
-          data: [100, 200, 150, 180, 220],
-        },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockStreams),
-      });
-
-      const result = await client.getActivityTemperatureMetrics('i113367711');
-
-      expect(result).toBeNull();
-    });
-
-    it('should return null when API call fails', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-      });
-
-      const result = await client.getActivityTemperatureMetrics('i113367711');
-
-      expect(result).toBeNull();
-    });
-
-    it('should handle negative temperatures (cold water swimming)', async () => {
-      const mockStreams = [
-        {
-          type: 'time',
-          data: [0, 1, 2, 3, 4],
-        },
-        {
-          type: 'temp',
-          data: [-2.5, -1.0, 0.0, 1.5, 3.0],
-        },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockStreams),
-      });
-
-      const result = await client.getActivityTemperatureMetrics('i113367711');
-
-      expect(result).not.toBeNull();
-      expect(result?.min_ambient_temperature).toBe(-2.5);
-      expect(result?.max_ambient_temperature).toBe(3.0);
-      expect(result?.start_ambient_temperature).toBe(-2.5);
-      expect(result?.end_ambient_temperature).toBe(3.0);
-    });
-  });
-
-  describe('getActivityHeatZones', () => {
-    it('should return heat zones when data is available', async () => {
-      const mockStreams = [
-        {
-          type: 'time',
-          data: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-        },
-        {
-          type: 'heat_strain_index',
-          data: [0.5, 0.8, 1.5, 2.0, 3.5, 5.0, 6.0, 7.5, 8.0, 9.0],
-        },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockStreams),
-      });
-
-      const result = await client.getActivityHeatZones('i113367711');
-
-      expect(result).not.toBeNull();
-      expect(result).toHaveLength(4);
-      expect(result?.[0].name).toBe('Zone 1: No Heat Strain');
-      expect(result?.[0].low_heat_strain_index).toBe(0);
-      expect(result?.[0].high_heat_strain_index).toBe(1);
-      expect(result?.[1].name).toBe('Zone 2: Moderate Heat Strain');
-      expect(result?.[2].name).toBe('Zone 3: High Heat Strain');
-      expect(result?.[3].name).toBe('Zone 4: Extremely High Heat Strain');
-      expect(result?.[3].high_heat_strain_index).toBe(null);
-    });
-
-    it('should return null when heat strain data is not available', async () => {
-      const mockStreams = [
-        {
-          type: 'time',
-          data: [0, 1, 2, 3, 4],
-        },
-        {
-          type: 'power',
-          data: [100, 200, 150, 180, 220],
-        },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockStreams),
-      });
-
-      const result = await client.getActivityHeatZones('i113367711');
-
-      expect(result).toBeNull();
-    });
-
-    it('should return null when API call fails', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-      });
-
-      const result = await client.getActivityHeatZones('i113367711');
-
-      expect(result).toBeNull();
-    });
-
-  });
-
   describe('getActivityIntervals with heat metrics', () => {
     it('should include heat metrics in intervals when heat data is available', async () => {
       const mockIntervalsResponse = {
@@ -3712,422 +3495,147 @@ describe('IntervalsClient', () => {
 
   describe('stream_types optimization', () => {
     const mockProfile = { athlete: { id: 'i12345', timezone: 'UTC' } };
+    const base = {
+      id: 'i113367711',
+      start_date_local: '2025-12-22T16:54:12',
+      start_date: '2025-12-22T23:54:12Z',
+      name: 'Test',
+      moving_time: 3600,
+      distance: 30000,
+    };
 
-    it('should fetch heat metrics when heat_strain_index is in stream_types', async () => {
-      const mockActivity = {
-        id: 'i113367711',
-        start_date_local: '2025-12-22T16:54:12',
-        start_date: '2025-12-22T23:54:12Z',
-        type: 'VirtualRide',
-        name: 'Test Ride',
-        moving_time: 3600,
-        distance: 30000,
-        stream_types: ['time', 'watts', 'heartrate', 'heat_strain_index'],
-      };
+    /** Answer each request by its URL, since the activity's details are read in parallel. */
+    function serve(activity: Record<string, unknown>, streams: Array<{ type: string; data: number[] }> = []) {
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname } = new URL(url);
+        const body = pathname.endsWith('/streams')
+          ? streams
+          : pathname.endsWith('/intervals')
+            ? { icu_intervals: [], icu_groups: [] }
+            : pathname.endsWith('/messages')
+              ? []
+              : pathname.endsWith('/weather-summary')
+                ? {}
+                : pathname.endsWith('/sport-settings')
+                  ? mockSportSettings
+                  : pathname.endsWith('/custom-item')
+                    ? []
+                    : pathname.startsWith('/api/v1/activity/')
+                      ? activity
+                      : mockProfile;
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+    }
+    const streamCalls = () =>
+      mockFetch.mock.calls.map(([url]) => new URL(url as string)).filter((u) => u.pathname.endsWith('/streams'));
 
-      const mockHeatStreams = [
+    it('reads heat metrics from the one streams call when heat_strain_index is recorded', async () => {
+      serve({ ...base, type: 'VirtualRide', stream_types: ['time', 'watts', 'heartrate', 'heat_strain_index'] }, [
         { type: 'time', data: [0, 1, 2, 3, 4] },
         { type: 'heat_strain_index', data: [1.0, 2.0, 3.0, 4.0, 5.0] },
-      ];
-
-      // First call: get activity
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockActivity),
-      });
-
-      // Second call: sport settings
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockSportSettings),
-      });
-
-      // Third call: heat metrics streams (should be called because stream_types includes heat_strain_index)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockHeatStreams),
-      });
-
-      // Fourth call: notes
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Fifth call: intervals
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ icu_intervals: [], icu_groups: [] }),
-      });
-
-      // Sixth call: intervals streams (heat_strain_index)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Seventh call: profile (for timezone)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockProfile),
-      });
+      ]);
 
       const result = await client.getActivity('i113367711');
 
-      // Heat metrics should be present
       expect(result.max_heat_strain_index).toBeDefined();
       expect(result.median_heat_strain_index).toBeDefined();
-
-      // Should have made 7 fetch calls (activity + sport-settings + heat streams + notes + intervals + intervals streams + profile)
-      expect(mockFetch).toHaveBeenCalledTimes(7);
-      const heatStreamUrl = mockFetch.mock.calls[2][0] as string;
-      expect(heatStreamUrl).toContain('/streams');
-      expect(heatStreamUrl).toContain('heat_strain_index');
+      expect(streamCalls()).toHaveLength(1);
+      expect(streamCalls()[0].searchParams.getAll('types')).toContain('heat_strain_index');
     });
 
-    it('should skip heat metrics fetch when heat_strain_index is not in stream_types', async () => {
-      const mockActivity = {
-        id: 'i113367711',
-        start_date_local: '2025-12-22T16:54:12',
-        start_date: '2025-12-22T23:54:12Z',
-        type: 'VirtualRide',
-        name: 'Test Ride',
-        moving_time: 3600,
-        distance: 30000,
-        stream_types: ['time', 'watts', 'heartrate'], // No heat_strain_index
-      };
-
-      // First call: get activity
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockActivity),
-      });
-
-      // Second call: sport settings
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockSportSettings),
-      });
-
-      // Third call: notes (no heat streams because no heat_strain_index in stream_types)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Fourth call: intervals
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ icu_intervals: [], icu_groups: [] }),
-      });
-
-      // Fifth call: intervals streams
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Sixth call: profile (for timezone)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockProfile),
-      });
+    it('leaves heat metrics out when heat_strain_index is not recorded', async () => {
+      serve({ ...base, type: 'VirtualRide', stream_types: ['time', 'watts', 'heartrate'] }, [
+        { type: 'time', data: [0, 1, 2] },
+        { type: 'heat_strain_index', data: [1, 2, 3] },
+      ]);
 
       const result = await client.getActivity('i113367711');
 
-      // Heat metrics should be undefined
       expect(result.max_heat_strain_index).toBeUndefined();
       expect(result.median_heat_strain_index).toBeUndefined();
-
-      // Should have made 6 fetch calls (activity + sport-settings + notes + intervals + intervals streams + profile)
-      expect(mockFetch).toHaveBeenCalledTimes(6);
     });
 
-    it('should fetch temperature metrics when temp is in stream_types', async () => {
-      const mockActivity = {
-        id: 'i113367711',
-        start_date_local: '2025-12-22T16:54:12',
-        start_date: '2025-12-22T23:54:12Z',
-        type: 'Run',
-        name: 'Test Run',
-        moving_time: 3600,
-        distance: 10000,
-        stream_types: ['time', 'heartrate', 'temp'],
-      };
-
-      const mockTempStreams = [
+    it('reads temperature metrics from the one streams call when temp is recorded', async () => {
+      serve({ ...base, type: 'Run', distance: 10000, stream_types: ['time', 'heartrate', 'temp'] }, [
         { type: 'time', data: [0, 1, 2, 3, 4] },
         { type: 'temp', data: [18.0, 19.0, 20.0, 21.0, 22.0] },
-      ];
-
-      // First call: get activity
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockActivity),
-      });
-
-      // Second call: sport settings
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockSportSettings),
-      });
-
-      // Third call: temperature metrics streams (should be called because stream_types includes temp)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockTempStreams),
-      });
-
-      // Fourth call: notes
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Fifth call: intervals
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ icu_intervals: [], icu_groups: [] }),
-      });
-
-      // Sixth call: intervals streams
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Seventh call: weather (outdoor Run)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ description: 'Sunny, 22°C' }),
-      });
-
-      // Eighth call: profile (for timezone)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockProfile),
-      });
+      ]);
 
       const result = await client.getActivity('i113367711');
 
-      // Temperature metrics should be present
       expect(result.min_ambient_temperature).toBeDefined();
       expect(result.max_ambient_temperature).toBeDefined();
       expect(result.median_ambient_temperature).toBeDefined();
       expect(result.start_ambient_temperature).toBeDefined();
       expect(result.end_ambient_temperature).toBeDefined();
-
-      // Should have made 8 fetch calls (activity + sport-settings + temp streams + notes + intervals + intervals streams + weather + profile)
-      expect(mockFetch).toHaveBeenCalledTimes(8);
-      const tempStreamUrl = mockFetch.mock.calls[2][0] as string;
-      expect(tempStreamUrl).toContain('/streams');
-      expect(tempStreamUrl).toContain('temp');
+      expect(streamCalls()).toHaveLength(1);
+      // Outdoors, so the weather is read too, alongside.
+      expect(mockFetch.mock.calls.some(([url]) => String(url).includes('/weather-summary'))).toBe(true);
     });
 
-    it('should skip temperature metrics fetch when temp is not in stream_types', async () => {
-      const mockActivity = {
-        id: 'i113367711',
-        start_date_local: '2025-12-22T16:54:12',
-        start_date: '2025-12-22T23:54:12Z',
-        type: 'VirtualRide',
-        name: 'Test Ride',
-        moving_time: 3600,
-        distance: 30000,
-        trainer: true, // Indoor activity
-        stream_types: ['time', 'watts', 'heartrate'], // No temp
-      };
-
-      // First call: get activity
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockActivity),
-      });
-
-      // Second call: sport settings
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockSportSettings),
-      });
-
-      // Third call: notes (no temp streams because no temp in stream_types)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Fourth call: intervals
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ icu_intervals: [], icu_groups: [] }),
-      });
-
-      // Fifth call: intervals streams
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Sixth call: profile (for timezone)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockProfile),
-      });
+    it('leaves temperature metrics out when temp is not recorded', async () => {
+      serve({ ...base, type: 'Run', stream_types: ['time', 'heartrate'] }, [
+        { type: 'time', data: [0, 1, 2] },
+        { type: 'temp', data: [18, 19, 20] },
+      ]);
 
       const result = await client.getActivity('i113367711');
 
-      // Temperature metrics should be undefined
       expect(result.min_ambient_temperature).toBeUndefined();
-      expect(result.max_ambient_temperature).toBeUndefined();
-      expect(result.median_ambient_temperature).toBeUndefined();
-      expect(result.start_ambient_temperature).toBeUndefined();
-      expect(result.end_ambient_temperature).toBeUndefined();
-
-      // Should have made 6 fetch calls (activity + sport-settings + notes + intervals + intervals streams + profile)
-      expect(mockFetch).toHaveBeenCalledTimes(6);
     });
 
-    it('should fetch both heat and temp when both are in stream_types', async () => {
-      const mockActivity = {
-        id: 'i113367711',
-        start_date_local: '2025-12-22T16:54:12',
-        start_date: '2025-12-22T23:54:12Z',
-        type: 'Run',
-        name: 'Test Run',
-        moving_time: 3600,
-        distance: 10000,
-        stream_types: ['time', 'heartrate', 'temp', 'heat_strain_index'],
-      };
-
-      const mockHeatStreams = [
-        { type: 'time', data: [0, 1, 2] },
-        { type: 'heat_strain_index', data: [1.0, 2.0, 3.0] },
-      ];
-
-      const mockTempStreams = [
-        { type: 'time', data: [0, 1, 2] },
-        { type: 'temp', data: [20.0, 21.0, 22.0] },
-      ];
-
-      // First call: get activity
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockActivity),
-      });
-
-      // Second call: sport settings
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockSportSettings),
-      });
-
-      // Third call: heat metrics streams
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockHeatStreams),
-      });
-
-      // Fourth call: temperature metrics streams
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockTempStreams),
-      });
-
-      // Fifth call: notes
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Sixth call: intervals
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ icu_intervals: [], icu_groups: [] }),
-      });
-
-      // Seventh call: intervals streams
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Eighth call: weather (outdoor Run)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ description: 'Sunny, 28°C' }),
-      });
-
-      // Ninth call: profile (for timezone)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockProfile),
-      });
+    it('reads heat and temperature from the same streams call', async () => {
+      serve({ ...base, type: 'Ride', stream_types: ['time', 'watts', 'heat_strain_index', 'temp'] }, [
+        { type: 'time', data: [0, 1, 2, 3, 4] },
+        { type: 'heat_strain_index', data: [1.0, 2.0, 3.0, 4.0, 5.0] },
+        { type: 'temp', data: [25.0, 26.0, 27.0, 28.0, 29.0] },
+      ]);
 
       const result = await client.getActivity('i113367711');
 
-      // Both heat and temperature metrics should be present
       expect(result.max_heat_strain_index).toBeDefined();
       expect(result.min_ambient_temperature).toBeDefined();
-
-      // Should have made 9 fetch calls (activity + sport-settings + heat streams + temp streams + notes + intervals + intervals streams + weather + profile)
-      expect(mockFetch).toHaveBeenCalledTimes(9);
+      expect(streamCalls()).toHaveLength(1);
+      expect(streamCalls()[0].searchParams.getAll('types')).toEqual(
+        expect.arrayContaining(['time', 'heat_strain_index', 'temp', 'watts', 'heartrate'])
+      );
     });
 
     it('should handle missing stream_types field gracefully', async () => {
-      const mockActivity = {
-        id: 'i113367711',
-        start_date_local: '2025-12-22T16:54:12',
-        start_date: '2025-12-22T23:54:12Z',
-        type: 'VirtualRide',
-        name: 'Test Ride',
-        moving_time: 3600,
-        distance: 30000,
-        // stream_types field is missing
-      };
-
-      // First call: get activity
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockActivity),
-      });
-
-      // Second call: sport settings
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockSportSettings),
-      });
-
-      // Third call: notes (no streams because stream_types is missing)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Fourth call: intervals
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ icu_intervals: [], icu_groups: [] }),
-      });
-
-      // Fifth call: intervals streams
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      // Sixth call: profile (for timezone)
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve(mockProfile),
-      });
+      serve({ ...base, type: 'VirtualRide' }, [
+        { type: 'time', data: [0, 1, 2] },
+        { type: 'heat_strain_index', data: [1, 2, 3] },
+      ]);
 
       const result = await client.getActivity('i113367711');
 
-      // Metrics should be undefined when stream_types is missing
       expect(result.max_heat_strain_index).toBeUndefined();
       expect(result.min_ambient_temperature).toBeUndefined();
+    });
 
-      // Should have made 6 fetch calls (activity + sport-settings + notes + intervals + intervals streams + profile)
-      expect(mockFetch).toHaveBeenCalledTimes(6);
+    it("adds the local start where the activity took place when it's not the athlete's home zone", async () => {
+      // The athlete's home zone is UTC (mockProfile); the ride was in Madrid.
+      serve({ ...base, start_date: '2025-12-22T15:54:12Z', timezone: 'Europe/Madrid', type: 'Ride' });
+      const abroad = await client.getActivity('i113367711');
+      expect(abroad.start_time).toBe('2025-12-22T15:54:12Z');
+      expect(abroad.local_start_time).toBe('2025-12-22T16:54:12+01:00');
+
+      serve({ ...base, start_date: '2025-12-22T16:54:12Z', start_date_local: '2025-12-22T16:54:12', timezone: 'UTC', type: 'Ride' });
+      expect((await client.getActivity('i113367711')).local_start_time).toBeUndefined();
+    });
+
+    it('still returns the activity when its streams, intervals and notes all fail', async () => {
+      serve({ ...base, type: 'VirtualRide', stream_types: ['time', 'heat_strain_index'] });
+      const routed = mockFetch.getMockImplementation()!;
+      mockFetch.mockImplementation(async (url: string) =>
+        /\/(streams|intervals|messages)$/.test(new URL(url).pathname) ? { ok: false, status: 500, text: () => Promise.resolve('') } : routed(url)
+      );
+
+      const result = await client.getActivity('i113367711');
+
+      expect(result.id).toBe('i113367711');
+      expect(result.max_heat_strain_index).toBeUndefined();
+      expect(result.intervals).toBeUndefined();
     });
   });
 

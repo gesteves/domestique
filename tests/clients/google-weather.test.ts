@@ -192,7 +192,8 @@ describe('GoogleWeatherClient', () => {
     });
 
     it('throws a GoogleWeatherApiError with category=rate_limit for 429', async () => {
-      mockFetch.mockResolvedValueOnce(
+      // Every try is rate limited (a GET is tried three times).
+      mockFetch.mockResolvedValue(
         createMockResponse({}, { ok: false, status: 429 })
       );
 
@@ -205,7 +206,7 @@ describe('GoogleWeatherClient', () => {
     });
 
     it('throws a GoogleWeatherApiError with category=service_unavailable for 5xx', async () => {
-      mockFetch.mockResolvedValueOnce(
+      mockFetch.mockResolvedValue(
         createMockResponse({}, { ok: false, status: 503 })
       );
 

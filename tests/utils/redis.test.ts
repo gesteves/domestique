@@ -515,26 +515,6 @@ describe('Redis utilities', () => {
       expect(mockRedisClient.del).not.toHaveBeenCalled();
     });
 
-    it('should check if lock is held', async () => {
-      process.env.REDIS_URL = 'redis://localhost:6379';
-      mockRedisClient.get.mockResolvedValue('some-lock-id');
-
-      const { isRefreshLockHeld } = await import('../../src/utils/redis.js');
-      const result = await isRefreshLockHeld();
-
-      expect(result).toBe(true);
-    });
-
-    it('should return false when lock is not held', async () => {
-      process.env.REDIS_URL = 'redis://localhost:6379';
-      mockRedisClient.get.mockResolvedValue(null);
-
-      const { isRefreshLockHeld } = await import('../../src/utils/redis.js');
-      const result = await isRefreshLockHeld();
-
-      expect(result).toBe(false);
-    });
-
     it('should allow lock acquisition when Redis is not available', async () => {
       delete process.env.REDIS_URL;
 

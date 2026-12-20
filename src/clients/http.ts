@@ -1,5 +1,5 @@
 import { ApiError, type ErrorContext } from '../errors/index.js';
-import { logApiError } from '../utils/logger.js';
+import { logApiError, logDebug } from '../utils/logger.js';
 
 /**
  * Default per-request timeout for outbound API calls. Covers the whole
@@ -101,6 +101,11 @@ export interface HttpRequestOptions {
   /** Per-request timeout in ms. Defaults to {@link DEFAULT_HTTP_TIMEOUT_MS}. */
   timeoutMs?: number;
   /**
+   * Set false to make a GET or HEAD only once. Other methods are never
+   * retried: see {@link MAX_RETRIES}.
+   */
+  retry?: boolean;
+  /**
    * What to log in place of `url` on failure. Set this when the URL itself is
    * a secret (e.g. TrainerRoad's private calendar feed URL). Credential query
    * parameters such as Google's `key=` are redacted automatically either way.
@@ -122,20 +127,96 @@ export interface HttpRequestOptions {
 }
 
 /**
- * Perform the underlying fetch and translate connection failures into the caller's ApiError type.
+ * How many more times a GET or HEAD is tried after a rate limit, a gateway
+ * error or a dropped connection. A timeout isn't retried (it already took
+ * the whole timeout), nor is any other method, which may not be idempotent.
+ */
+const MAX_RETRIES = 2;
+/** Statuses worth another try: rate limited, or the upstream's gateway failed. */
+const RETRY_STATUSES = new Set([429, 502, 503, 504]);
+/** Connection failures worth another try (undici reports them as the cause of "fetch failed"). */
+const RETRY_ERROR_CODES = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_SOCKET']);
+/** The longest wait before a retry; a longer Retry-After fails the request instead. */
+const MAX_RETRY_WAIT_MS = 5_000;
+let retryBaseMs = 500;
+
+/** Shorten the waits between retries in tests. @internal */
+export function _setRetryBaseForTesting(ms: number): void {
+  retryBaseMs = ms;
+}
+
+/**
+ * How long to wait before trying again, or null not to: the response's
+ * Retry-After (seconds or a date) if it has one, else a doubling backoff.
+ */
+function retryWait(response: Response | null, attempt: number): number | null {
+  const header = response?.headers?.get?.('retry-after');
+  if (header) {
+    const seconds = Number(header);
+    const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
+    if (Number.isNaN(ms)) return retryBaseMs * 2 ** attempt;
+    return ms > MAX_RETRY_WAIT_MS ? null : Math.max(0, ms);
+  }
+  return Math.min(retryBaseMs * 2 ** attempt, MAX_RETRY_WAIT_MS);
+}
+
+function isDroppedConnection(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return error instanceof TypeError && typeof code === 'string' && RETRY_ERROR_CODES.has(code);
+}
+
+/**
+ * Perform the underlying fetch and translate connection failures into the
+ * caller's ApiError type. A GET or HEAD is retried, at most
+ * {@link MAX_RETRIES} times, after a rate limit, a gateway error or a dropped
+ * connection.
  */
 async function performFetch(opts: HttpRequestOptions): Promise<Response> {
   const method = opts.method ?? 'GET';
   const timeoutMs = opts.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  const retries = (method === 'GET' || method === 'HEAD') && opts.retry !== false ? MAX_RETRIES : 0;
+  const logUrl = opts.logUrl ?? opts.url;
+  for (let attempt = 0; ; attempt++) {
+    let response: Response;
+    try {
+      response = await fetchWithRedirectPolicy(
+        opts.url,
+        { method, headers: opts.headers, body: opts.body, signal: requestTimeoutSignal(timeoutMs) },
+        opts.redirect
+      );
+    } catch (error) {
+      if (attempt < retries && isDroppedConnection(error)) {
+        logDebug('HTTP', `Connection dropped; retrying ${method} ${logUrl}`);
+        await sleep(retryWait(null, attempt)!);
+        continue;
+      }
+      const networkError = opts.toNetworkError(opts.context, describeFetchError(error, timeoutMs));
+      logApiError(networkError, { method, url: logUrl });
+      throw networkError;
+    }
+    const wait = attempt < retries && RETRY_STATUSES.has(response.status) ? retryWait(response, attempt) : null;
+    if (wait === null) return response;
+    await response.body?.cancel().catch(() => {});
+    logDebug('HTTP', `HTTP ${response.status}; retrying ${method} ${logUrl} in ${wait} ms`);
+    await sleep(wait);
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Read a response's body, mapping a failure (the connection dropping or
+ * timing out mid-body, or JSON that doesn't parse) to the caller's ApiError
+ * type, like a failure to connect.
+ */
+async function readBody<T>(response: Response, opts: HttpRequestOptions, read: (response: Response) => Promise<T>): Promise<T> {
   try {
-    return await fetchWithRedirectPolicy(
-      opts.url,
-      { method, headers: opts.headers, body: opts.body, signal: requestTimeoutSignal(timeoutMs) },
-      opts.redirect
-    );
+    return await read(response);
   } catch (error) {
-    const networkError = opts.toNetworkError(opts.context, describeFetchError(error, timeoutMs));
-    logApiError(networkError, { method, url: opts.logUrl ?? opts.url });
+    const networkError = opts.toNetworkError(opts.context, describeFetchError(error, opts.timeoutMs));
+    logApiError(networkError, { method: opts.method ?? 'GET', url: opts.logUrl ?? opts.url });
     throw networkError;
   }
 }
@@ -171,7 +252,7 @@ async function throwIfNotOk(response: Response, opts: HttpRequestOptions): Promi
 export async function httpRequestJson<T>(opts: HttpRequestOptions): Promise<T> {
   const response = await performFetch(opts);
   await throwIfNotOk(response, opts);
-  return response.json() as Promise<T>;
+  return readBody(response, opts, (r) => r.json() as Promise<T>);
 }
 
 /**
@@ -181,14 +262,8 @@ export async function httpRequestJson<T>(opts: HttpRequestOptions): Promise<T> {
 export async function httpRequestText(opts: HttpRequestOptions): Promise<string> {
   const response = await performFetch(opts);
   await throwIfNotOk(response, opts);
-  if (opts.maxBytes === undefined) return response.text();
-  try {
-    return await readTextCapped(response, opts.maxBytes);
-  } catch (error) {
-    const networkError = opts.toNetworkError(opts.context, describeFetchError(error, opts.timeoutMs));
-    logApiError(networkError, { method: opts.method ?? 'GET', url: opts.logUrl ?? opts.url });
-    throw networkError;
-  }
+  const { maxBytes } = opts;
+  return readBody(response, opts, (r) => (maxBytes === undefined ? r.text() : readTextCapped(r, maxBytes)));
 }
 
 /**

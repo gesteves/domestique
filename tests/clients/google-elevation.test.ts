@@ -76,7 +76,8 @@ describe('GoogleElevationClient', () => {
     });
 
     it('throws GoogleElevationApiError with category=rate_limit for 429', async () => {
-      mockFetch.mockResolvedValueOnce(createMockResponse({}, { ok: false, status: 429 }));
+      // Every try is rate limited (a GET is tried three times).
+      mockFetch.mockResolvedValue(createMockResponse({}, { ok: false, status: 429 }));
 
       await expect(client.getElevation(0, 0)).rejects.toMatchObject({
         name: 'GoogleElevationApiError',

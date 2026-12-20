@@ -37,19 +37,45 @@ interface CalendarEvent {
   dateType: 'date' | 'date-time';
 }
 
+/**
+ * How long a fetched feed is reused. Long enough to cover one tool call's
+ * reads, short enough that a workout moved in TrainerRoad shows up at once.
+ */
+const FEED_TTL_MS = 30_000;
+
 export class TrainerRoadClient {
   private config: TrainerRoadConfig;
+  /** The feed last fetched, while it's fresh: see {@link FEED_TTL_MS}. */
+  private feed: { at: number; events: Promise<readonly CalendarEvent[]> } | null = null;
 
   constructor(config: TrainerRoadConfig) {
     this.config = config;
   }
 
   /**
-   * Fetch and parse the iCalendar feed (always fresh, no caching).
+   * The calendar's events, from a feed fetched at most {@link FEED_TTL_MS}
+   * ago. One tool call reads the feed several times (workouts, races, phase,
+   * annotations), and the client outlives the call, so callers share one
+   * fetch, including one still in flight. A failed fetch isn't kept.
+   */
+  private fetchCalendar(): Promise<readonly CalendarEvent[]> {
+    const now = Date.now();
+    if (this.feed && now - this.feed.at < FEED_TTL_MS) return this.feed.events;
+    const events = this.loadCalendar();
+    const feed = { at: now, events };
+    this.feed = feed;
+    events.catch(() => {
+      if (this.feed === feed) this.feed = null;
+    });
+    return events;
+  }
+
+  /**
+   * Fetch and parse the iCalendar feed.
    * Redirects are followed only within TrainerRoad (trainerroad.com sends
    * feeds on to www), and the feed may be at most {@link MAX_FEED_BYTES}.
    */
-  private async fetchCalendar(): Promise<CalendarEvent[]> {
+  private async loadCalendar(): Promise<readonly CalendarEvent[]> {
     logApiCall('TrainerRoad', 'calendar');
 
     const errorContext = {
@@ -126,7 +152,7 @@ export class TrainerRoadClient {
     return events;
   }
 
-  private async cachePhaseMarkers(events: CalendarEvent[]): Promise<void> {
+  private async cachePhaseMarkers(events: readonly CalendarEvent[]): Promise<void> {
     try {
       const seen: CachedPhaseMarker[] = [];
       for (const event of events) {
@@ -144,7 +170,7 @@ export class TrainerRoadClient {
   }
 
   /** Inclusive date span covered by the fetched feed, or null if it's empty. */
-  private feedWindow(events: CalendarEvent[]): FeedWindow | null {
+  private feedWindow(events: readonly CalendarEvent[]): FeedWindow | null {
     if (events.length === 0) return null;
     let start = '9999-12-31';
     let end = '0000-01-01';
@@ -196,7 +222,7 @@ export class TrainerRoadClient {
    * @param events - List of calendar events
    * @returns Set of race event names (for matching against potential race legs)
    */
-  private findRaceEventNames(events: CalendarEvent[]): Set<string> {
+  private findRaceEventNames(events: readonly CalendarEvent[]): Set<string> {
     const raceKeys = new Set<string>();
     for (const event of events) {
       if (event.dateType === 'date' && this.parseDurationFromName(event.summary) === undefined) {
@@ -266,16 +292,6 @@ export class TrainerRoadClient {
   }
 
   /**
-   * Get today's planned workouts for a specific timezone
-   */
-  async getTodayWorkouts(timezone?: string): Promise<PlannedWorkout[]> {
-    const today = timezone
-      ? formatInTimeZone(new Date(), timezone, 'yyyy-MM-dd')
-      : new Date().toISOString().split('T')[0];
-    return this.getPlannedWorkouts(today, today, timezone);
-  }
-
-  /**
    * Get upcoming workouts for the next N days
    */
   async getUpcomingWorkouts(days: number): Promise<PlannedWorkout[]> {
@@ -342,7 +358,7 @@ export class TrainerRoadClient {
    * @param timezone - IANA timezone for date formatting
    * @returns Array of detected races
    */
-  private findRaces(events: CalendarEvent[], timezone?: string): Race[] {
+  private findRaces(events: readonly CalendarEvent[], timezone?: string): Race[] {
     const races: Race[] = [];
 
     // Find potential race events (DATE events without duration prefix)
@@ -434,7 +450,7 @@ export class TrainerRoadClient {
    */
   private isRaceUmbrella(
     event: CalendarEvent,
-    allEvents: CalendarEvent[],
+    allEvents: readonly CalendarEvent[],
     timezone?: string
   ): boolean {
     if (event.dateType !== 'date' || this.parseDurationFromName(event.summary) !== undefined) {

@@ -95,6 +95,63 @@ describe('httpRequestJson', () => {
   });
 });
 
+describe('retries', () => {
+  const json = (body: unknown, init?: ResponseInit) => new Response(JSON.stringify(body), init);
+  const dropped = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+
+  it('tries a GET again after a rate limit or a gateway error, and returns the answer', async () => {
+    mockFetch
+      .mockResolvedValueOnce(json({}, { status: 429 }))
+      .mockResolvedValueOnce(json({}, { status: 503 }))
+      .mockResolvedValueOnce(json({ ok: 1 }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).resolves.toEqual({ ok: 1 });
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up after two retries with the last error', async () => {
+    mockFetch.mockResolvedValue(json({}, { status: 502 }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).rejects.toMatchObject({ statusCode: 502 });
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('tries again after a dropped connection, but not after a timeout or a refused redirect', async () => {
+    mockFetch.mockRejectedValueOnce(dropped()).mockResolvedValueOnce(json({ ok: 1 }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).resolves.toEqual({ ok: 1 });
+
+    mockFetch.mockReset();
+    mockFetch.mockRejectedValue(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).rejects.toBeInstanceOf(IntervalsApiError);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    mockFetch.mockReset();
+    mockFetch.mockRejectedValue(Object.assign(new TypeError('fetch failed'), { cause: new Error('unexpected redirect') }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).rejects.toBeInstanceOf(IntervalsApiError);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't retry a write, or a GET that opts out", async () => {
+    mockFetch.mockResolvedValue(json({}, { status: 503 }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', method: 'POST', context: ctx, ...builders })).rejects.toBeInstanceOf(ApiError);
+    await expect(httpRequestJson({ url: 'https://example.test/a', retry: false, context: ctx, ...builders })).rejects.toBeInstanceOf(ApiError);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('honors a short Retry-After, and fails at once on a long one', async () => {
+    mockFetch.mockResolvedValueOnce(json({}, { status: 429, headers: { 'retry-after': '0' } })).mockResolvedValueOnce(json({ ok: 1 }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).resolves.toEqual({ ok: 1 });
+
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue(json({}, { status: 429, headers: { 'retry-after': '120' } }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).rejects.toMatchObject({ statusCode: 429 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a body that won't parse to the client's error, not a bare SyntaxError", async () => {
+    mockFetch.mockResolvedValue(new Response('<html>oops</html>', { status: 200 }));
+    await expect(httpRequestJson({ url: 'https://example.test/a', context: ctx, ...builders })).rejects.toBeInstanceOf(IntervalsApiError);
+  });
+});
+
 describe('httpRequestText', () => {
   it('returns the body text on 2xx', async () => {
     mockFetch.mockResolvedValueOnce({
@@ -113,7 +170,7 @@ describe('httpRequestText', () => {
   });
 
   it('throws on non-2xx with the response body included', async () => {
-    mockFetch.mockResolvedValueOnce({
+    mockFetch.mockResolvedValue({
       ok: false,
       status: 503,
       text: () => Promise.resolve('busy'),

@@ -158,15 +158,3 @@ export async function buildToolResponse(options: ResponseBuilderOptions): Promis
 
   return response;
 }
-
-/**
- * Builds an empty-result response. Used when the tool has nothing to return
- * (e.g., no workouts in the queried range).
- */
-export function buildEmptyResponse(resourceType: string, narration?: string): ToolResponse {
-  const message = `No ${resourceType} found.`;
-  return {
-    content: [{ type: 'text', text: narration || message }],
-    structuredContent: { message },
-  };
-}

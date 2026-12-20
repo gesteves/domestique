@@ -147,12 +147,30 @@ END:VCALENDAR`;
       expect(result[0].name).toBe('Gibbs');
     });
 
-    it('should always fetch fresh data', async () => {
+    it('reads the feed once for reads within 30 seconds, then fetches it again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        mockFetch.mockImplementation(async () => new Response(mockIcsData));
+
+        // Reads made together, as one tool call makes them, share one fetch.
+        await Promise.all([client.getPlannedWorkouts('2024-12-16', '2024-12-20'), client.getUpcomingRaces('UTC')]);
+        await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(Date.now() + 31_000);
+        await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("doesn't keep a failed fetch", async () => {
+      mockFetch.mockResolvedValueOnce(new Response('', { status: 404 }));
+      await expect(client.getPlannedWorkouts('2024-12-16', '2024-12-20')).rejects.toThrow();
+
       mockFetch.mockImplementation(async () => new Response(mockIcsData));
-
-      await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
-      await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
-
+      await expect(client.getPlannedWorkouts('2024-12-16', '2024-12-20')).resolves.toBeDefined();
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
@@ -178,30 +196,6 @@ END:VCALENDAR`;
       const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-20');
 
       expect(result).toHaveLength(0);
-    });
-  });
-
-  describe('getTodayWorkouts', () => {
-    it('should return workouts for today', async () => {
-      const todayIcs = `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-// Trainer Road LLC// Cycling// EN
-BEGIN:VEVENT
-UID:workout-today@trainerroad.com
-DTSTART;VALUE=DATE:20241215
-DTEND;VALUE=DATE:20241216
-SUMMARY:1:30 - Heng Shan
-DESCRIPTION:TSS 119, IF 0.89, kJ(Cal) 1186.  Description: Heng Shan consists of 4 sets of short efforts.
-END:VEVENT
-END:VCALENDAR`;
-
-      mockFetch.mockResolvedValueOnce(new Response(todayIcs));
-
-      const result = await client.getTodayWorkouts();
-
-      expect(result).toHaveLength(1);
-      expect(result[0].name).toBe('Heng Shan');
-      expect(result[0].expected_duration).toBe('1:30:00');
     });
   });
 
@@ -676,7 +670,9 @@ END:VCALENDAR`;
 
         mockFetch.mockResolvedValueOnce(new Response(ics));
 
-        const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
+        // A new client for each feed: a client reuses the feed it just read.
+        const fresh = new TrainerRoadClient({ calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/abc' });
+        const result = await fresh.getPlannedWorkouts('2024-12-16', '2024-12-16');
         expect(result[0].expected_tss).toBe(expected);
       }
     });

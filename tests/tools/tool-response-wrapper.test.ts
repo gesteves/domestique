@@ -39,7 +39,6 @@ vi.mock('../../src/clients/whoop.js', () => ({
 vi.mock('../../src/clients/trainerroad.js', () => ({
   TrainerRoadClient: vi.fn().mockImplementation(function () {
     return {
-      getTodayWorkouts: vi.fn().mockResolvedValue([]),
       getPlannedWorkouts: vi.fn().mockResolvedValue([]),
       getUpcomingWorkouts: vi.fn().mockResolvedValue([]),
     };

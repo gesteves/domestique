@@ -1,8 +1,11 @@
 name: "CI"
 
+# A branch is tested through its pull request, and main on each push (which
+# deploys). Pushing a branch with an open PR used to run the suite twice:
+# once for the push, once for the PR.
 on:
   push:
-    branches: ["*"]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -32,7 +35,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          # The same Node as local development and the Docker image.
+          node-version-file: '.nvmrc'
           cache: 'npm'
 
       # The Pro packages come from private registries (.npmrc). The tokens
