@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  formatDurationLabel,
   formatSleepQuality,
   formatStress,
   formatHydration,
@@ -714,5 +715,19 @@ describe('wellness scale formatters', () => {
     expect(formatStress(4)).toBe('4 - Extreme');
     expect(formatHydration(1)).toBe('1 - Good');
     expect(formatHydration(9)).toBeUndefined();
+  });
+});
+
+describe('formatDurationLabel', () => {
+  it.each([
+    [5, '5s'],
+    [60, '1min'],
+    [90, '1min 30s'],
+    [1200, '20min'],
+    [3600, '1hr'],
+    [5400, '1hr 30min'],
+    [7200, '2hr'],
+  ])('labels %i s as %s', (secs, label) => {
+    expect(formatDurationLabel(secs)).toBe(label);
   });
 });

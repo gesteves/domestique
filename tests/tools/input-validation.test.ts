@@ -51,3 +51,41 @@ describe('ID inputs that end up in Intervals.icu URL paths', () => {
     expect(idIssues).toEqual([]);
   });
 });
+
+describe('tool inputs', () => {
+  const schemas = captureInputSchemas();
+
+  it('reject an argument the tool does not take, so a misnamed one is an error', () => {
+    const result = schemas.get('get_power_curve')!.safeParse({ oldest: '2026-01-01', sports: 'cycling' });
+    expect(result.success).toBe(false);
+    expect(result.success ? [] : result.error.issues.map((i) => i.code)).toContain('unrecognized_keys');
+  });
+
+  it('cap free text, so one oversized value never reaches a tool', () => {
+    const schema = schemas.get('create_workout')!;
+    const base = { sport: 'cycling', scheduled_for: '2026-01-01', structure: 'x' };
+    expect(schema.safeParse(base).success).toBe(true);
+    expect(schema.safeParse({ ...base, structure: 'x'.repeat(4_001) }).success).toBe(false);
+  });
+});
+
+describe('tool annotations', () => {
+  const annotations = new Map<string, Record<string, unknown>>();
+  const server = {
+    registerTool: vi.fn((name: string, config: { annotations: Record<string, unknown> }) => {
+      annotations.set(name, config.annotations);
+    }),
+  };
+  const registry = new ToolRegistry({ intervals: { accessToken: 'k', athleteId: 'i1' } });
+  registry.registerTools(server as unknown as Parameters<typeof registry.registerTools>[0]);
+
+  it('mark every update that overwrites fields as destructive', () => {
+    for (const tool of ['update_workout', 'update_calendar_event', 'update_activity', 'set_workout_intervals']) {
+      expect(annotations.get(tool), tool).toMatchObject({ destructiveHint: true });
+    }
+  });
+
+  it("don't mark log_wellness destructive: it only fills empty fields and adds a note", () => {
+    expect(annotations.get('log_wellness')).toMatchObject({ destructiveHint: false, readOnlyHint: false });
+  });
+});

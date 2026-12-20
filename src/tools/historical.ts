@@ -7,7 +7,7 @@ import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from 
 import { WhoopClient } from '../clients/whoop.js';
 import type { GarminClient } from '../clients/garmin.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
-import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
+import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period, assertRangeWithin, RANGE_LIMITS } from '../utils/tz.js';
 import { enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../utils/training-load.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
@@ -329,6 +329,10 @@ export class HistoricalTools {
         `end the range yesterday at the latest, and use get_todays_summary or get_todays_activities for today's data.`
       );
     }
+    if (startDate > endDate) {
+      throw new ToolInputError(`"oldest" (${startDate}) is after "newest" (${endDate}). Swap them, or move oldest earlier.`);
+    }
+    assertRangeWithin(startDate, endDate, RANGE_LIMITS.activityHistory, params.oldest);
 
     // Fetch Intervals.icu activities and annotations (from both calendars) in parallel.
     // Use skipExpensiveCalls since historical queries can return many activities
@@ -383,7 +387,7 @@ export class HistoricalTools {
   }> {
     // Use athlete's timezone for date parsing
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone, RANGE_LIMITS.dailyWhoop);
     const period = buildPeriod(startDate, endDate);
 
     if (!this.whoop) {
@@ -451,7 +455,7 @@ export class HistoricalTools {
   }): Promise<WellnessTrends> {
     // Use athlete's timezone for date parsing
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone, RANGE_LIMITS.dailyIntervals);
 
     const [trends, summary] = await Promise.all([
       this.intervals.getWellnessTrends(startDate, endDate),
@@ -476,7 +480,7 @@ export class HistoricalTools {
     granularity?: 'day' | 'week';
   }): Promise<TrainingLoadTrends> {
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone, RANGE_LIMITS.dailyIntervals);
     const today = getTodayInTimezone(timezone);
 
     let result: TrainingLoadTrends;
@@ -717,7 +721,9 @@ export class HistoricalTools {
     const timezone = await this.intervals.getAthleteTimezone();
     const { startDate, endDate, curve } = await this.resolveCurveRange(params, timezone, 'power', 'Ride');
 
-    const durations = params.durations || this.DEFAULT_POWER_DURATIONS;
+    // The defaults always, so the summary (and its FTP estimate) survives a
+    // custom list, plus whatever was asked for.
+    const durations = withRequested(this.DEFAULT_POWER_DURATIONS, params.durations);
 
     // Fetch current period data
     const { durations: apiDurations, activities } = await this.intervals.getPowerCurves(
@@ -748,14 +754,32 @@ export class HistoricalTools {
       activity_count: activities.length,
       durations_analyzed: apiDurations.map((d) => formatDurationLabel(d)),
       summary,
+      ...(params.durations?.length
+        ? {
+            bests: params.durations.map((secs) => {
+              const best = bestAt(activities, apiDurations.indexOf(secs), (p) => p.watts, 'highest');
+              return {
+                duration: formatDurationLabel(secs),
+                ...(best
+                  ? {
+                      power: formatPower(best.point.watts),
+                      power_to_weight: withUnit(best.point.watts_per_kg, 'W/kg', 1),
+                      activity_id: best.activity_id,
+                      date: best.date,
+                    }
+                  : {}),
+              };
+            }),
+          }
+        : {}),
       ...(models.length > 0 ? { models } : {}),
       comparison: null,
     };
 
     // If comparison period provided, calculate comparison
-    if (params.compare_to_oldest && params.compare_to_newest) {
-      const compareStart = parseDateStringInTimezone(params.compare_to_oldest, timezone, 'compare_to_oldest');
-      const compareEnd = parseDateStringInTimezone(params.compare_to_newest, timezone, 'compare_to_newest');
+    if (comparisonRange(params)) {
+      const compareStart = parseDateStringInTimezone(params.compare_to_oldest!, timezone, 'compare_to_oldest');
+      const compareEnd = parseDateStringInTimezone(params.compare_to_newest!, timezone, 'compare_to_newest');
 
       const [{ durations: compareDurations, activities: compareActivities }, compareCurve] = await Promise.all([
         this.intervals.getPowerCurves(compareStart, compareEnd, 'Ride', durations),
@@ -1007,7 +1031,7 @@ export class HistoricalTools {
     const defaultDistances = isSwimming
       ? this.DEFAULT_SWIMMING_DISTANCES
       : this.DEFAULT_RUNNING_DISTANCES;
-    const distances = params.distances || defaultDistances;
+    const distances = withRequested(defaultDistances, params.distances);
 
     // Fetch current period data
     const { distances: apiDistances, gap_adjusted, activities } =
@@ -1040,14 +1064,29 @@ export class HistoricalTools {
       activity_count: activities.length,
       distances_analyzed: apiDistances.map((d) => this.formatDistanceLabel(d)),
       summary: this.formatPaceSummary(summary),
+      ...(params.distances?.length
+        ? {
+            bests: params.distances.map((meters) => {
+              // The API may round a distance (1609 m comes back as 1600).
+              const idx = apiDistances.findIndex((d) => Math.abs(d - meters) <= meters * 0.02);
+              const best = bestAt(activities, idx, (p) => p.time_seconds, 'lowest');
+              return {
+                distance: this.formatDistanceLabel(meters),
+                ...(best
+                  ? { time: formatDuration(best.point.time_seconds), pace: best.point.pace, activity_id: best.activity_id, date: best.date }
+                  : {}),
+              };
+            }),
+          }
+        : {}),
       ...(models.length > 0 ? { models } : {}),
       comparison: null,
     };
 
     // If comparison period provided, calculate comparison
-    if (params.compare_to_oldest && params.compare_to_newest) {
-      const compareStart = parseDateStringInTimezone(params.compare_to_oldest, timezone, 'compare_to_oldest');
-      const compareEnd = parseDateStringInTimezone(params.compare_to_newest, timezone, 'compare_to_newest');
+    if (comparisonRange(params)) {
+      const compareStart = parseDateStringInTimezone(params.compare_to_oldest!, timezone, 'compare_to_oldest');
+      const compareEnd = parseDateStringInTimezone(params.compare_to_newest!, timezone, 'compare_to_newest');
 
       const [{ distances: compareDistances, activities: compareActivities }, compareCurve] = await Promise.all([
         this.intervals.getPaceCurves(compareStart, compareEnd, type, distances, params.gap),
@@ -1212,7 +1251,7 @@ export class HistoricalTools {
     const seasonType = params.sport === 'running' ? 'Run' : params.sport === 'swimming' ? 'Swim' : 'Ride';
     const { startDate, endDate, curve } = await this.resolveCurveRange(params, timezone, 'hr', seasonType);
 
-    const durations = params.durations || this.DEFAULT_HR_DURATIONS;
+    const durations = withRequested(this.DEFAULT_HR_DURATIONS, params.durations);
 
     // Map sport name to Intervals.icu type
     let type: string | undefined;
@@ -1220,10 +1259,12 @@ export class HistoricalTools {
     else if (params.sport === 'running') type = 'Run';
     else if (params.sport === 'swimming') type = 'Swim';
 
-    // Fetch current period data, and (for one sport) the full curve for the view
+    // Fetch current period data, and (for one sport) the full curve for the
+    // view. Across all sports there's no one curve: a season's curve was read
+    // for rides (to find the season's dates), so it isn't used for the view.
     const [{ durations: apiDurations, activities }, hrCurve] = await Promise.all([
       this.intervals.getHRCurves(startDate, endDate, type, durations),
-      curve ?? (type ? this.fetchAthleteCurve('hr', startDate, endDate, type) : Promise.resolve(null)),
+      type ? (curve ?? this.fetchAthleteCurve('hr', startDate, endDate, type)) : Promise.resolve(null),
     ]);
 
     // Calculate summary for key durations
@@ -1236,13 +1277,24 @@ export class HistoricalTools {
       activity_count: activities.length,
       durations_analyzed: apiDurations.map((d) => formatDurationLabel(d)),
       summary,
+      ...(params.durations?.length
+        ? {
+            bests: params.durations.map((secs) => {
+              const best = bestAt(activities, apiDurations.indexOf(secs), (p) => p.bpm, 'highest');
+              return {
+                duration: formatDurationLabel(secs),
+                ...(best ? { hr: formatHR(best.point.bpm), activity_id: best.activity_id, date: best.date } : {}),
+              };
+            }),
+          }
+        : {}),
       comparison: null,
     };
 
     // If comparison period provided, calculate comparison
-    if (params.compare_to_oldest && params.compare_to_newest) {
-      const compareStart = parseDateStringInTimezone(params.compare_to_oldest, timezone, 'compare_to_oldest');
-      const compareEnd = parseDateStringInTimezone(params.compare_to_newest, timezone, 'compare_to_newest');
+    if (comparisonRange(params)) {
+      const compareStart = parseDateStringInTimezone(params.compare_to_oldest!, timezone, 'compare_to_oldest');
+      const compareEnd = parseDateStringInTimezone(params.compare_to_newest!, timezone, 'compare_to_newest');
 
       const [{ durations: compareDurations, activities: compareActivities }, compareCurve] = await Promise.all([
         this.intervals.getHRCurves(compareStart, compareEnd, type, durations),
@@ -1391,7 +1443,7 @@ export class HistoricalTools {
     const kind = params.period;
     const timezone = await this.intervals.getAthleteTimezone();
     const today = getTodayInTimezone(timezone);
-    const anchor = parseDateStringInTimezone(params.date ?? 'today', timezone, 'oldest');
+    const anchor = parseDateStringInTimezone(params.date ?? 'today', timezone, 'date');
     const { start, end } = periodRange(kind, anchor);
     const hasPast = start <= today;
     const completedEnd = end < today ? end : today;
@@ -1582,7 +1634,7 @@ export class HistoricalTools {
    */
   async getActivityTotals(params: GetActivityTotalsInput): Promise<ActivityTotalsResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone, RANGE_LIMITS.totals);
 
     // Fetch activities with skipExpensiveCalls to avoid per-activity API calls
     // but still get normalized zone data with proper names
@@ -1974,4 +2026,43 @@ export class HistoricalTools {
       }));
   }
 
+}
+
+/** A curve's default points plus the requested ones, in order, without repeats. */
+function withRequested(defaults: number[], requested: number[] | undefined): number[] {
+  return [...new Set([...defaults, ...(requested ?? [])])].sort((a, b) => a - b);
+}
+
+/**
+ * The best point at one index of the activities' curves, and whose it is:
+ * the highest (power, HR) or lowest (time) positive value. Null when no
+ * activity reached that point, or the index is -1.
+ */
+function bestAt<P>(
+  activities: Array<{ activity_id: string; date: string; curve: Array<P | undefined> }>,
+  idx: number,
+  value: (point: P) => number,
+  want: 'highest' | 'lowest'
+): { point: P; activity_id: string; date: string } | null {
+  if (idx < 0) return null;
+  let best: { point: P; activity_id: string; date: string } | null = null;
+  for (const activity of activities) {
+    const point = activity.curve[idx];
+    if (!point || !(value(point) > 0)) continue;
+    if (!best || (want === 'highest' ? value(point) > value(best.point) : value(point) < value(best.point))) {
+      best = { point, activity_id: activity.activity_id, date: activity.date };
+    }
+  }
+  return best;
+}
+
+/**
+ * Whether a curve tool was asked to compare: both ends of the earlier period,
+ * or neither. One alone is an error, not a silently skipped comparison.
+ */
+function comparisonRange(params: { compare_to_oldest?: string; compare_to_newest?: string }): boolean {
+  if (!params.compare_to_oldest !== !params.compare_to_newest) {
+    throw new ToolInputError('Pass both compare_to_oldest and compare_to_newest to compare with an earlier period, or neither.');
+  }
+  return Boolean(params.compare_to_oldest);
 }

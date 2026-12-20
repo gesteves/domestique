@@ -48,32 +48,32 @@ const periodField = PeriodZ.describe('Date range the response covers');
 const HRZoneZ = z.object({
   name: z.string().optional().describe('Zone name (e.g., "Recovery", "Endurance", "Threshold")'),
   low_hr: z.string().optional().describe('Lower bound of the heart rate range for this zone'),
-  high_hr: z.string().nullable().optional().describe('Upper bound of the heart rate range. Null for the top zone (no upper bound)'),
+  high_hr: z.string().nullable().optional().describe('Upper bound of the heart rate range. Absent for the top zone (no upper bound)'),
   time_in_zone: z.string().optional().describe('Total time spent in this zone'),
 }).passthrough();
 
 const PowerZoneZ = z.object({
   name: z.string().optional().describe('Zone name (e.g., "Recovery", "Endurance", "Sweet Spot", "VO2 Max")'),
   low_pct: z.string().optional().describe('Lower bound of the zone, as a percentage of FTP'),
-  high_pct: z.string().nullable().optional().describe('Upper bound of the zone as a percentage of FTP. Null for the top zone (no upper bound)'),
+  high_pct: z.string().nullable().optional().describe('Upper bound of the zone as a percentage of FTP. Absent for the top zone (no upper bound)'),
   low_power: z.string().optional().describe('Lower bound of the zone in absolute power'),
-  high_power: z.string().nullable().optional().describe('Upper bound of the zone in absolute power. Null for the top zone (no upper bound)'),
+  high_power: z.string().nullable().optional().describe('Upper bound of the zone in absolute power. Absent for the top zone (no upper bound)'),
   time_in_zone: z.string().optional().describe('Total time spent in this zone'),
 }).passthrough();
 
 const PaceZoneZ = z.object({
   name: z.string().optional().describe('Zone name (e.g., "Easy", "Marathon", "Threshold", "Interval")'),
   low_pct: z.string().optional().describe('Lower bound of the zone, as a percentage of threshold pace'),
-  high_pct: z.string().nullable().optional().describe('Upper bound of the zone as a percentage of threshold pace. Null for the top zone (no upper bound)'),
-  slow_pace: z.string().nullable().optional().describe('Slower edge of the zone (longer time per unit distance). Null for the slowest zone (no lower bound)'),
-  fast_pace: z.string().nullable().optional().describe('Faster edge of the zone (shorter time per unit distance). Null for the fastest zone (no upper bound)'),
+  high_pct: z.string().nullable().optional().describe('Upper bound of the zone as a percentage of threshold pace. Absent for the top zone (no upper bound)'),
+  slow_pace: z.string().nullable().optional().describe('Slower edge of the zone (longer time per unit distance). Absent for the slowest zone (no lower bound)'),
+  fast_pace: z.string().nullable().optional().describe('Faster edge of the zone (shorter time per unit distance). Absent for the fastest zone (no upper bound)'),
   time_in_zone: z.string().optional().describe('Total time spent in this zone'),
 }).passthrough();
 
 const HeatZoneZ = z.object({
   name: z.string().optional().describe('Zone name (e.g., "No Heat Strain", "Moderate Heat Strain", "High Heat Strain", "Extremely High Heat Strain")'),
   low_heat_strain_index: z.number().optional().describe('Lower bound of the Heat Strain Index range for this zone'),
-  high_heat_strain_index: z.number().nullable().optional().describe('Upper bound of the Heat Strain Index range. Null for the top zone (no upper bound)'),
+  high_heat_strain_index: z.number().nullable().optional().describe('Upper bound of the Heat Strain Index range. Absent for the top zone (no upper bound)'),
   time_in_zone: z.string().optional().describe('Total time spent in this zone'),
 }).passthrough();
 
@@ -370,11 +370,11 @@ const WorkoutSummaryZ = z.object({
   notes: z.array(WorkoutNoteZ).optional().describe('Notes/messages left by the athlete or others (e.g., a coach) for this activity'),
 
   // Whoop match data — present in summary too because matching is cheap and high-signal
-  whoop: WhoopMatchedDataZ.nullable().optional().describe('Matched Whoop activity data. Null when Whoop is not configured or no match was found'),
+  whoop: WhoopMatchedDataZ.nullable().optional().describe('Matched Whoop activity data. Absent when Whoop is not configured or no match was found'),
   whoop_unavailable: z.boolean().optional().describe('True when the Whoop fetch failed for this date range; absence does not mean no Whoop activity'),
 
   // Garmin match data — Training Effect in every view; stamina and running impact in single-workout views
-  garmin: GarminMatchedDataZ.nullable().optional().describe('Matched Garmin Connect activity data. Absent when Garmin is not connected; null when no match was found'),
+  garmin: GarminMatchedDataZ.nullable().optional().describe('Matched Garmin Connect activity data. Absent when Garmin is not connected or no match was found'),
   garmin_unavailable: z.boolean().optional().describe('True when the Garmin fetch failed for this date range; absence does not mean no Garmin activity'),
 }).passthrough();
 
@@ -637,7 +637,7 @@ const PlannedWorkoutZ = z.object({
   source: z.string().optional().describe("Calendar source: stride, trainerroad, intervals.icu, or zwift. Stride sessions are the athlete's Stride plan: move, change or delete them in Stride (with Stride's own tools when connected), not with update_workout / delete_workout"),
   tags: z.array(z.string()).optional().describe('Tags associated with this workout (e.g., "domestique" for tracking)'),
   external_id: z.string().optional().describe('External ID linking to source (e.g., TrainerRoad UID)'),
-  steps: z.array(PlannedStepOrGroupZ).optional().describe("The prescribed steps, in order, when the plan has them (today's Stride sessions). Identical consecutive steps are grouped with a repeat count"),
+  steps: z.array(PlannedStepOrGroupZ).optional().describe("The prescribed steps, in order, when the plan has them: Stride sessions in the first two weeks of the range. Identical consecutive steps are grouped with a repeat count"),
   also_planned_in: z.array(z.object({
     source: z.string().describe('The other calendar: trainerroad or intervals.icu'),
     id: z.string().describe("The copy's ID in that calendar"),
@@ -669,10 +669,12 @@ const TrainingPhaseZ = z.object({
 const trainingPhaseField = TrainingPhaseZ.nullable().optional().describe('Active TrainerRoad training phase as of the queried date, with computed week / weeks_remaining. Use to interpret the intent of the current block when judging workouts and recovery');
 
 const RaceZ = z.object({
+  id: z.string().optional().describe('Intervals.icu event ID, for update_calendar_event and delete_calendar_event. Only races from Intervals.icu have one; change Stride and TrainerRoad races in those apps'),
   scheduled_for: z.string().optional().describe("Scheduled date and start time in the user's local timezone. A date with no time means the start time has not been set"),
   name: z.string().optional().describe('Name of the race'),
   description: z.string().optional().describe('Description of the race, if available'),
   sport: z.string().optional().describe('Sport of the race'),
+  priority: z.enum(['A', 'B', 'C']).optional().describe('A, B or C race priority, when the source states one'),
 }).passthrough();
 
 // ============================================
@@ -952,7 +954,7 @@ const LocationForecastZ = z.object({
   longitude: z.number().optional().describe('Location longitude'),
   elevation: z.string().optional().describe('Elevation at the location'),
   forecast_date: z.string().optional().describe("The date this forecast is for, in the location's timezone"),
-  current_conditions: CurrentWeatherZ.nullable().optional().describe('Current conditions at the location. Only present when the forecast date is today; null if no current data is available'),
+  current_conditions: CurrentWeatherZ.nullable().optional().describe('Current conditions at the location. Only present when the forecast date is today and current data is available'),
   daily_summary: DailySummaryZ.optional().describe('Daily forecast summary for the date (high/low temps, conditions, precipitation, wind)'),
   hourly_forecast: z.array(HourlyForecastZ).optional().describe("Hourly forecast for the forecast date in the location's timezone — remaining hours of the day when the date is today, all 24 hours otherwise"),
   alerts: z.array(WeatherAlertZ).optional().describe('Active weather alerts whose effective window overlaps the forecast date, sorted with the most severe first'),
@@ -1008,9 +1010,9 @@ const PerSportSettingsZ = z.object({
 }).passthrough();
 
 export const sportSettingsOutputSchema = {
-  cycling: PerSportSettingsZ.nullable().optional().describe('Cycling settings. Present when "cycling" was requested (or when no sports filter was supplied); null if the athlete has no cycling settings configured'),
-  running: PerSportSettingsZ.nullable().optional().describe('Running settings. Present when "running" was requested (or when no sports filter was supplied); null if the athlete has no running settings configured'),
-  swimming: PerSportSettingsZ.nullable().optional().describe('Swimming settings. Present when "swimming" was requested (or when no sports filter was supplied); null if the athlete has no swimming settings configured'),
+  cycling: PerSportSettingsZ.nullable().optional().describe('Cycling settings. Present when "cycling" was requested (or when no sports filter was supplied); absent if the athlete has no cycling settings configured'),
+  running: PerSportSettingsZ.nullable().optional().describe('Running settings. Present when "running" was requested (or when no sports filter was supplied); absent if the athlete has no running settings configured'),
+  swimming: PerSportSettingsZ.nullable().optional().describe('Swimming settings. Present when "swimming" was requested (or when no sports filter was supplied); absent if the athlete has no swimming settings configured'),
 } as const;
 
 export const strainHistoryOutputSchema = {
@@ -1183,6 +1185,7 @@ export const upcomingActivitiesOutputSchema = {
   training_phase: trainingPhaseField,
   unavailable_sources: unavailableSourcesField,
   weekly_targets: z.array(z.object({
+    id: z.string().optional().describe('Intervals.icu event ID, for update_calendar_event and delete_calendar_event'),
     week_start: z.string().describe('First day of the week the target is for'),
     name: z.string().optional().describe('Target name'),
     sport: z.string().optional().describe('Sport the target applies to'),
@@ -1236,6 +1239,7 @@ export const powerCurveOutputSchema = {
   activity_count: z.number().optional().describe('Number of activities analyzed'),
   durations_analyzed: z.array(z.string()).optional().describe('Human-readable list of durations analyzed (e.g., ["5s", "1min", "5min", "20min"])'),
   summary: PowerCurveSummaryZ.optional().describe('Best power output at key durations'),
+  bests: z.array(PowerBestZ.extend({ duration: z.string().optional().describe('The duration asked for') })).optional().describe('Best power at each duration passed in `durations`, in that order; a duration nobody reached has no power'),
   models: z.array(z.object({
     model: z.string().describe('Power-duration model Intervals.icu fitted'),
     critical_power: z.string().optional().describe('Critical power (CP) from the model'),
@@ -1259,6 +1263,7 @@ export const paceCurveOutputSchema = {
   activity_count: z.number().optional().describe('Number of activities analyzed'),
   distances_analyzed: z.array(z.string()).optional().describe('Human-readable list of distances analyzed (e.g., ["400m", "1km", "5km"])'),
   summary: PaceCurveSummaryZ.optional().describe('Best times at key distances'),
+  bests: z.array(PaceBestZ.extend({ distance: z.string().optional().describe('The distance asked for') })).optional().describe('Best time at each distance passed in `distances`, in that order; a distance nobody covered has no time'),
   models: z.array(z.object({
     model: z.string().describe('Model Intervals.icu fitted'),
     critical_pace: z.string().describe('Critical speed from the model, as a pace'),
@@ -1276,10 +1281,11 @@ export const paceCurveOutputSchema = {
 export const hrCurveOutputSchema = {
   period: periodField,
   season: z.enum(['current', 'previous']).optional().describe("Set when the range is the athlete's current or previous season, as defined in Intervals.icu"),
-  sport: z.string().nullable().optional().describe('Sport type analyzed (or null for all sports)'),
+  sport: z.string().nullable().optional().describe('Sport type analyzed; absent for all sports'),
   activity_count: z.number().optional().describe('Number of activities analyzed'),
   durations_analyzed: z.array(z.string()).optional().describe('Human-readable list of durations analyzed'),
   summary: HRCurveSummaryZ.optional().describe('Maximum sustained HR at key durations'),
+  bests: z.array(HRBestZ.extend({ duration: z.string().optional().describe('The duration asked for') })).optional().describe('Maximum sustained HR at each duration passed in `durations`, in that order'),
   comparison: z.object({
     previous_period: PeriodZ.optional().describe('Date range of the comparison period'),
     previous_activity_count: z.number().optional(),

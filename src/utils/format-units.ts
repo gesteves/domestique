@@ -232,13 +232,16 @@ export function formatLargeDuration(seconds: number): string {
  * @returns Formatted string like "5s", "1min", or "1hr"
  */
 export function formatDurationLabel(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) {
-    const mins = Math.floor(seconds / 60);
-    return `${mins}min`;
+  const total = Math.round(seconds);
+  if (total < 60) return `${total}s`;
+  if (total < 3600) {
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return secs ? `${mins}min ${secs}s` : `${mins}min`;
   }
-  const hours = Math.floor(seconds / 3600);
-  return `${hours}hr`;
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  return mins ? `${hours}hr ${mins}min` : `${hours}hr`;
 }
 
 // ──────────────────────────────────────────────────────────────────────────

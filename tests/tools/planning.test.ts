@@ -95,6 +95,30 @@ describe('PlanningTools', () => {
       },
     ];
 
+    it("gives Stride sessions in the first two weeks their steps, like today's tools", async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([]);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue([]);
+      const steps = [{ label: 'Easy', duration: '0:30:00', target: 'Zone 2' }];
+      const stride = {
+        getPlannedWorkouts: vi.fn(async () => [
+          { id: 'act_1', scheduled_for: '2024-12-15T09:00:00Z', name: 'Easy spin', source: 'stride' },
+          { id: 'act_2', scheduled_for: '2025-01-10T09:00:00Z', name: 'Later', source: 'stride' },
+        ]),
+        getPlannedSteps: vi.fn(async () => steps),
+        getAnnotations: vi.fn(async () => []),
+        getRaces: vi.fn(async () => []),
+      };
+      const withStride = new PlanningTools(mockIntervalsClient, mockTrainerRoadClient, stride as never);
+
+      const result = await withStride.getUpcomingActivities({ oldest: '2024-12-15', newest: '2025-01-15' });
+
+      expect(result.workouts.map((w) => [w.id, 'steps' in w])).toEqual([
+        ['act_1', true],
+        ['act_2', false],
+      ]);
+      expect(stride.getPlannedSteps).toHaveBeenCalledTimes(1);
+    });
+
     it('names the calendars that failed, so an empty list is not read as nothing planned', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trainerroadWorkouts);
       vi.mocked(mockIntervalsClient.getPlannedEvents).mockRejectedValue(new Error('ICU down'));

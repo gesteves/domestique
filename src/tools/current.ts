@@ -12,9 +12,9 @@ import { GoogleElevationClient } from '../clients/google-elevation.js';
 import { GoogleGeocodingClient } from '../clients/google-geocoding.js';
 import { GoogleTimezoneClient } from '../clients/google-timezone.js';
 import { fromZonedTime } from 'date-fns-tz';
-import { parseDateRangeInTimezone, getTodayInTimezone, parseDateStringInTimezone, addDaysToYMD, buildPeriod, type Period } from '../utils/tz.js';
+import { parseDateRangeInTimezone, getTodayInTimezone, parseDateStringInTimezone, addDaysToYMD, buildPeriod, type Period, RANGE_LIMITS } from '../utils/tz.js';
 import { getCurrentTimeInTimezone } from '../utils/date-formatting.js';
-import { DOMESTIQUE_TAG, enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, withZoneTimesOnly } from '../utils/workout-utils.js';
+import { DOMESTIQUE_TAG, enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, withStrideSteps, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
@@ -457,7 +457,7 @@ export class CurrentTools {
   async getStrainHistory(params: GetStrainHistoryInput): Promise<{ period: Period; strain: StrainData[] }> {
     // Use athlete's timezone for date parsing
     const timezone = await this.intervals.getAthleteTimezone();
-    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone);
+    const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone, RANGE_LIMITS.dailyWhoop);
     const period = buildPeriod(startDate, endDate);
 
     if (!this.whoop) {
@@ -492,30 +492,9 @@ export class CurrentTools {
 
     return {
       current_time: currentDateTime,
-      workouts: await this.withStrideSteps(workouts),
+      workouts: await withStrideSteps(this.stride, workouts),
       ...(unavailable_sources.length > 0 ? { unavailable_sources } : {}),
     };
-  }
-
-  /**
-   * Add the prescribed steps to today's Stride sessions. Best effort: a
-   * session whose workout can't be read is returned without them.
-   */
-  private async withStrideSteps(workouts: PlannedWorkout[]): Promise<PlannedWorkout[]> {
-    const stride = this.stride;
-    if (!stride) return workouts;
-    return Promise.all(
-      workouts.map(async (workout) => {
-        if (workout.source !== 'stride') return workout;
-        try {
-          const steps = await stride.getPlannedSteps(workout.id);
-          return steps ? { ...workout, steps } : workout;
-        } catch (e) {
-          logWarn('CurrentTools', `Error fetching the steps of Stride session ${workout.id}`, e);
-          return workout;
-        }
-      })
-    );
   }
 
   /**

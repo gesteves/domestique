@@ -154,7 +154,8 @@ export function parseDateStringInTimezone(
 export function parseDateRangeInTimezone(
   oldest: string,
   newest: string | undefined,
-  timezone: string
+  timezone: string,
+  limit?: RangeLimit
 ): { startDate: string; endDate: string } {
   // These ranges look back (newest defaults to today), so a date without a
   // year means the one that has passed.
@@ -169,7 +170,27 @@ export function parseDateRangeInTimezone(
       `"oldest" (${startDate}) is after "newest" (${endDate}). Swap them, or move oldest earlier.`
     );
   }
+  if (limit) assertRangeWithin(startDate, endDate, limit, oldest);
   return { startDate, endDate };
+}
+
+/** The longest range a tool takes in one call, and what to suggest instead. */
+export interface RangeLimit {
+  maxDays: number;
+  /** What to do instead, e.g. "Split it into shorter ranges." */
+  instead: string;
+}
+
+/** Throw when a range is longer than a tool takes in one call. */
+export function assertRangeWithin(startDate: string, endDate: string, limit: RangeLimit, oldest = startDate): void {
+  const { days } = buildPeriod(startDate, endDate);
+  if (days > limit.maxDays) {
+    throw new DateParseError(
+      oldest,
+      'oldest',
+      `That range is ${days} days; this tool covers at most ${limit.maxDays} per call. ${limit.instead}`
+    );
+  }
 }
 
 /** Whether a YYYY-MM-DD string names a real calendar day (not 2026-02-31). */
@@ -208,3 +229,18 @@ function tryParseOffset(input: string, todayYMD: string): string | null {
   if ((m = s.match(/^in\s+(\d+)\s+months?$/))) return addMonthsToYMD(todayYMD, parseInt(m[1], 10));
   return null;
 }
+
+/**
+ * The longest range each date-range tool takes in one call, so one call can't
+ * pull years of data. Activity history normalizes every activity in full;
+ * Whoop is read in pages; totals come back as sums, so they reach furthest.
+ */
+export const RANGE_LIMITS = {
+  activityHistory: {
+    maxDays: 186,
+    instead: 'Split it into shorter ranges, or use get_activity_totals (with group_by) for long-range volume.',
+  },
+  dailyWhoop: { maxDays: 366, instead: 'Split it into ranges of a year or less.' },
+  dailyIntervals: { maxDays: 731, instead: 'Split it into ranges of two years or less.' },
+  totals: { maxDays: 1827, instead: 'Split it into ranges of five years or less.' },
+} as const satisfies Record<string, RangeLimit>;
