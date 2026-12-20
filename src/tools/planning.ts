@@ -665,8 +665,8 @@ export class PlanningTools {
 
   /**
    * Create a calendar entry in Intervals.icu: sick, injured, holiday, note,
-   * season start, weekly target or race. Tagged 'domestique' so the
-   * calendar-event update/delete tools can identify it later.
+   * season start, weekly target or race. Not tagged 'domestique', unlike
+   * workouts: the calendar shows the tag, and its UI can't remove it from notes.
    */
   async createCalendarEvent(input: CreateCalendarEventInput): Promise<CalendarEventResponse> {
     const { category: kind, start_date, end_date, name, description, ...options } = input;
@@ -701,7 +701,6 @@ export class PlanningTools {
       category: apiCategory,
       start_date_local: `${startDate}T00:00:00`,
       end_date_local: sendEnd ? eventEndForLastDay(sendEnd) : undefined,
-      tags: [DOMESTIQUE_TAG],
     });
 
     const details = eventDetails({ ...payload, category: apiCategory });
@@ -794,7 +793,8 @@ export class PlanningTools {
       throw new ToolInputError('No fields provided to update. Specify at least one field to change.');
     }
 
-    updatePayload.tags = existingEvent.tags;
+    // Calendar entries used to be tagged 'domestique'; drop it, and keep the rest.
+    updatePayload.tags = existingEvent.tags?.filter((tag) => tag !== DOMESTIQUE_TAG);
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
     const finalCategory = ((updatePayload.category as string | undefined) ?? existingEvent.category) as CalendarApiCategory;

@@ -709,7 +709,7 @@ export class ToolRegistry {
 - \`season_start\`: anchors a new training season.
 - \`weekly_target\`: a load, time and/or distance target for the week containing \`start_date\` (moved to its Monday), optionally for one \`sport\`.
 - \`race\`: a single-day race with \`priority\` (A, B, C) and \`sport\`, plus optional \`distance\`, \`duration_minutes\`, \`load\` and \`carbs_per_hour\`.
-Options for other categories are refused. Only enter values the athlete gave. Entries are tagged \`domestique\` (not visible in the Intervals.icu UI), which is what the matching update and delete tools check. Plan workouts with create_workout instead.`,
+Options for other categories are refused. Only enter values the athlete gave. Plan workouts with create_workout instead.`,
       inputSchema: {
         category: z.enum(CALENDAR_EVENT_KINDS).describe('Kind of calendar entry'),
         start_date: z.string().describe('Start date (YYYY-MM-DD or relative like "today", "next Saturday")'),
