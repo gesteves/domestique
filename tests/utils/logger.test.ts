@@ -15,6 +15,15 @@ describe('Logger', () => {
     vi.restoreAllMocks();
   });
 
+  it('reports from every copy of the module once one has started Bugsnag, as Next.js bundles load them', async () => {
+    const notify = vi.fn();
+    _setBugsnagClientForTesting({ notify });
+    vi.resetModules();
+    const other = await import('../../src/utils/logger.js');
+    other.logError('Settings', 'Saving failed', new Error('boom'));
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
   describe('redactUrl', () => {
     it('redacts credential query parameters', () => {
       const out = redactUrl('https://weather.googleapis.com/v1/forecast/days:lookup?location.latitude=1&key=AIzaSECRET&token=abc');

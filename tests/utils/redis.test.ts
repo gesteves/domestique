@@ -28,9 +28,15 @@ vi.mock('redis', () => ({
   createClient: vi.fn(() => mockRedisClient),
 }));
 
+/** The process-wide client in src/utils/redis.ts, which outlives vi.resetModules(). */
+const forgetClient = () => {
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('domestique.redis')];
+};
+
 describe('Redis utilities', () => {
   beforeEach(() => {
     vi.resetModules();
+    forgetClient();
     vi.clearAllMocks();
     mockRedisClient.isOpen = true;
     mockRedisClient.isReady = true;
@@ -41,6 +47,16 @@ describe('Redis utilities', () => {
   });
 
   describe('getRedisClient', () => {
+    it('shares one client between copies of the module, as Next.js bundles load them', async () => {
+      process.env.REDIS_URL = 'redis://localhost:6379';
+      const first = await (await import('../../src/utils/redis.js')).getRedisClient();
+      vi.resetModules();
+      const second = await (await import('../../src/utils/redis.js')).getRedisClient();
+      expect(second).toBe(first);
+      const { createClient } = await import('redis');
+      expect(createClient).toHaveBeenCalledTimes(1);
+    });
+
     it('should return null when REDIS_URL is not set', async () => {
       delete process.env.REDIS_URL;
       const { getRedisClient } = await import('../../src/utils/redis.js');
@@ -416,6 +432,7 @@ describe('Redis utilities', () => {
     it('storeWhoopTokens returns success:false instead of throwing when Redis is unreachable', async () => {
       process.env.REDIS_URL = 'redis://localhost:6379';
       vi.resetModules();
+      forgetClient();
       const { createClient } = await import('redis');
       vi.mocked(createClient).mockImplementationOnce(() => ({
         ...mockRedisClient,
@@ -440,6 +457,7 @@ describe('Redis utilities', () => {
     it('fails fast instead of hanging while Redis is down', async () => {
       process.env.REDIS_URL = 'redis://localhost:6379';
       vi.resetModules();
+      forgetClient();
       const { createClient } = await import('redis');
       vi.mocked(createClient).mockImplementationOnce(() => ({
         ...mockRedisClient,
@@ -467,6 +485,7 @@ describe('Redis utilities', () => {
     it('returns the client once it becomes ready while the caller waits', async () => {
       process.env.REDIS_URL = 'redis://localhost:6379';
       vi.resetModules();
+      forgetClient();
       const { createClient } = await import('redis');
       let fireReady: () => void = () => {};
       const client = {

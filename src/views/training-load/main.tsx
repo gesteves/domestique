@@ -1,5 +1,5 @@
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { mountView } from '../shared/mount.js';
 import { useView, callTool } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
@@ -51,7 +51,7 @@ const RANGES: Choice<Range>[] = [
 
 const DISPLAY_MODES = ['inline', 'fullscreen'] as const;
 
-function TrainingLoadView() {
+export function TrainingLoadView() {
   const view = useView<Input, Output>('training load', [...DISPLAY_MODES]);
   const [data, setData] = useState<Output | null>(null);
   const [range, setRange] = useState<Range | null>(null);
@@ -66,6 +66,8 @@ function TrainingLoadView() {
   const loaded = useRef(new Map<Range, Output>());
 
   const fetchingDaily = useRef(false);
+  // The latest range asked for: a slower answer for an earlier pick is dropped.
+  const latest = useRef(0);
 
   useEffect(() => {
     if (!view.output) return;
@@ -84,15 +86,18 @@ function TrainingLoadView() {
     }
     if (!view.app || fetchingDaily.current) return;
     fetchingDaily.current = true;
+    const request = latest.current;
     const { start_date, end_date } = view.output.period;
     callTool<Output>(view.app, 'get_training_load_trends', { oldest: start_date, newest: end_date })
       .then(({ output: dailyOutput }) => {
         if (!loaded.current.has(initial)) loaded.current.set(initial, dailyOutput);
-        setData(dailyOutput);
+        // Unless another range was picked while this loaded.
+        if (request === latest.current) setData(dailyOutput);
       })
       .catch((e: Error) => {
         // Better weekly points than no chart.
         loaded.current.set(initial, output);
+        if (request !== latest.current) return;
         setData(output);
         setError(e.message);
       });
@@ -100,12 +105,14 @@ function TrainingLoadView() {
 
   const load = (next: Range) => {
     if (!view.app) return;
+    const request = ++latest.current;
     setRange(next);
     setError(null);
     setHover(null);
     const kept = loaded.current.get(next);
     if (kept) {
       setData(kept);
+      setLoading(false);
       return;
     }
     if (next === 'custom') return;
@@ -114,10 +121,14 @@ function TrainingLoadView() {
     callTool<Output>(view.app, 'get_training_load_trends', { oldest: `${Number(next) - 1} days ago`, ...future })
       .then(({ output }) => {
         loaded.current.set(next, output);
-        setData(output);
+        if (request === latest.current) setData(output);
       })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e: Error) => {
+        if (request === latest.current) setError(e.message);
+      })
+      .finally(() => {
+        if (request === latest.current) setLoading(false);
+      });
   };
 
   const fullscreen = view.displayMode === 'fullscreen';
@@ -314,6 +325,10 @@ function TrainingLoad({
         <LoadTable points={points} weekly={weekly} />
       ) : (
         <div style={{ opacity: loading ? 0.5 : 1, transition: 'opacity 150ms' }}>
+          {/* The chart's numbers, for screen readers, where the table toggle (fullscreen only) isn't. */}
+          <div className="visually-hidden">
+            <LoadTable points={points} weekly={weekly} />
+          </div>
           <div className="panel-label">
             <span>
               <i className="swatch" style={{ color: METRICS.fitness.color }} /> Fitness
@@ -507,11 +522,6 @@ function LoadingView({ mode }: { mode: 'inline' | 'fullscreen' | 'pip' }) {
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <TrainingLoadView />
-  </StrictMode>
-);
 
 /** "Sep 14 to Dec 12", with years once the range crosses one. */
 function rangeLabel(start: number, end: number): string {
@@ -519,3 +529,5 @@ function rangeLabel(start: number, end: number): string {
   const y1 = new Date(end).getUTCFullYear();
   return y0 === y1 ? `${shortDay(start)} to ${shortDay(end)}` : `${shortDay(start)}, ${y0} to ${shortDay(end)}, ${y1}`;
 }
+
+mountView(TrainingLoadView);

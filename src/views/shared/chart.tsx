@@ -27,6 +27,8 @@ export interface Series {
   comparison?: boolean;
   /** Fill down to the baseline, faintly, under the line. */
   fill?: boolean;
+  /** The values' unit, for the spoken readout (formatY gives bare numbers). */
+  unit?: string;
 }
 
 export interface LineChartProps {
@@ -114,6 +116,8 @@ export function LineChart(props: LineChartProps) {
   const drag = useRef<number | null>(null);
   // Charts that share a crosshair show the tooltip only on the one under the pointer.
   const [owner, setOwner] = useState(false);
+  // Stepping with the arrow keys: the point reached is read out.
+  const [keyboard, setKeyboard] = useState(false);
   const [dragging, setDragging] = useState<[number, number] | null>(null);
 
   const margin = { ...MARGIN, top: MARGIN.top + topSpace, bottom: showXAxis ? MARGIN.bottom : 4 };
@@ -153,12 +157,15 @@ export function LineChart(props: LineChartProps) {
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     setOwner(true);
+    setKeyboard(false);
     const i = indexAt(event.clientX);
     onHover(i);
     if (drag.current != null && i != null) setDragging([Math.min(drag.current, i), Math.max(drag.current, i)]);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!onSelect || event.button !== 0) return;
+    // Keep the drag when the pointer leaves the chart, and end it on release anywhere.
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     drag.current = indexAt(event.clientX);
   };
   const onPointerUp = () => {
@@ -171,6 +178,7 @@ export function LineChart(props: LineChartProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (x.length === 0) return;
     setOwner(true);
+    setKeyboard(true);
     const step = event.shiftKey ? Math.max(1, Math.round(x.length / 10)) : 1;
     if (event.key === 'ArrowRight') onHover(Math.min(x.length - 1, (hover ?? -1) + step));
     else if (event.key === 'ArrowLeft') onHover(Math.max(0, (hover ?? x.length) - step));
@@ -190,14 +198,26 @@ export function LineChart(props: LineChartProps) {
   );
   const hoverX = hover != null && x[hover] != null ? scales.x(x[hover]) : null;
   const shownSelection = dragging ? ([x[dragging[0]], x[dragging[1]]] as [number, number]) : selection;
+  const readout =
+    keyboard && hover != null && x[hover] != null
+      ? `${formatX(x[hover])}: ${[...series]
+          // The period shown first, then any comparison.
+          .sort((a, b) => Number(!!a.comparison) - Number(!!b.comparison))
+          .map((s) => {
+            const v = s.values[hover];
+            return `${s.label} ${v == null ? 'no value' : `${formatY(v)}${s.unit ? ` ${s.unit}` : ''}`}`;
+          })
+          .join(', ')}`
+      : '';
 
   return (
     <div
       ref={ref}
       className="chart"
       tabIndex={0}
-      role="img"
-      aria-label={label}
+      role="group"
+      aria-roledescription="chart"
+      aria-label={`${label} Use the arrow keys to read the values.`}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
         setOwner(false);
@@ -209,6 +229,7 @@ export function LineChart(props: LineChartProps) {
       onKeyDown={onKeyDown}
       onBlur={() => {
         setOwner(false);
+        setKeyboard(false);
         onHover(null);
       }}
     >
@@ -263,6 +284,9 @@ export function LineChart(props: LineChartProps) {
           </g>
         </svg>
       )}
+      <div className="visually-hidden" aria-live="polite">
+        {readout}
+      </div>
       {owner && hover != null && tooltip && hoverX != null && (
         <Tooltip anchor={hoverX + margin.left} width={width}>
           {tooltip(hover)}

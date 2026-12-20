@@ -8,7 +8,13 @@ const CONNECT_TIMEOUT_MS = 5000;
 /** Longest pause between reconnection attempts. */
 const MAX_RECONNECT_DELAY_MS = 5000;
 
-let redisClient: RedisClientType | null = null;
+/**
+ * One client per process, on `globalThis`: Next.js compiles this module into
+ * the startup bundle and, separately, into the route and page bundles, and a
+ * module-level variable gave each of them its own connection.
+ */
+const REDIS_KEY = Symbol.for('domestique.redis');
+const holder = globalThis as unknown as Record<symbol, RedisClientType | null | undefined>;
 
 /**
  * Get the Redis client, connecting on first use.
@@ -28,10 +34,7 @@ export async function getRedisClient(): Promise<RedisClientType | null> {
     return null;
   }
 
-  if (!redisClient) {
-    redisClient = createRedisClient(redisUrl);
-  }
-  const client = redisClient;
+  const client = (holder[REDIS_KEY] ??= createRedisClient(redisUrl));
   if (client.isReady) return client;
   if (await waitUntilReady(client, READY_WAIT_MS)) return client;
   throw new Error(`Redis is unavailable (not ready after ${READY_WAIT_MS} ms)`);
@@ -183,8 +186,8 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
  * Close the Redis connection
  */
 export async function closeRedis(): Promise<void> {
-  const client = redisClient;
-  redisClient = null;
+  const client = holder[REDIS_KEY];
+  holder[REDIS_KEY] = null;
   if (!client) return;
   // A client that's still reconnecting has nothing to QUIT: stop it instead.
   if (client.isReady) await client.quit();
