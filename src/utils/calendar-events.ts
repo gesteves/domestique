@@ -23,6 +23,17 @@ export type CalendarEventSport = keyof typeof CALENDAR_EVENT_SPORT_TYPES;
 export type RacePriority = 'A' | 'B' | 'C';
 export type Availability = 'normal' | 'limited' | 'unavailable';
 
+/** Intervals.icu's named colors. */
+export const CALENDAR_COLORS = [
+  'blue', 'green', 'yellow', 'orange', 'red', 'purple', 'magenta', 'brown', 'gray', 'swamp', 'sky',
+] as const;
+
+/** A color name above, or a hex color such as "#2196f3". */
+export const CALENDAR_COLOR_PATTERN = new RegExp(`^(${CALENDAR_COLORS.join('|')}|#[0-9A-Fa-f]{6})$`);
+
+/** Intervals.icu's own name for magenta. It's a typo that its developer keeps for compatibility. */
+const API_MAGENTA = 'margenta';
+
 /** Intervals.icu event categories these tools may create and edit, with the label shown for each. */
 export const CALENDAR_API_TO_DISPLAY = {
   SICK: 'Sick',
@@ -88,6 +99,7 @@ export interface CalendarEventOptions {
   availability?: Availability;
   max_training_minutes?: number;
   for_week?: boolean;
+  color?: string;
   sport?: CalendarEventSport;
   load_target?: number;
   time_target_minutes?: number;
@@ -103,6 +115,7 @@ const OPTION_KINDS: Record<keyof CalendarEventOptions, readonly CalendarEventKin
   availability: ['sick', 'injured', 'holiday'],
   max_training_minutes: ['sick', 'injured', 'holiday'],
   for_week: ['note'],
+  color: ['note'],
   sport: ['weekly_target', 'race'],
   load_target: ['weekly_target'],
   time_target_minutes: ['weekly_target'],
@@ -136,6 +149,7 @@ export function kindFieldsPayload(
   if (options.availability !== undefined) payload.training_availability = options.availability.toUpperCase();
   if (options.max_training_minutes !== undefined) payload.max_training_time = Math.round(options.max_training_minutes * 60);
   if (options.for_week !== undefined) payload.for_week = options.for_week;
+  if (options.color !== undefined) payload.color = options.color === 'magenta' ? API_MAGENTA : options.color.toLowerCase();
   if (options.sport !== undefined) payload.type = CALENDAR_EVENT_SPORT_TYPES[options.sport];
   if (options.load_target !== undefined) payload.load_target = Math.round(options.load_target);
   if (options.time_target_minutes !== undefined) payload.time_target = Math.round(options.time_target_minutes * 60);
@@ -156,6 +170,9 @@ export function eventDetails(event: Record<string, unknown>): Record<string, str
   if (typeof event.training_availability === 'string') details.availability = event.training_availability.toLowerCase();
   if (num('max_training_time')) details.max_training_time = formatDuration(num('max_training_time')!);
   if (typeof event.for_week === 'boolean' && event.for_week) details.for_week = true;
+  if (event.category === 'NOTE' && typeof event.color === 'string') {
+    details.color = event.color === API_MAGENTA ? 'magenta' : event.color;
+  }
   if (sport && (String(event.category).startsWith('RACE_') || event.category === 'TARGET')) details.sport = sport;
   if (typeof event.category === 'string' && event.category.startsWith('RACE_')) details.priority = event.category.slice(5);
   if (num('load_target')) details.load_target = num('load_target')!;

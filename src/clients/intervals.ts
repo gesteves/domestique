@@ -806,6 +806,8 @@ export interface CreateEventInput {
   max_training_time?: number;
   /** Whether a note applies to the whole week */
   for_week?: boolean;
+  /** Color on the calendar: a named Intervals.icu color or a hex color */
+  color?: string;
   /** Weekly target load */
   load_target?: number;
   /** Weekly target time, in seconds */

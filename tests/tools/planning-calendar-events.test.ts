@@ -511,6 +511,34 @@ describe('PlanningTools calendar event lifecycle', () => {
       expect(result.category).toBe('WeeklyTarget');
     });
 
+    it.each([
+      ['purple', 'purple', 'purple'],
+      ['magenta', 'margenta', 'magenta'], // Intervals.icu's spelling
+      ['#2196F3', '#2196f3', '#2196f3'],
+    ])('sets the color of a note to %s', async (color, sent, returned) => {
+      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue(created('NOTE'));
+
+      const result = await tools.createCalendarEvent({ category: 'note', start_date: '2024-12-24', color });
+
+      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(expect.objectContaining({ category: 'NOTE', color: sent }));
+      expect(result.details).toEqual({ color: returned });
+    });
+
+    it('changes only the color of an existing note, and refuses one on other entries', async () => {
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(created('NOTE'));
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(created('NOTE'));
+
+      const result = await tools.updateCalendarEvent({ event_id: '300', color: 'purple' });
+
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('300', { color: 'purple', tags: undefined });
+      expect(result.updated_fields).toEqual(['color']);
+      expect(result.details).toEqual({ color: 'purple' });
+
+      await expect(
+        tools.createCalendarEvent({ category: 'sick', start_date: '2024-12-24', color: 'purple' })
+      ).rejects.toThrow('color only applies to note entries, not sick.');
+    });
+
     it('refuses a weekly target with no target', async () => {
       await expect(tools.createCalendarEvent({ category: 'weekly_target', start_date: '2024-12-16' })).rejects.toThrow('at least one of');
     });
