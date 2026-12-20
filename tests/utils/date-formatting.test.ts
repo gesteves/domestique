@@ -71,6 +71,27 @@ describe('date-formatting', () => {
   });
 
   describe('formatResponseDates', () => {
+    it('leaves free text that starts with a timestamp, and impossible dates, unchanged', () => {
+      // Each of these used to throw RangeError and fail the whole tool call.
+      const data = {
+        name: '2026-12-20T10:00 felt great today',
+        a: '2026-13-45',
+        b: '2026-02-31',
+        c: '2026-12-20T25:99:00',
+      };
+      expect(formatResponseDates(data, 'UTC')).toEqual(data);
+    });
+
+    it('still formats full datetimes with seconds, milliseconds and offsets', () => {
+      const result = formatResponseDates(
+        { a: '2024-12-15T17:30:00.000Z', b: '2024-12-15T10:30:00-07:00', c: '2024-12-15T10:30' },
+        'America/Denver'
+      );
+      expect(result.a).toMatch(/^Sunday, December 15, 2024 at 10:30 AM/);
+      expect(result.b).toMatch(/^Sunday, December 15, 2024 at 10:30 AM/);
+      expect(result.c).toMatch(/^Sunday, December 15, 2024 at 10:30 AM/);
+    });
+
     it('interprets naive local datetimes in the athlete timezone, not the server timezone', () => {
       // Tokyo is never the test host's timezone offset, so a server-local parse would differ.
       const result = formatResponseDates({ date: '2024-12-15T19:00:00' }, 'Asia/Tokyo');

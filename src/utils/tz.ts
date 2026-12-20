@@ -109,11 +109,15 @@ export function isTimestampInLocalDateRange(
 export function parseDateStringInTimezone(
   input: string,
   timezone: string,
-  parameterName: string = 'date'
+  parameterName: string = 'date',
+  options: { preferPast?: boolean } = {}
 ): string {
   const normalized = input.trim();
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return normalized;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    if (!isValidYMD(normalized)) throw new DateParseError(input, parameterName);
+    return normalized;
+  }
 
   const todayYMD = getTodayInTimezone(timezone);
 
@@ -129,11 +133,14 @@ export function parseDateStringInTimezone(
   const parsed = chrono.parse(normalized, refDate)[0];
   if (parsed) {
     const c = parsed.start;
-    return [
-      String(c.get('year')),
-      String(c.get('month')).padStart(2, '0'),
-      String(c.get('day')).padStart(2, '0'),
-    ].join('-');
+    let year = c.get('year')!;
+    // chrono takes the nearest year, so "March 1" asked in December is next
+    // March; a history range means the one that has passed.
+    if (options.preferPast && !c.isCertain('year')) {
+      const candidate = ymd(year, c.get('month')!, c.get('day')!);
+      if (candidate > todayYMD) year -= 1;
+    }
+    return ymd(year, c.get('month')!, c.get('day')!);
   }
 
   throw new DateParseError(input, parameterName);
@@ -149,11 +156,33 @@ export function parseDateRangeInTimezone(
   newest: string | undefined,
   timezone: string
 ): { startDate: string; endDate: string } {
-  const startDate = parseDateStringInTimezone(oldest, timezone, 'oldest');
+  // These ranges look back (newest defaults to today), so a date without a
+  // year means the one that has passed.
+  const startDate = parseDateStringInTimezone(oldest, timezone, 'oldest', { preferPast: true });
   const endDate = newest
-    ? parseDateStringInTimezone(newest, timezone, 'newest')
+    ? parseDateStringInTimezone(newest, timezone, 'newest', { preferPast: true })
     : getTodayInTimezone(timezone);
+  if (startDate > endDate) {
+    throw new DateParseError(
+      oldest,
+      'oldest',
+      `"oldest" (${startDate}) is after "newest" (${endDate}). Swap them, or move oldest earlier.`
+    );
+  }
   return { startDate, endDate };
+}
+
+/** Whether a YYYY-MM-DD string names a real calendar day (not 2026-02-31). */
+export function isValidYMD(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+function ymd(year: number, month: number, day: number): string {
+  return [String(year), String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
 }
 
 function ymdFromUTC(date: Date): string {

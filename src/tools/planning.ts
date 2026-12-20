@@ -53,6 +53,7 @@ import type {
   UpdateActivityResponse,
   WeeklyTarget,
   PlanDayWeather,
+  PlannedWorkoutSource,
 } from '../types/index.js';
 import type { GetUpcomingActivitiesInput } from './types.js';
 
@@ -65,6 +66,8 @@ export interface UpcomingActivitiesResponse {
   races: Race[];
   annotations: Annotation[];
   training_phase: TrainingPhase | null;
+  /** Calendars whose planned workouts failed to load, so `workouts` is incomplete */
+  unavailable_sources?: PlannedWorkoutSource[];
   weekly_targets?: WeeklyTarget[];
   weather?: PlanDayWeather[];
 }
@@ -259,7 +262,7 @@ export class PlanningTools {
 
     // Fetch, merge, and deduplicate from both sources; fetch overlapping annotations and races in parallel
     const [
-      mergedWorkouts,
+      { workouts: mergedWorkouts, unavailable_sources },
       intervalsAnnotations,
       trainerroadAnnotations,
       trainerroadPhaseStarts,
@@ -351,6 +354,7 @@ export class PlanningTools {
       races: type === 'workouts' ? [] : racesInRange,
       annotations,
       training_phase: trainingPhase,
+      ...(type !== 'races' && unavailable_sources.length > 0 ? { unavailable_sources } : {}),
       ...(weeklyTargets?.length ? { weekly_targets: weeklyTargets } : {}),
     };
   }

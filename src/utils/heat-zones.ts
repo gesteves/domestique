@@ -119,7 +119,10 @@ export function calculateHeatMetrics(
   const zones = calculateHeatZones(timeData, heatStrainData);
 
   // Calculate max HSI over the full stream — robust to 0-padding.
-  const maxHSI = heatStrainData.length > 0 ? Math.max(...heatStrainData) : 0;
+  // A loop skipping null gaps, not Math.max(...), which overflows the stack on
+  // very long streams.
+  let maxHSI = 0;
+  for (const v of heatStrainData) if (typeof v === 'number' && v > maxHSI) maxHSI = v;
 
   // Calculate median HSI over non-zero samples (see jsdoc above). Fall back
   // to 0 when no sample is positive.

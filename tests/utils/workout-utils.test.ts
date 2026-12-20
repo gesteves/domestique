@@ -454,17 +454,18 @@ describe('workout-utils', () => {
       vi.mocked(mockTrainerRoad.getPlannedWorkouts).mockResolvedValue(trWorkouts);
       vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(icuWorkouts);
 
-      const result = await fetchAndMergePlannedWorkouts(
+      const { workouts: result, unavailable_sources: unavailable } = await fetchAndMergePlannedWorkouts(
         mockIntervals, mockTrainerRoad, '2024-12-15', '2024-12-15', 'UTC'
       );
 
       expect(result).toHaveLength(2);
+      expect(unavailable).toEqual([]);
     });
 
     it('should handle null TrainerRoad client', async () => {
       vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(icuWorkouts);
 
-      const result = await fetchAndMergePlannedWorkouts(
+      const { workouts: result, unavailable_sources: unavailable } = await fetchAndMergePlannedWorkouts(
         mockIntervals, null, '2024-12-15', '2024-12-15', 'UTC'
       );
 
@@ -476,24 +477,26 @@ describe('workout-utils', () => {
       vi.mocked(mockTrainerRoad.getPlannedWorkouts).mockRejectedValue(new Error('Failed'));
       vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(icuWorkouts);
 
-      const result = await fetchAndMergePlannedWorkouts(
+      const { workouts: result, unavailable_sources: unavailable } = await fetchAndMergePlannedWorkouts(
         mockIntervals, mockTrainerRoad, '2024-12-15', '2024-12-15', 'UTC'
       );
 
       expect(result).toHaveLength(1);
       expect(result[0].source).toBe('intervals.icu');
+      expect(unavailable).toEqual(['trainerroad']);
     });
 
     it('should handle Intervals.icu fetch error gracefully', async () => {
       vi.mocked(mockTrainerRoad.getPlannedWorkouts).mockResolvedValue(trWorkouts);
       vi.mocked(mockIntervals.getPlannedEvents).mockRejectedValue(new Error('Failed'));
 
-      const result = await fetchAndMergePlannedWorkouts(
+      const { workouts: result, unavailable_sources: unavailable } = await fetchAndMergePlannedWorkouts(
         mockIntervals, mockTrainerRoad, '2024-12-15', '2024-12-15', 'UTC'
       );
 
       expect(result).toHaveLength(1);
       expect(result[0].source).toBe('trainerroad');
+      expect(unavailable).toEqual(['intervals.icu']);
     });
 
     it('should deduplicate similar workouts', async () => {
@@ -510,7 +513,7 @@ describe('workout-utils', () => {
       vi.mocked(mockTrainerRoad.getPlannedWorkouts).mockResolvedValue(trWorkouts);
       vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(duplicateIcu);
 
-      const result = await fetchAndMergePlannedWorkouts(
+      const { workouts: result, unavailable_sources: unavailable } = await fetchAndMergePlannedWorkouts(
         mockIntervals, mockTrainerRoad, '2024-12-15', '2024-12-15', 'UTC'
       );
 
@@ -527,7 +530,7 @@ describe('workout-utils', () => {
       vi.mocked(mockTrainerRoad.getPlannedWorkouts).mockResolvedValue(trWorkouts);
       vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(icuWorkouts);
 
-      const result = await fetchAndMergePlannedWorkouts(
+      const { workouts: result, unavailable_sources: unavailable } = await fetchAndMergePlannedWorkouts(
         mockIntervals, mockTrainerRoad, '2024-12-15', '2024-12-15', 'UTC', stride as never
       );
 
@@ -539,11 +542,12 @@ describe('workout-utils', () => {
       const stride = { getPlannedWorkouts: vi.fn(async () => { throw new Error('down'); }) };
       vi.mocked(mockIntervals.getPlannedEvents).mockResolvedValue(icuWorkouts);
 
-      const result = await fetchAndMergePlannedWorkouts(
+      const { workouts: result, unavailable_sources: unavailable } = await fetchAndMergePlannedWorkouts(
         mockIntervals, null, '2024-12-15', '2024-12-15', 'UTC', stride as never
       );
 
       expect(result.map((w) => w.id)).toEqual(['int-1']);
+      expect(unavailable).toEqual(['stride']);
     });
   });
 });

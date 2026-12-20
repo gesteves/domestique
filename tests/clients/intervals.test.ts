@@ -1447,8 +1447,8 @@ describe('IntervalsClient', () => {
 
       const callUrl = mockFetch.mock.calls[0][0] as string;
       expect(callUrl).toContain('/athlete/i12345/events');
-      // 30-day lookback: 2025-05-10 - 30d = 2025-04-10
-      expect(callUrl).toContain('oldest=2025-04-10');
+      // One-year lookback, so a long injury note that started months before still shows
+      expect(callUrl).toContain('oldest=2024-05-10');
       expect(callUrl).toContain('newest=2025-05-10');
       // Categories sent uppercase to the API
       const decoded = decodeURIComponent(callUrl);
@@ -1892,6 +1892,13 @@ describe('IntervalsClient', () => {
       const result = await client.getTodayWellness();
 
       expect(result).toBeNull();
+    });
+
+    it('throws on a failure other than 404, so an outage is not read as an empty day', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ athlete: { id: 'test', timezone: 'America/Denver' } }) });
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 503, statusText: 'Unavailable', text: () => Promise.resolve('') });
+
+      await expect(client.getTodayWellness()).rejects.toThrow();
     });
 
     it('should return null when only weight exists but is null', async () => {
@@ -3197,6 +3204,22 @@ describe('IntervalsClient', () => {
       expect(result?.settings.max_hr).toBe('190 bpm');
       expect(result?.settings.hr_zones).toBeDefined();
       expect(result?.settings.power_zones).toBeDefined();
+    });
+
+    it('does not throw when there are more power zone names than boundaries', async () => {
+      const settings = [{
+        id: 1,
+        athlete_id: 'i12345',
+        types: ['Ride'],
+        ftp: 280,
+        power_zone_names: ['Z1', 'Z2', 'Z3', 'Z4'],
+        power_zones: [55, 75, 90],
+      }];
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(settings) });
+
+      const result = await client.getSportSettingsForSport('cycling');
+
+      expect(result?.settings.power_zones?.map((z) => z.name)).toEqual(['Z1', 'Z2', 'Z3']);
     });
 
     it('should handle null sweet_spot bounds (e.g., for non-cycling sports)', async () => {

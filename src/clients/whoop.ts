@@ -431,8 +431,10 @@ interface CachedTokenState {
   loadedAt: number;
 }
 
-/** Most pages of cycles {@link WhoopClient.getRawCycles} reads, 25 cycles each. */
-const MAX_CYCLE_PAGES = 40;
+/** Most pages a range read follows, {@link WHOOP_PAGE_SIZE} records each. */
+const MAX_PAGES = 40;
+/** Whoop's largest page; its default is 10, which silently truncates longer ranges. */
+const WHOOP_PAGE_SIZE = '25';
 
 /** Result of {@link WhoopClient.getWorkoutById}. */
 export type WhoopWorkoutLookup =
@@ -1042,18 +1044,9 @@ export class WhoopClient {
 
     // Fetch all three data sources
     const [cycles, sleeps, recoveries] = await Promise.all([
-      this.fetch<{ records: WhoopCycle[] }>('/cycle', {
-        start: `${startBuffer}T00:00:00.000Z`,
-        end: `${endBuffer}T23:59:59.999Z`,
-      }),
-      this.fetch<{ records: WhoopSleep[] }>('/activity/sleep', {
-        start: `${startBuffer}T00:00:00.000Z`,
-        end: `${endBuffer}T23:59:59.999Z`,
-      }),
-      this.fetch<{ records: WhoopRecovery[] }>('/recovery', {
-        start: `${startBuffer}T00:00:00.000Z`,
-        end: `${endBuffer}T23:59:59.999Z`,
-      }),
+      this.fetchAllPages<WhoopCycle>('/cycle', startBuffer, endBuffer, 'fetch cycles'),
+      this.fetchAllPages<WhoopSleep>('/activity/sleep', startBuffer, endBuffer, 'fetch sleeps'),
+      this.fetchAllPages<WhoopRecovery>('/recovery', startBuffer, endBuffer, 'fetch recoveries'),
     ]);
 
     // Build lookup maps
@@ -1061,7 +1054,7 @@ export class WhoopClient {
     const sleepByCycleId = new Map<number, WhoopSleep>();
     // Naps by cycle_id (scored naps only)
     const napsByCycleId = new Map<number, WhoopSleep[]>();
-    for (const sleep of sleeps.records) {
+    for (const sleep of sleeps) {
       if (sleep.score_state === 'SCORED') {
         if (sleep.nap) {
           const cycleNaps = napsByCycleId.get(sleep.cycle_id) ?? [];
@@ -1075,7 +1068,7 @@ export class WhoopClient {
 
     // Recovery by sleep_id (scored)
     const recoveryBySleepId = new Map<number, WhoopRecovery>();
-    for (const recovery of recoveries.records) {
+    for (const recovery of recoveries) {
       if (recovery.score_state === 'SCORED') {
         recoveryBySleepId.set(recovery.sleep_id, recovery);
       }
@@ -1083,7 +1076,7 @@ export class WhoopClient {
 
     // Follow the correct chain: cycle → sleep → recovery
     const results: WhoopRecoveryTrendEntry[] = [];
-    for (const cycle of cycles.records) {
+    for (const cycle of cycles) {
       if (cycle.score_state !== 'SCORED') continue;
 
       const sleep = sleepByCycleId.get(cycle.id);
@@ -1199,18 +1192,12 @@ export class WhoopClient {
     const endBuffer = addDaysToYMD(endDate, 1);
 
     const [cycles, workouts] = await Promise.all([
-      this.fetch<{ records: WhoopCycle[] }>('/cycle', {
-        start: `${startBuffer}T00:00:00.000Z`,
-        end: `${endBuffer}T23:59:59.999Z`,
-      }),
-      this.fetch<{ records: WhoopWorkout[] }>('/activity/workout', {
-        start: `${startBuffer}T00:00:00.000Z`,
-        end: `${endBuffer}T23:59:59.999Z`,
-      }),
+      this.fetchAllPages<WhoopCycle>('/cycle', startBuffer, endBuffer, 'fetch cycles'),
+      this.fetchAllPages<WhoopWorkout>('/activity/workout', startBuffer, endBuffer, 'fetch workouts'),
     ]);
 
     // Determine each cycle's date based on END time (or today if in-progress)
-    const cyclesWithDates = cycles.records.map((cycle) => {
+    const cyclesWithDates = cycles.map((cycle) => {
       const cycleDate = !cycle.end
         ? todayStr
         : formatYMDInTimezone(new Date(cycle.end), timezone);
@@ -1221,7 +1208,7 @@ export class WhoopClient {
     const getWorkoutsForCycle = (cycle: WhoopCycle): WhoopWorkout[] => {
       const cycleStart = new Date(cycle.start);
       const cycleEnd = cycle.end ? new Date(cycle.end) : new Date();
-      return workouts.records.filter((w) => {
+      return workouts.filter((w) => {
         const workoutStart = new Date(w.start);
         return workoutStart >= cycleStart && workoutStart <= cycleEnd;
       });
@@ -1249,12 +1236,9 @@ export class WhoopClient {
     const startBuffer = addDaysToYMD(startDate, -1);
     const endBuffer = addDaysToYMD(endDate, 1);
 
-    const workouts = await this.fetch<{ records: WhoopWorkout[] }>('/activity/workout', {
-      start: `${startBuffer}T00:00:00.000Z`,
-      end: `${endBuffer}T23:59:59.999Z`,
-    });
+    const workouts = await this.fetchAllPages<WhoopWorkout>('/activity/workout', startBuffer, endBuffer, 'fetch workouts');
 
-    const scored = workouts.records.filter(isScoredWorkout);
+    const scored = workouts.filter(isScoredWorkout);
     const normalized = await Promise.all(scored.map((w) => this.normalizeWorkout(w)));
     return normalized.filter((w) => isTimestampInLocalDateRange(w.start_time, startDate, endDate, timezone));
   }
@@ -1362,30 +1346,38 @@ export class WhoopClient {
 
   /**
    * Get the raw cycles that overlap a UTC date range, every page of them.
-   * Stops after {@link MAX_CYCLE_PAGES} pages, or when Whoop repeats a page token.
    * @param startDate - First day (YYYY-MM-DD), from 00:00 UTC.
    * @param endDate - Last day (YYYY-MM-DD), to 23:59 UTC.
    */
   async getRawCycles(startDate: string, endDate: string): Promise<WhoopCycle[]> {
-    const all: WhoopCycle[] = [];
+    return this.fetchAllPages<WhoopCycle>('/cycle', startDate, endDate, 'fetch cycles');
+  }
+
+  /**
+   * Every record of a collection endpoint over a UTC date range, following
+   * `next_token`. Stops after {@link MAX_PAGES} pages, or when Whoop repeats
+   * a page token.
+   * @param startDate - First day (YYYY-MM-DD), from 00:00 UTC.
+   * @param endDate - Last day (YYYY-MM-DD), to 23:59 UTC.
+   */
+  private async fetchAllPages<T>(endpoint: string, startDate: string, endDate: string, operation: string): Promise<T[]> {
+    const all: T[] = [];
     const seenTokens = new Set<string>();
     let nextToken: string | undefined;
-    for (let page = 0; page < MAX_CYCLE_PAGES; page++) {
+    for (let page = 0; page < MAX_PAGES; page++) {
       const params: Record<string, string> = {
         start: `${startDate}T00:00:00.000Z`,
         end: `${endDate}T23:59:59.999Z`,
-        limit: '25',
+        limit: WHOOP_PAGE_SIZE,
       };
       if (nextToken) params.nextToken = nextToken;
-      const response = await this.fetch<{ records: WhoopCycle[]; next_token?: string | null }>('/cycle', params, {
-        operation: 'fetch cycles',
-      });
+      const response = await this.fetch<{ records: T[]; next_token?: string | null }>(endpoint, params, { operation });
       all.push(...response.records);
       nextToken = response.next_token ?? undefined;
       if (!nextToken || seenTokens.has(nextToken)) return all;
       seenTokens.add(nextToken);
     }
-    logWarn('Whoop', `Stopped paging cycles for ${startDate}..${endDate} after ${MAX_CYCLE_PAGES} pages`);
+    logWarn('Whoop', `Stopped paging ${endpoint} for ${startDate}..${endDate} after ${MAX_PAGES} pages`);
     return all;
   }
 
@@ -1468,8 +1460,9 @@ export class WhoopClient {
    */
   private async normalizeSleep(sleep: WhoopSleep): Promise<WhoopSleepData> {
     const sleepScore = sleep.score;
-    const sleepPerfPct = sleepScore.sleep_performance_percentage ?? 0;
-    const sleepPerformanceLevel = getSleepPerformanceLevel(sleepPerfPct);
+    // Missing means Whoop didn't score it, not 0%: leave the fields out.
+    const sleepPerfPct = sleepScore.sleep_performance_percentage;
+    const sleepPerformanceLevel = sleepPerfPct != null ? getSleepPerformanceLevel(sleepPerfPct) : undefined;
 
     // Convert start/end times to ISO 8601 format in user's timezone
     const timezone = await this.getTimezone();
@@ -1483,7 +1476,7 @@ export class WhoopClient {
         sleepScore.respiratory_rate !== undefined
           ? withUnit(sleepScore.respiratory_rate, 'breaths/min', 1)
           : undefined,
-      sleep_performance: formatPercent(sleepPerfPct),
+      sleep_performance: sleepPerfPct != null ? formatPercent(sleepPerfPct) : undefined,
       sleep_consistency:
         sleepScore.sleep_consistency_percentage !== undefined
           ? formatPercent(sleepScore.sleep_consistency_percentage)
@@ -1493,7 +1486,9 @@ export class WhoopClient {
           ? formatPercent(sleepScore.sleep_efficiency_percentage)
           : undefined,
       sleep_performance_level: sleepPerformanceLevel,
-      sleep_performance_level_description: getSleepPerformanceLevelDescription(sleepPerformanceLevel),
+      sleep_performance_level_description: sleepPerformanceLevel
+        ? getSleepPerformanceLevelDescription(sleepPerformanceLevel)
+        : undefined,
       sleep_start,
       sleep_end,
     };

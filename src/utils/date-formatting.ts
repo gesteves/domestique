@@ -3,6 +3,7 @@
  */
 
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { isValidYMD } from './tz.js';
 
 /**
  * Format a date to ISO 8601 with timezone offset.
@@ -167,8 +168,18 @@ export function formatDateHumanReadable(dateStr: string, timezone: string): stri
 // ISO date pattern: YYYY-MM-DD (exactly 10 chars, not followed by T)
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-// ISO datetime pattern: YYYY-MM-DDTHH:mm:ss with optional timezone offset or Z
-const ISO_DATETIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+// ISO datetime pattern: the whole value is YYYY-MM-DDTHH:mm[:ss[.sss]] with an
+// optional Z or offset. Anchored at both ends, so free text that merely starts
+// with a timestamp (an activity name, a note) is left alone.
+const ISO_DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+
+/** Whether a value matching ISO_DATETIME_PATTERN names a real moment. */
+function isValidIsoDateTime(value: string): boolean {
+  const match = ISO_DATETIME_PATTERN.exec(value);
+  if (!match || !isValidYMD(match[1])) return false;
+  const [hours, minutes, seconds] = [Number(match[2]), Number(match[3]), Number(match[4] ?? 0)];
+  return hours < 24 && minutes < 60 && seconds < 60;
+}
 
 // Fields whose datetime values are always concrete interval boundaries — the
 // midnight-as-date-only heuristic must not strip the time on these. Applies
@@ -207,8 +218,8 @@ export function formatResponseDates<T>(data: T, timezone: string): T {
   for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
     if (typeof value === 'string') {
       if (ISO_DATE_PATTERN.test(value)) {
-        result[key] = formatDateHumanReadable(value, timezone);
-      } else if (ISO_DATETIME_PATTERN.test(value)) {
+        result[key] = isValidYMD(value) ? formatDateHumanReadable(value, timezone) : value;
+      } else if (isValidIsoDateTime(value)) {
         if (!ALWAYS_FULL_DATETIME_FIELDS.has(key) && isMidnightInTimezone(value, timezone)) {
           // For naive midnight strings, the date portion is already correct.
           // For aware datetimes that happen to be midnight in the target tz,

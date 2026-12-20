@@ -111,6 +111,26 @@ describe('temperature-metrics', () => {
       expect(metrics.median_ambient_temperature).toBe(20.8);
     });
 
+    it('ignores null gaps rather than counting them as 0 °C', () => {
+      const tempData = [null, 18, 20, null, 22, null] as unknown as number[];
+      const metrics = calculateTemperatureMetrics([0, 1, 2, 3, 4, 5], tempData);
+      expect(metrics).toEqual({
+        min_ambient_temperature: 18,
+        max_ambient_temperature: 22,
+        median_ambient_temperature: 20,
+        start_ambient_temperature: 18,
+        end_ambient_temperature: 22,
+      });
+    });
+
+    it('handles streams too long for Math.min(...)', () => {
+      const n = 300_000;
+      const tempData = Array.from({ length: n }, (_, i) => 10 + (i % 10));
+      const metrics = calculateTemperatureMetrics(Array.from({ length: n }, (_, i) => i), tempData);
+      expect(metrics.min_ambient_temperature).toBe(10);
+      expect(metrics.max_ambient_temperature).toBe(19);
+    });
+
     it('should handle single value correctly', () => {
       const timeData = [0];
       const tempData = [20.5];

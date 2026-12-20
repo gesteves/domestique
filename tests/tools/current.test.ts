@@ -533,6 +533,20 @@ describe('CurrentTools', () => {
 
       expect(result.workouts.completed).toHaveLength(1);
       expect(result.workouts.planned).toEqual([]);
+      // Empty because the calendars failed, not because nothing is planned.
+      expect(result.data_status).toEqual({ planned_workouts: 'fetch_failed' });
+    });
+
+    it('marks planned workouts incomplete when only one calendar fails', async () => {
+      vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue([]);
+      vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(mockPlannedTr);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockRejectedValue(new Error('ICU down'));
+
+      const result = await tools.getTodaysActivities();
+
+      expect(result.workouts.planned).toHaveLength(1);
+      expect(result.data_status).toEqual({ planned_workouts: 'fetch_failed' });
     });
 
     it('should round TSS totals', async () => {
