@@ -21,9 +21,8 @@ interface UpcomingActivitiesResponse {
 }
 
 /**
- * Find TR runs that aren't in any other calendar. The lists are merged: a
- * run that's also in Intervals.icu carries that copy, and one that's also in
- * Stride is listed as the Stride session.
+ * Find TR runs that aren't in Intervals.icu. The lists are merged: a run
+ * that's also in Intervals.icu carries that copy.
  */
 function findUnsyncedTRRuns(workouts: PlannedWorkout[]): PlannedWorkout[] {
   return workouts.filter(
@@ -35,8 +34,7 @@ function findUnsyncedTRRuns(workouts: PlannedWorkout[]): PlannedWorkout[] {
 }
 
 /**
- * Shared message for TrainerRoad runs that have no Intervals.icu or Stride
- * copy yet. Returns undefined when every TR run has one.
+ * Shared message for TrainerRoad runs that have no Intervals.icu copy yet. Returns undefined when every TR run has one.
  */
 function unsyncedRunsHint(workouts: PlannedWorkout[]): string | undefined {
   const unsyncedRuns = findUnsyncedTRRuns(workouts);

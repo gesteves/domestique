@@ -65,7 +65,7 @@ function RosterRow({ entry }: { entry: RosterEntry }) {
             confirmLabel="Delete data"
             done={`${name}'s data deleted.`}
             question={`Delete ${name}'s data?`}
-            detail="This deletes their settings and tasks, and disconnects their Whoop, Stride, Claude and ChatGPT. Their Intervals.icu data isn't touched. This can't be undone; if you invite them again, they start over."
+            detail="This deletes their settings and tasks, and disconnects their Whoop, Claude and ChatGPT. Their Intervals.icu data isn't touched. This can't be undone; if you invite them again, they start over."
           />
           <form action={reinviteAthlete}>
             <input type="hidden" name="athleteId" value={entry.athleteId} />

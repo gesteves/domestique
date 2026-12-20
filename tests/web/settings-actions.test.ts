@@ -122,7 +122,7 @@ describe('admin actions', () => {
       userIdForAthlete: vi.fn(async () => 'user-2'),
       deleteUser: vi.fn(),
     };
-    session.web = { directory, invalidate: vi.fn(), routines: { list: async () => [] }, whoopConnect: null, strideConnect: null };
+    session.web = { directory, invalidate: vi.fn(), routines: { list: async () => [] }, whoopConnect: null };
 
     session.viewer = { userId: 'u2', name: 'Athlete', principal: { key: 'u2', athleteId: 'i2', isOwner: false } };
     await expect(deleteAthleteData(form({ athleteId: 'i3' }))).rejects.toThrow('Only the owner');

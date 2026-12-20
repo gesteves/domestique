@@ -22,7 +22,6 @@ describe('deleteAthleteData', () => {
   let directory: UserDirectory;
   let deps: OffboardingDeps;
   const whoopDisconnect = vi.fn(async () => {});
-  const strideDisconnect = vi.fn(async () => {});
   const invalidate = vi.fn();
 
   beforeEach(async () => {
@@ -41,7 +40,6 @@ describe('deleteAthleteData', () => {
       directory,
       routines: new RoutineStore(db, SECRET),
       whoopConnect: { disconnect: whoopDisconnect } as unknown as OffboardingDeps['whoopConnect'],
-      strideConnect: { disconnect: strideDisconnect } as unknown as OffboardingDeps['strideConnect'],
       invalidate,
     };
   });
@@ -63,10 +61,9 @@ describe('deleteAthleteData', () => {
 
     const principal = { key: 'u2', userId: 'u2', athleteId: 'i2', isOwner: false };
     expect(whoopDisconnect).toHaveBeenCalledWith(principal);
-    expect(strideDisconnect).toHaveBeenCalledWith(principal);
     expect(clearRoutineRun).toHaveBeenCalledWith(task.status === 'created' ? task.id : '');
     const keys = redisDel.mock.calls.map(([key]) => key);
-    expect(keys).toEqual(expect.arrayContaining(['whoop:u2:refresh_token', 'stride:u2:access_token', 'garmin:u2:access_token', 'stride:u2:thresholds']));
+    expect(keys).toEqual(expect.arrayContaining(['whoop:u2:refresh_token', 'garmin:u2:access_token']));
     // Every key is the athlete's own: none of the owner's unscoped keys.
     expect(keys.every((key) => key.includes(':u2'))).toBe(true);
     expect(invalidate).toHaveBeenCalledWith('u2');

@@ -4,7 +4,6 @@ import type { IntervalsClient } from '../clients/intervals.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { garminActivityUrl, type GarminClient, type GarminActivityDetail } from '../clients/garmin.js';
 import type { TrainerRoadClient } from '../clients/trainerroad.js';
-import type { StrideClient } from '../clients/stride.js';
 import type {
   PlannedWorkout,
   PlannedWorkoutCopy,
@@ -334,18 +333,17 @@ export function sportToActivityType(sport: string): ActivityType | undefined {
 // ============================================
 
 /**
- * Fetch planned workouts from Stride, TrainerRoad and Intervals.icu in
- * parallel, then merge and deduplicate them: Stride's sessions win, then
- * TrainerRoad's (both have more detail than their Intervals.icu copies). A
- * source that fails is left out and named in `unavailable_sources`.
+ * Fetch planned workouts from TrainerRoad and Intervals.icu in parallel,
+ * then merge and deduplicate them: TrainerRoad's win, since they have more
+ * detail than their Intervals.icu copies. A source that fails is left out
+ * and named in `unavailable_sources`.
  */
 export async function fetchAndMergePlannedWorkouts(
   intervals: IntervalsClient,
   trainerroad: TrainerRoadClient | null,
   startDate: string,
   endDate: string,
-  timezone: string,
-  stride: StrideClient | null = null
+  timezone: string
 ): Promise<PlannedWorkoutsResult> {
   const unavailable: PlannedWorkoutSource[] = [];
   const orEmpty = (source: PlannedWorkoutSource, what: string) => (e: unknown): PlannedWorkout[] => {
@@ -353,14 +351,13 @@ export async function fetchAndMergePlannedWorkouts(
     unavailable.push(source);
     return [];
   };
-  const [strideWorkouts, trWorkouts, icuWorkouts] = await Promise.all([
-    stride?.getPlannedWorkouts(startDate, endDate, timezone).catch(orEmpty('stride', 'Stride sessions')) ?? Promise.resolve([]),
+  const [trWorkouts, icuWorkouts] = await Promise.all([
     trainerroad?.getPlannedWorkouts(startDate, endDate, timezone).catch(orEmpty('trainerroad', 'TrainerRoad workouts')) ??
       Promise.resolve([]),
     intervals.getPlannedEvents(startDate, endDate).catch(orEmpty('intervals.icu', 'Intervals.icu events')),
   ]);
   return {
-    workouts: mergePlannedWorkoutSources([strideWorkouts, trWorkouts, icuWorkouts]),
+    workouts: mergePlannedWorkoutSources([trWorkouts, icuWorkouts]),
     unavailable_sources: unavailable,
   };
 }
@@ -372,34 +369,4 @@ export async function fetchAndMergePlannedWorkouts(
 export interface PlannedWorkoutsResult {
   workouts: PlannedWorkout[];
   unavailable_sources: PlannedWorkoutSource[];
-}
-
-/** How far into a range Stride sessions get their steps: each is one more call to Stride. */
-export const STRIDE_STEPS_DAYS = 14;
-
-/**
- * Add the prescribed steps to the Stride sessions among planned workouts,
- * for sessions up to `untilDate` (YYYY-MM-DD, inclusive). Best effort: a
- * session whose workout can't be read is returned without them. Shared by
- * the today and upcoming tools, so a day's workouts look the same in both.
- */
-export async function withStrideSteps(
-  stride: StrideClient | null | undefined,
-  workouts: PlannedWorkout[],
-  untilDate?: string
-): Promise<PlannedWorkout[]> {
-  if (!stride) return workouts;
-  return Promise.all(
-    workouts.map(async (workout) => {
-      if (workout.source !== 'stride') return workout;
-      if (untilDate && workout.scheduled_for.slice(0, 10) > untilDate) return workout;
-      try {
-        const steps = await stride.getPlannedSteps(workout.id);
-        return steps ? { ...workout, steps } : workout;
-      } catch (e) {
-        logWarn('PlannedWorkouts', `Error fetching the steps of Stride session ${workout.id}`, e);
-        return workout;
-      }
-    })
-  );
 }

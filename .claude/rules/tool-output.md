@@ -29,4 +29,4 @@ Tool responses use **unit-in-value** strings.
 
 ## Races
 
-Races come from three sources. Stride (`StrideClient.getRaces`) carries its own A/B/C priority and any sport. Single-discipline races come from Intervals.icu (`IntervalsClient.getRaces`; priority is native). Triathlons come from TrainerRoad, with A/B/C extracted by `src/utils/race-priority-classifier.ts`, which returns `null` rather than guessing. `mergeRaces` (`src/utils/race-utils.ts`) merges by `name + sport + date`: Stride wins any collision; otherwise Intervals.icu wins non-triathlon collisions and TrainerRoad wins for `sport: 'Triathlon'`.
+Races come from two sources. Single-discipline races come from Intervals.icu (`IntervalsClient.getRaces`; priority is native). Triathlons come from TrainerRoad, with A/B/C extracted by `src/utils/race-priority-classifier.ts`, which returns `null` rather than guessing. `mergeRaces` (`src/utils/race-utils.ts`) merges by `name + sport + date`: Intervals.icu wins non-triathlon collisions and TrainerRoad wins for `sport: 'Triathlon'`.

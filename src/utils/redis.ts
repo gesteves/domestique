@@ -202,7 +202,7 @@ export function garminTokenKey(scope?: string): string {
   return scope ? `garmin:${scope}:access_token` : 'garmin:access_token';
 }
 
-// OAuth token helpers (Whoop and Stride)
+// OAuth token helpers (Whoop)
 //
 // Every helper works on one account's set of keys: its access token, refresh
 // token and refresh lock. Each service builds its keys from an optional token
@@ -232,15 +232,10 @@ export function whoopTokenKeys(scope?: string): TokenKeys {
   return tokenKeys('whoop', scope);
 }
 
-/** Redis keys for one Stride account's tokens and refresh lock. */
-export function strideTokenKeys(scope?: string): TokenKeys {
-  return tokenKeys('stride', scope);
-}
-
 /**
  * Max time to hold the refresh lock before auto-release. Must exceed the
  * worst-case refresh duration (3 attempts × 10 s fetch timeout + 3 s backoff
- * in WhoopClient and OAuthTokenManager) so the lock can't expire while a
+ * in WhoopClient) so the lock can't expire while a
  * single-use refresh token is in flight and let another process send the
  * same token.
  */

@@ -189,7 +189,7 @@ export class UserDirectory {
   /**
    * Delete a user and, through the database's cascades, everything kept for
    * them: their Intervals.icu account and its tokens, sessions, settings,
-   * tasks, Whoop and Stride links, and MCP clients' tokens and consents.
+   * tasks, Whoop link, and MCP clients' tokens and consents.
    */
   async deleteUser(userId: string): Promise<void> {
     await this.db.delete(user).where(eq(user.id, userId));

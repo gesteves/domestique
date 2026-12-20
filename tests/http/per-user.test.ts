@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createHash, createHmac } from 'crypto';
+import { createHmac } from 'crypto';
 import { createApp, type DomestiqueApp } from '../../src/http/app.js';
 import { createDatabase } from '../../src/db/index.js';
 import type { RoutineTarget, RoutineQueueDeps } from '../../src/webhooks/routine-queue.js';
@@ -14,7 +14,6 @@ vi.mock('../../src/tools/index.js', () => ({
     registryConfigs.push(config);
     return {
       // The owner's Whoop user is 100 (whoopUsers below).
-      getStrideClient: vi.fn(() => (config.stride ? { tokenScope: config.stride.tokenScope } : null)),
       getWhoopClient: vi.fn(() => (config.whoop ? { tokenScope: config.whoop.tokenScope, getUserId: async () => 100 } : null)),
       getIntervalsClient: vi.fn(() => ({ athleteId: config.intervals.athleteId })),
       registerTools: vi.fn(),
@@ -67,31 +66,11 @@ vi.mock('../../src/webhooks/whoop-sync-queue.js', async (importOriginal) => {
   };
 });
 
-// And the Stride sync queue.
-const strideSync = vi.hoisted(() => ({
-  deps: null as import('../../src/webhooks/stride-sync-queue.js').StrideSyncQueueDeps | null,
-  enqueue: vi.fn(),
-  kick: vi.fn(),
-}));
-vi.mock('../../src/webhooks/stride-sync-queue.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/webhooks/stride-sync-queue.js')>();
-  return {
-    ...actual,
-    StrideSyncQueue: vi.fn().mockImplementation(function (deps: import('../../src/webhooks/stride-sync-queue.js').StrideSyncQueueDeps) {
-      strideSync.deps = deps;
-      return { enqueue: strideSync.enqueue, kick: strideSync.kick, start: vi.fn(), stop: vi.fn() };
-    }),
-  };
-});
-
 // Whoop tokens live in Redis.
 const redis = vi.hoisted(() => ({
   storeWhoopTokens: vi.fn(async () => ({ success: true, version: 1 })),
   getWhoopAccessToken: vi.fn(async () => ({ token: 'whoop-access', expiresAt: Date.now() + 3_600_000 })),
   deleteWhoopTokens: vi.fn(async () => {}),
-  // Stride's tokens go through the generic helpers.
-  storeTokens: vi.fn(async () => ({ success: true, version: 1 })),
-  deleteTokens: vi.fn(async () => {}),
 }));
 vi.mock('../../src/utils/redis.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/utils/redis.js')>()),
@@ -110,8 +89,6 @@ const ENV = {
   INTERVALS_WEBHOOK_SECRET: 'hook-secret',
   WHOOP_CLIENT_ID: 'whoop-client',
   WHOOP_CLIENT_SECRET: 'whoop-secret',
-  STRIDE_CLIENT_ID: 'stride-client',
-  STRIDE_CLIENT_SECRET: 'stride-secret',
 };
 /** Retired variables: set, to show nothing reads them any more. */
 const RETIRED_ENV = {
@@ -120,7 +97,6 @@ const RETIRED_ENV = {
   TRAINERROAD_CALENDAR_URL: 'https://www.trainerroad.com/app/calendar/ical/owner-env',
   WORKOUT_ANALYSIS_ROUTINE_URL: OWNER_ROUTINE,
   WORKOUT_ANALYSIS_ROUTINE_TOKEN: 'owner-env-token',
-  STRIDE_API_TOKEN: 'stride_pat_owner',
 };
 
 /** Whoop's token and profile endpoints; the code names the Whoop user. */
@@ -136,28 +112,6 @@ function whoopApi(url: string, init?: RequestInit): Response | undefined {
     return Response.json({ user_id: whoopUsers[auth.replace('Bearer access-', '')] });
   }
   if (url === 'https://api.prod.whoop.com/developer/v2/user/access') return new Response(null, { status: 204 });
-  return strideApi(url, init);
-}
-
-/** Stride's token and athlete endpoints; the code names the Stride athlete. */
-const strideAthletes: Record<string, string> = { 'friend-code': 'usr_friend', 'owner-code': 'usr_owner', 'taken-code': 'usr_owner' };
-const strideTokenRequests: URLSearchParams[] = [];
-function strideApi(url: string, init?: RequestInit): Response | undefined {
-  if (url === 'https://api.stride.is/oauth/token') {
-    const body = new URLSearchParams(String(init?.body ?? ''));
-    strideTokenRequests.push(body);
-    const auth = new Headers(init?.headers).get('authorization');
-    if (auth !== `Basic ${Buffer.from('stride-client:stride-secret').toString('base64')}`) {
-      return Response.json({ error: 'invalid_client' }, { status: 401 });
-    }
-    const code = body.get('code') ?? '';
-    if (!(code in strideAthletes) || !body.get('code_verifier')) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-    return Response.json({ access_token: `access-${code}`, refresh_token: `refresh-${code}`, expires_in: 3600 });
-  }
-  if (url === 'https://api.stride.is/v1/athlete') {
-    const auth = new Headers(init?.headers).get('authorization') ?? '';
-    return Response.json({ id: strideAthletes[auth.replace('Bearer access-', '')], timezone: 'America/Denver' });
-  }
   return undefined;
 }
 
@@ -222,23 +176,6 @@ describe('per-athlete integrations', () => {
       app.web.invalidate(userId);
       await resolveTarget(userId);
       expect(registryConfigs.at(-1)!.whoop).toMatchObject({ clientId: 'whoop-client', tokenScope: userId });
-    });
-
-    it("builds a friend's tools with Stride once they link it, under their scope", async () => {
-      const { userId } = await signInFriend();
-      await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: FRIEND_ROUTINE, token: 'friend-token' });
-
-      await resolveTarget(userId);
-      // Not linked yet; and never the owner's personal token from the environment.
-      expect(registryConfigs.at(-1)!.stride).toBeNull();
-
-      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
-      app.web.invalidate(userId);
-      await resolveTarget(userId);
-      expect(registryConfigs.at(-1)!.stride).toEqual({
-        oauth: { clientId: 'stride-client', clientSecret: 'stride-secret' },
-        tokenScope: userId,
-      });
     });
 
     it("gives a friend none of the owner's TrainerRoad or Whoop", async () => {
@@ -422,10 +359,8 @@ describe('per-athlete integrations', () => {
       expect(queue.enqueueActivity.mock.calls).toEqual([[userId, 'i201']]);
     });
 
-    it("doesn't queue uploads from an athlete with Stride and no routine", async () => {
+    it("doesn't queue uploads from an athlete with no routine", async () => {
       const { userId } = await signInFriend();
-      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
-      app.web.invalidate(userId);
 
       await appFetch(`${BASE}/webhooks/intervals`, {
         method: 'POST',
@@ -577,108 +512,6 @@ describe('per-athlete integrations', () => {
     });
   });
 
-  describe('Stride webhooks', () => {
-    const sign = (body: string, secret = 'stride-hook-secret') => {
-      const t = Math.floor(Date.now() / 1000);
-      return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
-    };
-    const strideEvent = (overrides: Record<string, unknown> = {}) =>
-      JSON.stringify({ id: 'evt_1', type: 'activity.updated', athlete_id: 'usr_friend', object_id: 'act_9', object_type: 'activity', occurred_at: '2026-12-14T18:00:00Z', ...overrides });
-    const deliverIntervals = (type: string, activityId: string) =>
-      appFetch(`${BASE}/webhooks/intervals`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type, activity: { id: activityId } }] }),
-      });
-
-    async function withWebhookSecret() {
-      process.env.STRIDE_WEBHOOK_SECRET = 'stride-hook-secret';
-      app = createApp({ database: createDatabase(':memory:') });
-      await app.ready();
-      appFetch = createAppFetch(app);
-    }
-
-    it("answers Stride's subscription check, even before the secret is set", async () => {
-      const res = await appFetch(`${BASE}/webhooks/stride?hub.mode=subscribe&hub.challenge=c-42&hub.verify_token=v`);
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ 'hub.challenge': 'c-42' });
-
-      const body = strideEvent();
-      const res2 = await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(body) }, body });
-      expect(res2.status).toBe(404);
-    });
-
-    it("queues a Stride session's RPE and feel for the athlete who connected it", async () => {
-      await withWebhookSecret();
-      const { userId } = await signInFriend();
-      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
-
-      const body = strideEvent();
-      const res = await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(body) }, body });
-      expect(res.status).toBe(200);
-      expect(strideSync.enqueue.mock.calls).toEqual([[userId, 'effort_from_stride', 'act_9']]);
-
-      const stranger = strideEvent({ id: 'evt_2', athlete_id: 'usr_nobody' });
-      await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(stranger) }, body: stranger });
-      const forged = strideEvent({ id: 'evt_3' });
-      const refused = await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(forged, 'wrong') }, body: forged });
-      expect(refused.status).toBe(401);
-      expect(strideSync.enqueue).toHaveBeenCalledOnce();
-    });
-
-    it('queues Intervals.icu uploads and updates for the Stride sync, only for athletes with Stride', async () => {
-      const { userId } = await signInFriend();
-      await deliverIntervals('ACTIVITY_UPDATED', 'i300');
-      expect(strideSync.enqueue).not.toHaveBeenCalled();
-
-      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
-      await deliverIntervals('ACTIVITY_UPDATED', 'i300');
-      await deliverIntervals('ACTIVITY_UPLOADED', 'i301');
-
-      expect(strideSync.enqueue.mock.calls).toEqual([
-        [userId, 'effort_from_icu', 'i300'],
-        [userId, 'effort_from_icu', 'i301'],
-      ]);
-      // Without an upload routine, nothing goes to the routine queue.
-      expect(queue.enqueueActivity).not.toHaveBeenCalled();
-    });
-
-    it('syncs the thresholds on a Stride metric or an Intervals.icu sport settings change', async () => {
-      const deliverSettings = () =>
-        appFetch(`${BASE}/webhooks/intervals`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: 'i2', type: 'SPORT_SETTINGS_UPDATED', sportSettings: [] }] }),
-        });
-      const { userId } = await signInFriend();
-      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
-      // Not without Stride's webhook: the sync would only go one way.
-      await deliverSettings();
-      expect(strideSync.enqueue).not.toHaveBeenCalled();
-
-      await withWebhookSecret();
-      const again = await signInFriend();
-      await app.web.settings.saveStrideConnection(again.userId, 'usr_friend');
-      await deliverSettings();
-      const metric = strideEvent({ id: 'evt_m', type: 'metric.created', object_id: 'met_1', object_type: 'metric' });
-      await appFetch(`${BASE}/webhooks/stride`, { method: 'POST', headers: { 'Stride-Signature': sign(metric) }, body: metric });
-
-      expect(strideSync.enqueue.mock.calls).toEqual([
-        [again.userId, 'thresholds', 'all'],
-        [again.userId, 'thresholds', 'all'],
-      ]);
-    });
-
-    it("gives the sync the athlete's Intervals.icu and Stride, and nothing without Stride", async () => {
-      const { userId } = await signInFriend();
-      expect(await strideSync.deps!.resolveTarget(userId)).toBeNull();
-
-      await app.web.settings.saveStrideConnection(userId, 'usr_friend');
-      app.web.invalidate(userId);
-      expect(await strideSync.deps!.resolveTarget(userId)).toMatchObject({ intervals: { athleteId: 'i2' }, stride: { tokenScope: userId } });
-    });
-  });
-
   describe('connecting Whoop', () => {
     /** Start the flow; returns the state Whoop would send back. */
     async function start(b: Browser): Promise<string> {
@@ -792,152 +625,6 @@ describe('per-athlete integrations', () => {
       expect(redis.deleteWhoopTokens).toHaveBeenCalledWith(undefined);
       expect(await app.web.settings.whoopUserId(userId)).toBeNull();
     });
-  });
-});
-
-describe('connecting Stride', () => {
-  const savedEnv = { ...process.env };
-  let app: DomestiqueApp;
-  let appFetch: ReturnType<typeof createAppFetch>;
-
-  beforeEach(async () => {
-    Object.assign(process.env, ENV, RETIRED_ENV);
-    vi.clearAllMocks();
-    strideTokenRequests.length = 0;
-    stubFetch(whoopApi);
-    app = createApp({ database: createDatabase(':memory:') });
-    await app.ready();
-    appFetch = createAppFetch(app);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    process.env = { ...savedEnv };
-  });
-
-  async function signInAs(who: 'owner' | 'friend'): Promise<{ b: Browser; userId: string }> {
-    if (who === 'friend') await app.web.directory.addInvite(ATHLETES.friend.id);
-    const b = browser(appFetch);
-    await signIn(b, who);
-    const principal = await app.web.directory.principalForAthlete(ATHLETES[who].id);
-    return { b, userId: principal!.userId };
-  }
-
-  /** Start the flow; returns the state Stride would send back, and the PKCE challenge. */
-  async function start(b: Browser): Promise<{ state: string; challenge: string }> {
-    const res = await b('/api/connect/stride/start');
-    expect(res.status).toBe(303);
-    const location = new URL(res.headers.get('location')!);
-    expect(location.origin + location.pathname).toBe('https://api.stride.is/oauth/authorize');
-    expect(location.searchParams.get('redirect_uri')).toBe(`${BASE}/api/connect/stride/callback`);
-    expect(location.searchParams.get('code_challenge_method')).toBe('S256');
-    expect(location.searchParams.get('resource')).toBe('https://api.stride.is/v1');
-    expect(location.searchParams.get('scope')).toContain('activities.write');
-    return { state: location.searchParams.get('state')!, challenge: location.searchParams.get('code_challenge')! };
-  }
-
-  const settingsStatus = (res: Response) => new URL(res.headers.get('location')!, BASE).searchParams.get('stride');
-
-  it('sends someone signed out to sign in', async () => {
-    const res = await browser(appFetch)('/api/connect/stride/start');
-    expect(res.headers.get('location')).toBe('/login');
-  });
-
-  it("links a friend's Stride with PKCE and stores the tokens under their scope", async () => {
-    const { b, userId } = await signInAs('friend');
-    const { state, challenge } = await start(b);
-
-    const res = await b(`/api/connect/stride/callback?code=friend-code&state=${state}`);
-
-    expect(settingsStatus(res)).toBe('connected');
-    // The verifier sent with the code matches the challenge sent to the consent page.
-    const verifier = strideTokenRequests.at(-1)!.get('code_verifier')!;
-    expect(createHash('sha256').update(verifier).digest('base64url')).toBe(challenge);
-    expect(redis.storeTokens).toHaveBeenCalledWith(
-      expect.objectContaining({ refreshToken: `stride:${userId}:refresh_token` }),
-      expect.objectContaining({ accessToken: 'access-friend-code', refreshToken: 'refresh-friend-code' })
-    );
-    expect(await app.web.settings.strideAthleteId(userId)).toBe('usr_friend');
-    expect(b.cookies.has('domestique_stride_state')).toBe(false);
-  });
-
-  it('syncs the thresholds after connecting, once the Stride webhook is set up', async () => {
-    const { b } = await signInAs('friend');
-    await b(`/api/connect/stride/callback?code=friend-code&state=${(await start(b)).state}`);
-    expect(strideSync.enqueue).not.toHaveBeenCalled();
-
-    process.env.STRIDE_WEBHOOK_SECRET = 'stride-hook-secret';
-    app = createApp({ database: createDatabase(':memory:') });
-    await app.ready();
-    appFetch = createAppFetch(app);
-    const again = await signInAs('friend');
-    await again.b(`/api/connect/stride/callback?code=friend-code&state=${(await start(again.b)).state}`);
-    expect(strideSync.enqueue).toHaveBeenCalledWith(again.userId, 'thresholds', 'all');
-  });
-
-  it("stores the owner's tokens under unscoped keys", async () => {
-    const { b } = await signInAs('owner');
-    await b(`/api/connect/stride/callback?code=owner-code&state=${(await start(b)).state}`);
-
-    expect(redis.storeTokens).toHaveBeenCalledWith(
-      expect.objectContaining({ refreshToken: 'stride:refresh_token' }),
-      expect.objectContaining({ accessToken: 'access-owner-code' })
-    );
-  });
-
-  it('refuses a Stride account another athlete already linked', async () => {
-    const owner = await signInAs('owner');
-    await owner.b(`/api/connect/stride/callback?code=owner-code&state=${(await start(owner.b)).state}`);
-
-    const { b, userId } = await signInAs('friend');
-    const res = await b(`/api/connect/stride/callback?code=taken-code&state=${(await start(b)).state}`);
-
-    expect(settingsStatus(res)).toBe('in_use');
-    expect(await app.web.settings.strideAthleteId(userId)).toBeNull();
-  });
-
-  it("doesn't keep a link whose tokens couldn't be saved", async () => {
-    const { b, userId } = await signInAs('friend');
-    vi.mocked(redis.storeTokens).mockResolvedValueOnce({ success: false } as never);
-
-    const res = await b(`/api/connect/stride/callback?code=friend-code&state=${(await start(b)).state}`);
-
-    expect(settingsStatus(res)).toBe('error');
-    expect(await app.web.settings.strideAthleteId(userId)).toBeNull();
-  });
-
-  it.each([
-    ['a state that does not match', (state: string) => `code=friend-code&state=${state}x`, 'error'],
-    ['no state', () => 'code=friend-code', 'error'],
-    ['a refused grant', (state: string) => `error=access_denied&state=${state}`, 'denied'],
-    ['a code Stride rejects', (state: string) => `code=bad-code&state=${state}`, 'error'],
-  ])('reports %s without linking', async (_label, query, status) => {
-    const { b, userId } = await signInAs('friend');
-    const { state } = await start(b);
-
-    const res = await b(`/api/connect/stride/callback?${query(state)}`);
-
-    expect(settingsStatus(res)).toBe(status);
-    expect(redis.storeTokens).not.toHaveBeenCalled();
-    expect(await app.web.settings.strideAthleteId(userId)).toBeNull();
-  });
-
-  it('disconnects: forgets the tokens and the link', async () => {
-    const { b, userId } = await signInAs('friend');
-    await b(`/api/connect/stride/callback?code=friend-code&state=${(await start(b)).state}`);
-    const principal = await app.web.directory.principalForUser(userId);
-
-    await app.web.strideConnect!.disconnect(principal!);
-
-    expect(redis.deleteTokens).toHaveBeenCalledWith(expect.objectContaining({ accessToken: `stride:${userId}:access_token` }));
-    expect(await app.web.settings.strideAthleteId(userId)).toBeNull();
-  });
-
-  it('answers 404 without a Stride app', async () => {
-    delete process.env.STRIDE_CLIENT_ID;
-    const fetchWithout = createAppFetch(createApp({ database: createDatabase(':memory:') }));
-    expect((await fetchWithout(`${BASE}/api/connect/stride/start`)).status).toBe(404);
-    expect((await fetchWithout(`${BASE}/api/connect/stride/callback`)).status).toBe(404);
   });
 });
 

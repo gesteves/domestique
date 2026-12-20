@@ -13,12 +13,10 @@ import {
   parseWeightToKg,
   type LogActivitySport,
 } from '../utils/activity-input.js';
-import { DOMESTIQUE_TAG, STRIDE_STEPS_DAYS, fetchAndMergePlannedWorkouts, mergePlannedWorkoutSources, sportToActivityType, withStrideSteps } from '../utils/workout-utils.js';
+import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, sportToActivityType } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { eventEndForLastDay, lastDayOfEvent } from '../utils/event-dates.js';
 import { mergeRaces } from '../utils/race-utils.js';
-import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
-import type { StrideClient } from '../clients/stride.js';
 import { generateWorkoutDoc, generateWorkoutName } from '../utils/workout-generator.js';
 import { hasParsedSteps, summarizePlannedWorkout, type ParsedWorkoutEvent, type PlannedWorkoutSummary } from '../utils/workout-check.js';
 import { summarizeFormWorkout } from '../utils/form-workout.js';
@@ -251,8 +249,7 @@ const SWIM_DESCRIPTION_ERROR =
 export class PlanningTools {
   constructor(
     private intervals: IntervalsClient,
-    private trainerroad: TrainerRoadClient | null,
-    private stride: StrideClient | null = null
+    private trainerroad: TrainerRoadClient | null
   ) {}
 
   /**
@@ -288,16 +285,13 @@ export class PlanningTools {
       intervalsRaces,
       trainerroadRaces,
       weeklyTargets,
-      strideAnnotations,
-      strideRaces,
     ] = await Promise.all([
       fetchAndMergePlannedWorkouts(
         this.intervals,
         this.trainerroad,
         startDateStr,
         endDateStr,
-        timezone,
-        this.stride
+        timezone
       ),
       this.intervals.getAnnotations(startDateStr, endDateStr).catch((e) => {
         logWarn('PlanningTools', 'Error fetching Intervals.icu annotations for upcoming activities', e);
@@ -337,14 +331,11 @@ export class PlanningTools {
           logWarn('PlanningTools', 'Error fetching Intervals.icu weekly targets for upcoming activities', e);
           return [] as WeeklyTarget[];
         }),
-      strideAnnotationsOrEmpty(this.stride, startDateStr, endDateStr, 'PlanningTools'),
-      strideRacesOrEmpty(this.stride, startDateStr, endDateStr, timezone, 'PlanningTools'),
     ]);
 
     const annotations = mergeAnnotations(intervalsAnnotations, [
       ...trainerroadAnnotations,
       ...trainerroadPhaseStarts,
-      ...strideAnnotations,
     ]);
 
     let workouts = mergedWorkouts;
@@ -357,15 +348,11 @@ export class PlanningTools {
 
     const sortedWorkouts = type === 'races'
       ? []
-      : await withStrideSteps(
-          this.stride,
-          workouts.sort((a, b) => new Date(a.scheduled_for).getTime() - new Date(b.scheduled_for).getTime()),
-          addDaysToYMD(startDateStr, STRIDE_STEPS_DAYS - 1)
-        );
+      : workouts.sort((a, b) => new Date(a.scheduled_for).getTime() - new Date(b.scheduled_for).getTime());
 
     // ICU races are returned within range (API filtered); TR's getUpcomingRaces
     // is unbounded — range-filter the merged set at this layer.
-    const racesInRange = mergeRaces(intervalsRaces, trainerroadRaces, strideRaces).filter((race) => {
+    const racesInRange = mergeRaces(intervalsRaces, trainerroadRaces).filter((race) => {
       const ymd = race.scheduled_for.slice(0, 10);
       return ymd >= startDateStr && ymd <= endDateStr;
     });
@@ -858,7 +845,6 @@ export class PlanningTools {
   /**
    * Sync TrainerRoad running workouts to Intervals.icu.
    * Identifies TR runs that need syncing, updating, and orphaned Domestique workouts.
-   * Runs the athlete already has in Stride are left to Stride, so devices don't get them twice.
    */
   async syncTRRuns(params: {
     oldest?: string;
@@ -868,7 +854,6 @@ export class PlanningTools {
       tr_runs_found: 0,
       orphans_deleted: 0,
       runs_to_sync: [],
-      runs_in_stride: [],
       runs_to_update: [],
       deleted: [],
       errors: [],
@@ -914,29 +899,9 @@ export class PlanningTools {
     // 3. Build lookup map: external_id -> ICU workout
     const icuByExternalId = new Map(domestiqueWorkouts.map((d) => [d.external_id!, d]));
 
-    // 4. Categorize TR runs: already in Stride, new (need syncing) or changed (need updating)
-    const strideCopies = await this.strideCopiesOf(trWorkouts, startDate, endDate, timezone).catch((e) => {
-      logWarn('PlanningTools', 'Error fetching Stride sessions for the TrainerRoad run sync', e);
-      result.errors.push(
-        "Stride couldn't be read, so some of these runs may already be planned there. Check with the athlete before creating them."
-      );
-      return new Map<string, PlannedWorkout>();
-    });
+    // 4. Categorize TR runs: new (need syncing) or changed (need updating)
     for (const trRun of trRuns) {
       const existingIcu = icuByExternalId.get(trRun.id);
-      const strideCopy = strideCopies.get(trRun.id);
-
-      if (strideCopy) {
-        result.runs_in_stride.push({
-          tr_uid: trRun.id,
-          tr_name: trRun.name,
-          scheduled_for: trRun.scheduled_for,
-          stride_id: strideCopy.id,
-          stride_name: strideCopy.name,
-          ...(existingIcu ? { icu_event_id: String(existingIcu.id) } : {}),
-        });
-        continue;
-      }
 
       if (!existingIcu) {
         // No matching ICU workout - needs to be created
@@ -1003,22 +968,6 @@ export class PlanningTools {
     }
 
     return result;
-  }
-
-  /** The Stride session of each TrainerRoad workout that's planned in both, by TrainerRoad ID. */
-  private async strideCopiesOf(
-    trWorkouts: PlannedWorkout[],
-    startDate: string,
-    endDate: string,
-    timezone: string
-  ): Promise<Map<string, PlannedWorkout>> {
-    const copies = new Map<string, PlannedWorkout>();
-    if (!this.stride) return copies;
-    const sessions = await this.stride.getPlannedWorkouts(startDate, endDate, timezone);
-    for (const workout of mergePlannedWorkoutSources([sessions, trWorkouts])) {
-      for (const copy of workout.also_planned_in ?? []) copies.set(copy.id, workout);
-    }
-    return copies;
   }
 
   /**

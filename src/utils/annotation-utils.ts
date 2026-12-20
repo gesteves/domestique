@@ -1,9 +1,8 @@
 import type { Annotation } from '../types/index.js';
 
 /**
- * Merge annotations from Intervals.icu and a plan source (TrainerRoad or
- * Stride, passed together as `trainerroadAnnotations`), deduplicating the
- * plan source's entries against Intervals.icu when both refer to the same
+ * Merge annotations from Intervals.icu and TrainerRoad, deduplicating the
+ * TrainerRoad entries against Intervals.icu when both refer to the same
  * logical event. Intervals.icu wins because it carries category and
  * training_availability metadata that TrainerRoad does not. Output is sorted
  * by start_date.
