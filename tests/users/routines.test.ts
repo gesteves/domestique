@@ -266,6 +266,10 @@ describe('parseRoutineUrl', () => {
     ['https://api.anthropic.com/v1/claude_code/routines/trig_123', null],
     ['https://example.com/v1/claude_code/routines/trig_123/fire', null],
     ['http://api.anthropic.com/v1/claude_code/routines/trig_123/fire', null],
+    ['https://user:pass@api.anthropic.com/v1/claude_code/routines/trig_123/fire', null],
+    ['https://api.anthropic.com:8443/v1/claude_code/routines/trig_123/fire', null],
+    // The default port is the same URL.
+    ['https://api.anthropic.com:443/v1/claude_code/routines/trig_123/fire', 'https://api.anthropic.com/v1/claude_code/routines/trig_123/fire'],
   ])('%s → %s', (raw, expected) => {
     expect(parseRoutineUrl(raw)).toBe(expected);
   });

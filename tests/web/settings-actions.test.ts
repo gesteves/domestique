@@ -113,6 +113,24 @@ describe('admin actions', () => {
     expect(directory.removeInvite).toHaveBeenCalledWith('i2');
     expect(invalidate).toHaveBeenCalledWith('user-2');
   });
+
+  it("refuses to delete an athlete's data for anyone but the owner, or while they're invited", async () => {
+    const { deleteAthleteData } = await import('../../src/web/admin-actions.js');
+    const directory = {
+      isOwnerAthlete: () => false,
+      isInvited: vi.fn(async () => true),
+      userIdForAthlete: vi.fn(async () => 'user-2'),
+      deleteUser: vi.fn(),
+    };
+    session.web = { directory, invalidate: vi.fn(), routines: { list: async () => [] }, whoopConnect: null, strideConnect: null };
+
+    session.viewer = { userId: 'u2', name: 'Athlete', principal: { key: 'u2', athleteId: 'i2', isOwner: false } };
+    await expect(deleteAthleteData(form({ athleteId: 'i3' }))).rejects.toThrow('Only the owner');
+
+    session.viewer = { userId: 'owner', name: 'Owner', principal: { key: 'owner', athleteId: 'i1', isOwner: true } };
+    await expect(deleteAthleteData(form({ athleteId: 'i2' }))).rejects.toThrow('Remove their invite');
+    expect(directory.deleteUser).not.toHaveBeenCalled();
+  });
 });
 
 describe('Garmin key', () => {

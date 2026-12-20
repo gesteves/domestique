@@ -29,7 +29,7 @@ import { checkStride, STRIDE_LOOKAHEAD_DAYS } from '../../web/stride-check.js';
 import { StrideClient } from '../../clients/stride.js';
 import { missingWhoopFields } from '../../web/whoop-fields.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
-import { mcpConnectorUrl } from '../../web/urls.js';
+import { mcpConnectorUrl, messageFor, type SearchParams } from '../../web/urls.js';
 import { taskAvailability } from '../../web/task-availability.js';
 
 export const dynamic = 'force-dynamic';
@@ -493,7 +493,7 @@ function Garmin({ apiKey, scope }: { apiKey: string | null; scope: string | unde
 }
 
 /** The signed-in athlete's connector URL, connected apps and services. */
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const web = webServices();
   if (!web) notFound();
   const viewer = await currentViewer();
@@ -511,7 +511,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     searchParams,
   ]);
   const runs = await lastRoutineRuns(routines.map((r) => r.id));
-  const whoopMessage = params.whoop ? WHOOP_MESSAGES[params.whoop] : undefined;
+  const whoopMessage = messageFor(WHOOP_MESSAGES, params.whoop);
   const whoopLinked = whoopConnectedAt !== null;
   const unavailable = taskAvailability(web, whoopLinked);
   // One read of the profile: the Intervals.icu row checks access with it, and quiet hours show its timezone.
@@ -549,7 +549,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               oauth={config.stride}
               connected={strideConnectedAt !== null}
               scope={scope}
-              message={params.stride ? STRIDE_MESSAGES[params.stride] : undefined}
+              message={messageFor(STRIDE_MESSAGES, params.stride)}
             />
             <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
             <Garmin apiKey={settings.garminApiKey} scope={scope} />

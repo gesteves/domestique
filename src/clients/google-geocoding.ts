@@ -6,7 +6,7 @@ import {
   googleErrorBuilders,
 } from './google-api-error-helpers.js';
 import { httpRequestJson } from './http.js';
-import { logApiCall, logApiError } from '../utils/logger.js';
+import { logApiCall, logApiError, coordsForLog } from '../utils/logger.js';
 
 const GOOGLE_GEOCODING_API_BASE = 'https://maps.googleapis.com/maps/api/geocode';
 
@@ -176,11 +176,11 @@ export class GoogleGeocodingClient {
     url.searchParams.set('language', 'en');
     url.searchParams.set('key', this.config.apiKey);
 
-    logApiCall('GoogleGeocoding', `/geocode/json (${latitude},${longitude})`);
+    logApiCall('GoogleGeocoding', `/geocode/json (${coordsForLog(latitude, longitude)})`);
 
     const context: ErrorContext = {
       operation: 'reverse geocode coordinates',
-      resource: `${latitude},${longitude}`,
+      resource: `${coordsForLog(latitude, longitude)}`,
     };
 
     const response = await httpRequestJson<GoogleGeocodingResponse>({

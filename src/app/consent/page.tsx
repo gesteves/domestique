@@ -1,3 +1,4 @@
+import { param, type SearchParams } from '../../web/urls.js';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
 import { ConsentButtons } from '../../components/consent-buttons.js';
@@ -12,15 +13,15 @@ export const metadata: Metadata = { title: 'Allow access' };
  * The OAuth server's `consentPage`: asks a signed-in athlete whether an MCP
  * connector (Claude, ChatGPT, …) may use Domestique on their behalf.
  */
-export default async function ConsentPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function ConsentPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const web = webServices();
   if (!web) notFound();
   const params = await searchParams;
   const viewer = await currentViewer();
   if (!viewer) redirect('/login');
 
-  const clientName = (await oauthClientName(web, params.client_id)) ?? 'This app';
-  const returnHost = redirectHost(params.redirect_uri);
+  const clientName = (await oauthClientName(web, param(params.client_id))) ?? 'This app';
+  const returnHost = redirectHost(param(params.redirect_uri));
 
   return (
     <>

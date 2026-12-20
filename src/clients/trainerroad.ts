@@ -6,7 +6,7 @@ import { formatDuration } from '../utils/format-units.js';
 import { addDaysToYMD } from '../utils/tz.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { TrainerRoadApiError } from '../errors/index.js';
-import { httpRequestText } from './http.js';
+import { httpRequestText, type RedirectPolicy } from './http.js';
 import { logApiCall, logWarn } from '../utils/logger.js';
 import { categorizeAnnotation } from '../utils/annotation-categorizer.js';
 import { classifyRacePriority } from '../utils/race-priority-classifier.js';
@@ -17,6 +17,15 @@ import {
   loadMarkers,
   rememberMarkers,
 } from '../utils/training-phase-cache.js';
+
+/** TrainerRoad's own hosts: the only ones a calendar feed is fetched from. */
+export const TRAINERROAD_HOSTS: ReadonlySet<string> = new Set(['www.trainerroad.com', 'trainerroad.com', 'api.trainerroad.com']);
+
+/** Where a feed request may be redirected. */
+export const TRAINERROAD_REDIRECTS: RedirectPolicy = { hosts: TRAINERROAD_HOSTS };
+
+/** Largest calendar feed read: years of workouts come to a few megabytes. */
+const MAX_FEED_BYTES = 20 * 1024 * 1024;
 
 interface CalendarEvent {
   uid: string;
@@ -36,7 +45,9 @@ export class TrainerRoadClient {
   }
 
   /**
-   * Fetch and parse the iCalendar feed (always fresh, no caching)
+   * Fetch and parse the iCalendar feed (always fresh, no caching).
+   * Redirects are followed only within TrainerRoad (trainerroad.com sends
+   * feeds on to www), and the feed may be at most {@link MAX_FEED_BYTES}.
    */
   private async fetchCalendar(): Promise<CalendarEvent[]> {
     logApiCall('TrainerRoad', 'calendar');
@@ -50,6 +61,8 @@ export class TrainerRoadClient {
       url: this.config.calendarUrl,
       // The feed URL embeds a private access token; never log it.
       logUrl: 'TrainerRoad calendar feed (URL redacted)',
+      redirect: TRAINERROAD_REDIRECTS,
+      maxBytes: MAX_FEED_BYTES,
       context: errorContext,
       toHttpError: (status, ctx, body) => TrainerRoadApiError.fromHttpStatus(status, ctx, body),
       toNetworkError: (ctx, err) => TrainerRoadApiError.networkError(ctx, err),

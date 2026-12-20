@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  fetchWithRedirectPolicy,
   httpRequestJson,
   httpRequestText,
   httpRequestVoid,
@@ -217,5 +218,73 @@ describe('request timeouts', () => {
     expect(err).toBeInstanceOf(IntervalsApiError);
     expect(err.message).toContain('timed out');
     errorSpy.mockRestore();
+  });
+});
+
+describe('fetchWithRedirectPolicy', () => {
+  const redirect = (location: string, status = 301) => new Response(null, { status, headers: { location } });
+  const hosts = { hosts: new Set(['www.trainerroad.com']) };
+
+  it("follows fetch's default when no policy is given", async () => {
+    mockFetch.mockResolvedValueOnce(new Response('ok'));
+    await fetchWithRedirectPolicy('https://a.test/x', {});
+    expect(mockFetch.mock.calls[0][1].redirect).toBeUndefined();
+  });
+
+  it("asks fetch to refuse redirects with 'error'", async () => {
+    mockFetch.mockResolvedValueOnce(new Response('ok'));
+    await fetchWithRedirectPolicy('https://a.test/x', {}, 'error');
+    expect(mockFetch.mock.calls[0][1].redirect).toBe('error');
+  });
+
+  it('follows a redirect to an allowed host', async () => {
+    mockFetch.mockResolvedValueOnce(redirect('https://www.trainerroad.com/feed/abc')).mockResolvedValueOnce(new Response('BEGIN:VCALENDAR'));
+
+    const response = await fetchWithRedirectPolicy('https://trainerroad.com/feed/abc', {}, hosts);
+
+    expect(await response.text()).toBe('BEGIN:VCALENDAR');
+    expect(mockFetch.mock.calls.map((c) => c[0])).toEqual(['https://trainerroad.com/feed/abc', 'https://www.trainerroad.com/feed/abc']);
+    expect(mockFetch.mock.calls[0][1].redirect).toBe('manual');
+  });
+
+  it('refuses a redirect to another host, without naming the URL', async () => {
+    mockFetch.mockResolvedValueOnce(redirect('https://evil.test/collect?feed=abc'));
+
+    const error = await fetchWithRedirectPolicy('https://trainerroad.com/feed/abc', {}, hosts).catch((e) => e);
+
+    expect(error.message).toContain('evil.test');
+    expect(error.message).not.toContain('abc');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a redirect to plain HTTP, even on an allowed host', async () => {
+    mockFetch.mockResolvedValueOnce(redirect('http://www.trainerroad.com/feed/abc'));
+    await expect(fetchWithRedirectPolicy('https://trainerroad.com/feed/abc', {}, hosts)).rejects.toThrow("isn't allowed");
+  });
+
+  it('stops after five redirects', async () => {
+    mockFetch.mockImplementation(async () => redirect('https://www.trainerroad.com/loop', 302));
+    await expect(fetchWithRedirectPolicy('https://www.trainerroad.com/loop', {}, hosts)).rejects.toThrow('too many redirects');
+    expect(mockFetch).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe('httpRequestText with maxBytes', () => {
+  it('reads a body within the limit', async () => {
+    mockFetch.mockResolvedValueOnce(new Response('x'.repeat(100)));
+    await expect(httpRequestText({ url: 'https://a.test', context: ctx, maxBytes: 100, ...builders })).resolves.toHaveLength(100);
+  });
+
+  it('refuses a streamed body over the limit', async () => {
+    mockFetch.mockResolvedValueOnce(new Response('x'.repeat(101)));
+    await expect(httpRequestText({ url: 'https://a.test', context: ctx, maxBytes: 100, ...builders })).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('refuses a declared Content-Length over the limit without reading it', async () => {
+    const body = new ReadableStream({ pull: () => { throw new Error('should not be read'); } });
+    mockFetch.mockResolvedValueOnce(new Response(body, { headers: { 'content-length': '5000000' } }));
+    const error = await httpRequestText({ url: 'https://a.test', context: ctx, maxBytes: 1024 * 1024, ...builders }).catch((e) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.message).toContain('larger than 1 MB');
   });
 });

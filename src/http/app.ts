@@ -183,6 +183,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   // clients/caches are reused across requests. 2025-era clients that still
   // send `initialize` are served statelessly by the same factory (the SDK's
   // default `legacy: 'stateless'`).
+  const MCP_MAX_BODY_BYTES = 1024 * 1024;
   const mcpHandler = createMcpHandler(
     async (ctx) => {
       const athlete = ctx.authInfo?.extra?.athlete as Athlete | undefined;
@@ -199,7 +200,11 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       registerViewResources(server, { serverUrl });
       return server;
     },
-    { onerror: (error) => logError('Server', 'MCP handler error', error) }
+    {
+      onerror: (error) => logError('Server', 'MCP handler error', error),
+      // No tool call comes near this; the SDK's default is 4 MiB.
+      maxRequestBodySize: MCP_MAX_BODY_BYTES,
+    }
   );
 
   if (isMcpRequestLoggingEnabled()) {

@@ -185,9 +185,28 @@ const SENSITIVE_QUERY_PARAMS = new Set([
 ]);
 
 /**
+ * Decimal places kept when a location is logged: about a kilometre, enough
+ * to debug a lookup without recording where the athlete is.
+ */
+const COORD_LOG_DECIMALS = 2;
+
+/** A location as it's safe to log or send to Bugsnag: rounded to about a kilometre. */
+export function coordsForLog(latitude: number, longitude: number): string {
+  return `${latitude.toFixed(COORD_LOG_DECIMALS)},${longitude.toFixed(COORD_LOG_DECIMALS)}`;
+}
+
+/** Query parameters that carry a location, rounded by {@link redactUrl}. */
+const COORDINATE_QUERY_PARAMS = new Set(['location', 'locations', 'latlng', 'location.latitude', 'location.longitude']);
+
+function roundCoordinates(value: string): string {
+  return value.replace(/-?\d+\.\d+/g, (n) => Number(n).toFixed(COORD_LOG_DECIMALS));
+}
+
+/**
  * Replace credential-bearing query parameter values (e.g. Google's `key=`)
- * with `REDACTED` so URLs can be logged and sent to Bugsnag safely. Returns
- * the input unchanged if it isn't a parseable absolute URL.
+ * with `REDACTED`, and round location parameters to about a kilometre, so
+ * URLs can be logged and sent to Bugsnag safely. Returns the input unchanged
+ * if it isn't a parseable absolute URL.
  */
 export function redactUrl(url: string): string {
   let parsed: URL;
@@ -201,6 +220,13 @@ export function redactUrl(url: string): string {
     if (SENSITIVE_QUERY_PARAMS.has(name.toLowerCase())) {
       parsed.searchParams.set(name, 'REDACTED');
       changed = true;
+    } else if (COORDINATE_QUERY_PARAMS.has(name.toLowerCase())) {
+      const value = parsed.searchParams.get(name) ?? '';
+      const rounded = roundCoordinates(value);
+      if (rounded !== value) {
+        parsed.searchParams.set(name, rounded);
+        changed = true;
+      }
     }
   }
   if (parsed.username || parsed.password) {

@@ -4,7 +4,7 @@ import { Nav, Notice, PageHeading } from '../../components/ui.js';
 import { SignInButton } from '../../components/sign-in-button.js';
 import { oauthClientName } from '../../web/oauth-client.js';
 import { signInErrorMessage, webServices } from '../../web/session.js';
-import { safeReturnPath } from '../../web/urls.js';
+import { param, safeReturnPath, type SearchParams } from '../../web/urls.js';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Sign in' };
@@ -16,13 +16,13 @@ export const metadata: Metadata = { title: 'Sign in' };
  * Otherwise sign-in goes to `next`, a path on this site (a task's page, say),
  * or the settings page. 404 in single-user mode.
  */
-export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const web = webServices();
   if (!web) notFound();
   const params = await searchParams;
-  const error = signInErrorMessage(params.error);
+  const error = signInErrorMessage(param(params.error));
   const next = safeReturnPath(params.next) ?? undefined;
-  const connecting = params.sig ? ((await oauthClientName(web, params.client_id)) ?? 'your app') : null;
+  const connecting = params.sig ? ((await oauthClientName(web, param(params.client_id))) ?? 'your app') : null;
 
   return (
     <>

@@ -163,6 +163,38 @@ export class UserDirectory {
     if (row) await this.db.delete(session).where(eq(session.userId, row.userId));
   }
 
+  /**
+   * The Better Auth user of an athlete who has signed in, invited or not, or
+   * null when they never have.
+   */
+  async userIdForAthlete(athleteId: string): Promise<string | null> {
+    return (await this.findIntervalsAccount(normalizeAthleteId(athleteId)))?.userId ?? null;
+  }
+
+  /** Whether an athlete is on the invite list. */
+  async isInvited(athleteId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: invite.intervalsAthleteId })
+      .from(invite)
+      .where(eq(invite.intervalsAthleteId, normalizeAthleteId(athleteId)))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /** Whether an athlete ID is the owner's. */
+  isOwnerAthlete(athleteId: string): boolean {
+    return normalizeAthleteId(athleteId) === this.ownerAthleteId;
+  }
+
+  /**
+   * Delete a user and, through the database's cascades, everything kept for
+   * them: their Intervals.icu account and its tokens, sessions, settings,
+   * tasks, Whoop and Stride links, and MCP clients' tokens and consents.
+   */
+  async deleteUser(userId: string): Promise<void> {
+    await this.db.delete(user).where(eq(user.id, userId));
+  }
+
   private async findIntervalsAccount(athleteId: string) {
     const [row] = await this.db
       .select({ id: account.id, userId: account.userId })

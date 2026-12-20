@@ -24,6 +24,13 @@ describe('Logger', () => {
       expect(out).toContain('location.latitude=1');
     });
 
+    it('rounds location parameters to about a kilometre', () => {
+      const out = redactUrl('https://maps.googleapis.com/maps/api/timezone/json?location=40.712776,-74.005974&timestamp=1');
+      expect(new URL(out).searchParams.get('location')).toBe('40.71,-74.01');
+      const weather = new URL(redactUrl('https://weather.googleapis.com/v1/x?location.latitude=40.712776&location.longitude=-74.005974'));
+      expect([weather.searchParams.get('location.latitude'), weather.searchParams.get('location.longitude')]).toEqual(['40.71', '-74.01']);
+    });
+
     it('strips userinfo credentials', () => {
       expect(redactUrl('https://user:pass@example.test/x')).toBe('https://example.test/x');
     });

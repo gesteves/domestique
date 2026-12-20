@@ -5,7 +5,7 @@ import {
   googleErrorBuilders,
 } from './google-api-error-helpers.js';
 import { httpRequestJson } from './http.js';
-import { logApiCall } from '../utils/logger.js';
+import { logApiCall, coordsForLog } from '../utils/logger.js';
 
 const GOOGLE_WEATHER_API_BASE = 'https://weather.googleapis.com/v1';
 
@@ -301,14 +301,14 @@ export class GoogleWeatherClient {
     longitude: number
   ): Promise<GoogleCurrentConditionsResponse> {
     const url = this.buildUrl('/currentConditions:lookup', latitude, longitude, { units: true });
-    logApiCall('GoogleWeather', `/currentConditions:lookup (${latitude},${longitude})`);
+    logApiCall('GoogleWeather', `/currentConditions:lookup (${coordsForLog(latitude, longitude)})`);
 
     return httpRequestJson<GoogleCurrentConditionsResponse>({
       url: url.toString(),
       headers: { Accept: 'application/json' },
       context: {
         operation: 'fetch current conditions',
-        resource: `${latitude},${longitude}`,
+        resource: `${coordsForLog(latitude, longitude)}`,
       },
       ...googleWeatherHttpErrorBuilders,
     });
@@ -355,7 +355,7 @@ export class GoogleWeatherClient {
       pageNumber += 1;
       logApiCall(
         'GoogleWeather',
-        `/forecast/hours:lookup (${latitude},${longitude}, hours=${totalHours}, page=${pageNumber})`
+        `/forecast/hours:lookup (${coordsForLog(latitude, longitude)}, hours=${totalHours}, page=${pageNumber})`
       );
 
       const page = await httpRequestJson<GoogleHourlyForecastResponse>({
@@ -363,7 +363,7 @@ export class GoogleWeatherClient {
         headers: { Accept: 'application/json' },
         context: {
           operation: 'fetch hourly forecast',
-          resource: `${latitude},${longitude}`,
+          resource: `${coordsForLog(latitude, longitude)}`,
           parameters: { hours: totalHours, pageSize, page: pageNumber },
         },
         ...googleWeatherHttpErrorBuilders,
@@ -391,14 +391,14 @@ export class GoogleWeatherClient {
     const url = this.buildUrl('/forecast/days:lookup', latitude, longitude, { units: true });
     url.searchParams.set('days', '10');
     url.searchParams.set('pageSize', '10');
-    logApiCall('GoogleWeather', `/forecast/days:lookup (${latitude},${longitude})`);
+    logApiCall('GoogleWeather', `/forecast/days:lookup (${coordsForLog(latitude, longitude)})`);
 
     return httpRequestJson<GoogleDailyForecastResponse>({
       url: url.toString(),
       headers: { Accept: 'application/json' },
       context: {
         operation: 'fetch daily forecast',
-        resource: `${latitude},${longitude}`,
+        resource: `${coordsForLog(latitude, longitude)}`,
       },
       ...googleWeatherHttpErrorBuilders,
     });
@@ -413,14 +413,14 @@ export class GoogleWeatherClient {
     longitude: number
   ): Promise<GoogleWeatherAlertsResponse> {
     const url = this.buildUrl('/publicAlerts:lookup', latitude, longitude);
-    logApiCall('GoogleWeather', `/publicAlerts:lookup (${latitude},${longitude})`);
+    logApiCall('GoogleWeather', `/publicAlerts:lookup (${coordsForLog(latitude, longitude)})`);
 
     return httpRequestJson<GoogleWeatherAlertsResponse>({
       url: url.toString(),
       headers: { Accept: 'application/json' },
       context: {
         operation: 'fetch weather alerts',
-        resource: `${latitude},${longitude}`,
+        resource: `${coordsForLog(latitude, longitude)}`,
       },
       ...googleWeatherHttpErrorBuilders,
     });

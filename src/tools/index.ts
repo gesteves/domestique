@@ -60,14 +60,25 @@ const STARTS_ROUTINE: ToolAnnotations = { readOnlyHint: false, destructiveHint: 
 // them to plain identifier characters so a crafted value (e.g.
 // "../athlete/i123") can't redirect a write to a different endpoint.
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+// Upper bounds on tool inputs. The MCP body is capped too (see
+// createMcpHandler), but a field's own limit keeps one oversized value, such
+// as a workout structure sent on to Claude on the server's key, out of the
+// tool and gives the model an error it can act on.
+const MAX_NAME = 200;
+const MAX_TEXT = 10_000;
+const MAX_STRUCTURE = 4_000;
+const MAX_URL = 2_000;
+const MAX_SHORT = 500;
+const MAX_LIST = 50;
+
 const ACTIVITY_ID = z.string().regex(ID_PATTERN, 'Activity ID must contain only letters, digits, "-" or "_"');
 const EVENT_ID = z.string().regex(ID_PATTERN, 'Event ID must contain only letters, digits, "-" or "_"');
 const ROUTINE_ID = z.string().regex(/^[0-9a-f-]{32,36}$/i, 'Routine ID must be an ID from list_routines').describe('Routine ID, from list_routines');
 const ROUTINE_TRIGGER = z.enum(ROUTINE_TRIGGERS as [RoutineTrigger, ...RoutineTrigger[]]);
 const QUIET_HOURS = z
   .object({
-    start: z.string().describe('When quiet hours start, as 24-hour HH:mm (e.g. "22:00")'),
-    end: z.string().describe('When they end, as 24-hour HH:mm (e.g. "07:00"); before start means overnight'),
+    start: z.string().max(MAX_SHORT).describe('When quiet hours start, as 24-hour HH:mm (e.g. "22:00")'),
+    end: z.string().max(MAX_SHORT).describe('When they end, as 24-hour HH:mm (e.g. "07:00"); before start means overnight'),
   })
   .describe(
     "Times, in the athlete's Intervals.icu timezone, when the trigger doesn't start the routine. A trigger then skips that run, and the same trigger after quiet hours still starts it (Whoop scoring the recovery again, say). Run now ignores them"
@@ -501,8 +512,8 @@ export class ToolRegistry {
         title: 'Strain History',
         description: `Daily Whoop strain (0-21, logarithmic) and step count over a date range, plus the per-day list of activities the user logged in the Whoop app. Use this to spot strain trends, correlate strain against recovery trends, or identify high- or low-load periods. Date parameters accept ISO YYYY-MM-DD or natural language ("yesterday", "7 days ago", "last week").`,
         inputSchema: {
-          oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
-          newest: z.string().optional().describe('End date (defaults to today)'),
+          oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago")'),
+          newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         },
         outputSchema: schemas.strainHistoryOutputSchema,
         annotations: READ_ONLY,
@@ -516,8 +527,8 @@ export class ToolRegistry {
       title: 'Activity History',
       description: `Completed workouts and fitness activities in a past date range, with comprehensive summary metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. Also returns calendar annotations from Intervals.icu, Stride and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. **Never** pass today's date — past dates only. ${STRAVA_LIMITATION_NOTE}`,
       inputSchema: {
-        oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago"). Cannot be today.'),
-        newest: z.string().optional().describe('End date (defaults to yesterday). Cannot be today.'),
+        oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago"). Cannot be today.'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to yesterday). Cannot be today.'),
         sport: z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength']).optional().describe('Filter by sport type'),
         type: z.enum(['workouts', 'races']).optional().describe("Filter to a single event type. History is workouts-only, so 'races' yields an empty workouts array (annotations are still returned). Omit to return all available event types."),
       },
@@ -569,8 +580,8 @@ export class ToolRegistry {
         title: 'Recovery Trends',
         description: `Daily Whoop recovery, sleep, and HRV over a date range, plus per-period summary statistics. Use to spot recovery trends, correlate recovery against training load or completed workouts, or flag periods of poor recovery that suggest overtraining. Date parameters accept ISO YYYY-MM-DD or natural language ("yesterday", "7 days ago", "last week").`,
         inputSchema: {
-          oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
-          newest: z.string().optional().describe('End date (defaults to today)'),
+          oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago")'),
+          newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         },
         outputSchema: schemas.recoveryTrendsOutputSchema,
         annotations: READ_ONLY,
@@ -584,8 +595,8 @@ export class ToolRegistry {
       title: 'Wellness Trends',
       description: `Daily Intervals.icu wellness over a date range: HRV, resting HR, sleep (duration / score / quality), SpO2, blood pressure, body composition, subjective scores (mood, fatigue, soreness, stress), nutrition, steps, custom wellness fields (by name, in \`custom_fields\`), and any other metric the athlete has recorded. \`summary\` gives the average and standard deviation of HRV, resting HR and sleep over the range, from Intervals.icu. Each day carries a \`sources\` map naming the provider feeding each present field (typically garmin / oura / whoop), so when Whoop is also connected you can reconcile the same metric across platforms against the parallel \`whoop.*\` data exposed by Whoop-backed tools. Date parameters accept ISO YYYY-MM-DD or natural language; only days with recorded data are returned.`,
       inputSchema: {
-        oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
-        newest: z.string().optional().describe('End date (defaults to today)'),
+        oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago")'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
       },
       outputSchema: schemas.wellnessTrendsOutputSchema,
       annotations: READ_ONLY,
@@ -598,8 +609,8 @@ export class ToolRegistry {
       title: 'Activity Totals',
       description: `Aggregate training totals over a date range — duration, distance, climbing, training load, calories — broken down per sport, with HR/power/pace zone distributions for each. Use for volume summaries (last 90 days, last year), polarized-vs-threshold balance checks, or cross-sport comparisons. Optional \`sports\` array filters which disciplines are included. Zone names reflect the athlete's current sport settings (e.g., "Endurance", "Sweet Spot"); date parameters accept ISO YYYY-MM-DD or natural language. Totals include activities imported from Strava, but their zones can't be read: \`activities_without_zones\` says how many are left out of the zone distributions. \`wellness\` gives average sleep, HRV, resting HR and weight over the range; pass \`group_by\` (week, month, year) for a row per period.`,
       inputSchema: {
-        oldest: z.string().describe('Start date (e.g., "2024-01-01", "30 days ago")'),
-        newest: z.string().optional().describe('End date (defaults to today)'),
+        oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago")'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         sports: z.array(z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength'])).optional().describe('Filter to specific sports. If blank, returns all sports.'),
         group_by: z.enum(['week', 'month', 'year']).optional().describe('Also return one row per week (starting Monday), month or year, with wellness averages for each'),
       },
@@ -615,8 +626,8 @@ export class ToolRegistry {
       title: 'Upcoming Activities',
       description: `Planned workouts and races in a future date range. Workouts are merged from Stride, TrainerRoad and Intervals.icu (a workout in more than one is listed once, from Stride first, then TrainerRoad, because they carry more detail, with its copies in \`also_planned_in\`; Stride sessions are changed in Stride, not with this server's workout tools); races come from Stride (with its own A/B/C priority), Intervals.icu (single-discipline races, with native A/B/C priority) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — race \`description\` often carries the race priority (A/B/C) and course notes, so read it before recommending training adjustments. Also returns calendar annotations from Intervals.icu, Stride and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE}`,
       inputSchema: {
-        oldest: z.string().optional().describe('Start date (defaults to today; e.g., "2024-01-01", "tomorrow")'),
-        newest: z.string().optional().describe('End date (defaults to 7 days from start)'),
+        oldest: z.string().max(MAX_SHORT).optional().describe('Start date (defaults to today; e.g., "2024-01-01", "tomorrow")'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to 7 days from start)'),
         sport: z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength']).optional().describe('Filter workouts by sport type'),
         type: z.enum(['workouts', 'races']).optional().describe("Filter to a single event type. Omit to return all event types."),
       },
@@ -647,15 +658,15 @@ export class ToolRegistry {
       description: `Creates a structured workout on the user's Intervals.icu calendar; cycling and running workouts then sync to Zwift and Garmin. Provide the workout as plain language in \`structure\` — Domestique converts it server-side (Sonnet handles the conversion) into Intervals.icu workout-doc syntax for cycling and running, and for swimming into text for FORM goggles. Planned swims don't sync to FORM: the athlete pastes the text into "Create from text" in the FORM app, so show a swim's \`workout_doc\` in a code block, unchanged. Two distinct text fields, do not confuse them: \`description\` is athlete-facing prose (goals / focus / rationale), \`structure\` is the actual step-by-step prescription (warmup, intervals, recoveries, cooldown). Swims take no \`description\`, so that the event holds only the text to paste: give the goals in your reply. The generated syntax is returned as \`workout_doc\` so the caller can show the athlete what was written. Domestique never guesses a target: put the targets in \`structure\` (absolute paces for runs; watts or %FTP for rides; for swims, a distance for every step, plus stroke, effort, rest and equipment); steps without one are written with only their RPE or cue, and listed in \`planned.steps_without_target\`. \`planned\` also gives the duration, distance and load Intervals.icu read from the saved workout (for swims, only the total distance). If Intervals.icu reads no steps at all, the workout is removed and the call fails with the converted text; a swim that FORM couldn't import fails before it is saved. Leave \`name\` out unless the athlete asked for a specific one: Domestique writes it from \`structure\` and \`description\` in a consistent format ("Threshold Run – 5×3 min") and returns it. So that it can, say in \`structure\` what kind of session it is (endurance, threshold, technique, brick…) and, for runs at a race pace, which race. When mirroring a TrainerRoad run, set \`sport\` to "running", pass the TR workout UID as \`trainerroad_uid\` so orphan tracking can detect later changes (the field is ignored for other sports), and pass the TR workout's name **verbatim** as \`name\` — case-sensitive, no decoration — so the completed activity can later be matched to it by substring match against names like \`Zwift - Intervals.icu: <name>\`. Created workouts are tagged \`domestique\` so the athlete can see what Domestique wrote.`,
       inputSchema: {
         sport: z.enum(['cycling', 'running', 'swimming']).describe('Sport for the workout'),
-        scheduled_for: z.string().describe('Date (YYYY-MM-DD) or datetime for the workout'),
-        name: z.string().optional().describe('Workout name. Omit unless the athlete asked for a specific name or this mirrors a TrainerRoad run: Domestique names the workout in a consistent format'),
-        description: z.string().optional().describe('Optional athlete-facing prose: goals, focus, rationale. NOT the structure — that goes in `structure`. Not for swims. Example: "Recovery spin before tomorrow\'s threshold session."'),
-        structure: z.string().describe('Plain-language description of the workout steps — warmup, intervals, recoveries, cooldown. NOT goals or rationale (those go in `description`). Converted server-side via Claude. Example: "10 min warmup ramping 50→65% FTP, then 4×8 min at 95% FTP with 4 min recoveries at 55% FTP, then 10 min cooldown." Swim example: "200 easy choice warm-up, then 8×100 freestyle strong with 15 s rest, then 4×50 kick easy with fins and 10 s rest, then 100 easy warm-down."'),
-        trainerroad_uid: z.string().optional().describe('TrainerRoad workout UID for orphan tracking. Only meaningful when sport is "running"'),
-        start_time: z.string().optional().describe('Start time, 24-hour HH:MM (e.g., "06:30"). Defaults to midnight unless scheduled_for is a datetime'),
+        scheduled_for: z.string().max(MAX_SHORT).describe('Date (YYYY-MM-DD) or datetime for the workout'),
+        name: z.string().max(MAX_NAME).optional().describe('Workout name. Omit unless the athlete asked for a specific name or this mirrors a TrainerRoad run: Domestique names the workout in a consistent format'),
+        description: z.string().max(MAX_TEXT).optional().describe('Optional athlete-facing prose: goals, focus, rationale. NOT the structure — that goes in `structure`. Not for swims. Example: "Recovery spin before tomorrow\'s threshold session."'),
+        structure: z.string().max(MAX_STRUCTURE).describe('Plain-language description of the workout steps — warmup, intervals, recoveries, cooldown. NOT goals or rationale (those go in `description`). Converted server-side via Claude. Example: "10 min warmup ramping 50→65% FTP, then 4×8 min at 95% FTP with 4 min recoveries at 55% FTP, then 10 min cooldown." Swim example: "200 easy choice warm-up, then 8×100 freestyle strong with 15 s rest, then 4×50 kick easy with fins and 10 s rest, then 100 easy warm-down."'),
+        trainerroad_uid: z.string().max(MAX_SHORT).optional().describe('TrainerRoad workout UID for orphan tracking. Only meaningful when sport is "running"'),
+        start_time: z.string().max(MAX_SHORT).optional().describe('Start time, 24-hour HH:MM (e.g., "06:30"). Defaults to midnight unless scheduled_for is a datetime'),
         indoor: z.boolean().optional().describe('Whether the workout is done indoors (trainer or treadmill)'),
         carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour'),
-        tags: z.array(z.string()).optional().describe('Extra tags for the workout'),
+        tags: z.array(z.string().max(MAX_SHORT)).max(MAX_LIST).optional().describe('Extra tags for the workout'),
       },
       outputSchema: schemas.createWorkoutOutputSchema,
       annotations: CREATES_EXTERNAL,
@@ -682,16 +693,16 @@ export class ToolRegistry {
       description: `Updates a planned workout on the user's Intervals.icu calendar, whoever created it (name, description, scheduled date or start time, sport \`type\`, \`structure\`, indoor flag, carbs per hour, or tags). Only works on planned workouts, not on other calendar entries. Existing tags are kept unless removed, and the \`domestique\` tag is never removed. Pass only the fields you want to change — omitted fields are left intact. The name isn't rewritten when \`structure\` changes: if it no longer fits the workout, pass a new one in the same format. Same two text fields as \`create_workout\`: \`description\` is athlete-facing prose (goals / focus / rationale), \`structure\` is the step-by-step prescription. When \`structure\` is provided, Domestique converts it server-side via Claude, as \`create_workout\` does. For swims, \`structure\` replaces all of the event's text with text to paste into FORM, and \`description\` is refused; show the new \`workout_doc\` in a code block, unchanged. The stored syntax is returned as \`workout_doc\`. As with \`create_workout\`, targets are never guessed and \`planned\` reports what Intervals.icu read; if it reads no steps after a \`structure\` change, the update is rolled back and the call fails. Changing \`type\` (e.g., Run to Ride) without also updating \`structure\` can leave the doc in a syntax invalid for the new sport. Event IDs are surfaced anywhere planned workouts are listed (today's snapshot, upcoming-workouts queries).`,
       inputSchema: {
         event_id: EVENT_ID.describe('Intervals.icu event ID to update'),
-        name: z.string().optional().describe('New workout name'),
-        description: z.string().optional().describe('New athlete-facing prose: goals, focus, rationale. NOT the structure — that goes in `structure`. Not for swims.'),
-        structure: z.string().optional().describe('New plain-language description of the workout steps. NOT goals or rationale (those go in `description`). Converted server-side via Claude.'),
-        scheduled_for: z.string().optional().describe('New date (YYYY-MM-DD) or datetime'),
-        type: z.string().optional().describe('New event type (e.g., "Run", "Ride")'),
-        start_time: z.string().optional().describe('New start time, 24-hour HH:MM; keeps the date unless scheduled_for is also given'),
+        name: z.string().max(MAX_NAME).optional().describe('New workout name'),
+        description: z.string().max(MAX_TEXT).optional().describe('New athlete-facing prose: goals, focus, rationale. NOT the structure — that goes in `structure`. Not for swims.'),
+        structure: z.string().max(MAX_STRUCTURE).optional().describe('New plain-language description of the workout steps. NOT goals or rationale (those go in `description`). Converted server-side via Claude.'),
+        scheduled_for: z.string().max(MAX_SHORT).optional().describe('New date (YYYY-MM-DD) or datetime'),
+        type: z.string().max(MAX_SHORT).optional().describe('New event type (e.g., "Run", "Ride")'),
+        start_time: z.string().max(MAX_SHORT).optional().describe('New start time, 24-hour HH:MM; keeps the date unless scheduled_for is also given'),
         indoor: z.boolean().optional().describe('Whether the workout is done indoors (trainer or treadmill)'),
         carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour'),
-        add_tags: z.array(z.string()).optional().describe('Tags to add. "domestique" is reserved for runs synced from TrainerRoad and is ignored'),
-        remove_tags: z.array(z.string()).optional().describe('Tags to remove (the domestique tag always stays)'),
+        add_tags: z.array(z.string().max(MAX_SHORT)).max(MAX_LIST).optional().describe('Tags to add. "domestique" is reserved for runs synced from TrainerRoad and is ignored'),
+        remove_tags: z.array(z.string().max(MAX_SHORT)).max(MAX_LIST).optional().describe('Tags to remove (the domestique tag always stays)'),
       },
       outputSchema: schemas.updateWorkoutOutputSchema,
       annotations: MODIFIES_EXTERNAL,
@@ -712,10 +723,10 @@ export class ToolRegistry {
 Options for other categories are refused. Only enter values the athlete gave. Plan workouts with create_workout instead.`,
       inputSchema: {
         category: z.enum(CALENDAR_EVENT_KINDS).describe('Kind of calendar entry'),
-        start_date: z.string().describe('Start date (YYYY-MM-DD or relative like "today", "next Saturday")'),
-        end_date: z.string().optional().describe('Last day, inclusive (YYYY-MM-DD or relative), for multi-day sick, injured, holiday or note entries'),
-        name: z.string().optional().describe('Title; defaults to a generic label for the category'),
-        description: z.string().optional().describe('Details or notes'),
+        start_date: z.string().max(MAX_SHORT).describe('Start date (YYYY-MM-DD or relative like "today", "next Saturday")'),
+        end_date: z.string().max(MAX_SHORT).optional().describe('Last day, inclusive (YYYY-MM-DD or relative), for multi-day sick, injured, holiday or note entries'),
+        name: z.string().max(MAX_NAME).optional().describe('Title; defaults to a generic label for the category'),
+        description: z.string().max(MAX_TEXT).optional().describe('Details or notes'),
         availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),
         max_training_minutes: z.number().min(0).optional().describe('Most training time available per day, in minutes, when availability is limited (sick, injured, holiday)'),
         for_week: z.boolean().optional().describe('Show the note for the whole week (note)'),
@@ -723,9 +734,9 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         sport: z.enum(CALENDAR_SPORTS).optional().describe('Sport (race: required; weekly_target: optional)'),
         load_target: z.number().min(0).optional().describe('Target training load for the week (weekly_target)'),
         time_target_minutes: z.number().min(0).optional().describe('Target training time for the week, in minutes (weekly_target)'),
-        distance_target: z.string().optional().describe('Target distance for the week with its unit, e.g. "250 km" (weekly_target)'),
+        distance_target: z.string().max(MAX_SHORT).optional().describe('Target distance for the week with its unit, e.g. "250 km" (weekly_target)'),
         priority: z.enum(['A', 'B', 'C']).optional().describe('Race priority (race: required)'),
-        distance: z.string().optional().describe('Race distance with its unit, e.g. "42.2 km" or "70.3 mi" (race)'),
+        distance: z.string().max(MAX_SHORT).optional().describe('Race distance with its unit, e.g. "42.2 km" or "70.3 mi" (race)'),
         duration_minutes: z.number().min(0).optional().describe('Expected race duration in minutes (race)'),
         load: z.number().min(0).optional().describe('Expected race load (race)'),
         carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour (race)'),
@@ -742,10 +753,10 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       inputSchema: {
         event_id: EVENT_ID.describe('Intervals.icu event ID to update'),
         category: z.enum(CALENDAR_EVENT_KINDS).optional().describe('New category'),
-        start_date: z.string().optional().describe('New start date (YYYY-MM-DD or relative)'),
-        end_date: z.string().optional().describe('New last day, inclusive (YYYY-MM-DD or relative). Pass an empty string to make it a single day'),
-        name: z.string().optional().describe('New title'),
-        description: z.string().optional().describe('New details or notes'),
+        start_date: z.string().max(MAX_SHORT).optional().describe('New start date (YYYY-MM-DD or relative)'),
+        end_date: z.string().max(MAX_SHORT).optional().describe('New last day, inclusive (YYYY-MM-DD or relative). Pass an empty string to make it a single day'),
+        name: z.string().max(MAX_NAME).optional().describe('New title'),
+        description: z.string().max(MAX_TEXT).optional().describe('New details or notes'),
         availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),
         max_training_minutes: z.number().min(0).optional().describe('Most training time available per day, in minutes, when availability is limited (sick, injured, holiday)'),
         for_week: z.boolean().optional().describe('Show the note for the whole week (note)'),
@@ -753,9 +764,9 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         sport: z.enum(CALENDAR_SPORTS).optional().describe('Sport (race: required; weekly_target: optional)'),
         load_target: z.number().min(0).optional().describe('Target training load for the week (weekly_target)'),
         time_target_minutes: z.number().min(0).optional().describe('Target training time for the week, in minutes (weekly_target)'),
-        distance_target: z.string().optional().describe('Target distance for the week with its unit, e.g. "250 km" (weekly_target)'),
+        distance_target: z.string().max(MAX_SHORT).optional().describe('Target distance for the week with its unit, e.g. "250 km" (weekly_target)'),
         priority: z.enum(['A', 'B', 'C']).optional().describe('Race priority (race: required)'),
-        distance: z.string().optional().describe('Race distance with its unit, e.g. "42.2 km" or "70.3 mi" (race)'),
+        distance: z.string().max(MAX_SHORT).optional().describe('Race distance with its unit, e.g. "42.2 km" or "70.3 mi" (race)'),
         duration_minutes: z.number().min(0).optional().describe('Expected race duration in minutes (race)'),
         load: z.number().min(0).optional().describe('Expected race load (race)'),
         carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour (race)'),
@@ -783,8 +794,8 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         title: 'Sync TrainerRoad Runs',
         description: `Reconciles TrainerRoad running workouts against the Intervals.icu calendar over a date range (defaults today through 30 days out). Runs only — TrainerRoad cycling and swimming are not synced. The response splits into \`runs_to_sync\` (new TR runs not yet on Intervals.icu — caller is expected to follow up by creating each as a structured running workout), \`runs_to_update\` (TR runs whose source has changed), \`runs_in_stride\` (TR runs the athlete already has as a Stride session, which Stride sends to Zwift and Garmin: don't create those), and \`deleted\` (orphans whose TR source was removed, cleaned up automatically). When following up with \`create_workout\` for each entry, pass \`tr_name\` verbatim as the workout's \`name\` (case-sensitive, no decoration) so the completed activity can later be substring-matched to it. Call this when the user asks to sync TrainerRoad, before showing this week's plan, or when adjusting after a TR plan change.`,
         inputSchema: {
-          oldest: z.string().optional().describe('Start date (defaults to today)'),
-          newest: z.string().optional().describe('End date (defaults to 30 days from start)'),
+          oldest: z.string().max(MAX_SHORT).optional().describe('Start date (defaults to today)'),
+          newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to 30 days from start)'),
         },
         outputSchema: schemas.syncTrainerRoadRunsOutputSchema,
         // Can be destructive (deletes orphans), but also creates external resources
@@ -806,9 +817,10 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
               start_time: z.number().describe('Start time in seconds from activity start'),
               end_time: z.number().describe('End time in seconds from activity start'),
               type: z.enum(['WORK', 'RECOVERY']).describe('Interval type based on power zone'),
-              label: z.string().optional().describe('Optional interval label (e.g., "Warmup", "Interval 1")'),
+              label: z.string().max(MAX_SHORT).optional().describe('Optional interval label (e.g., "Warmup", "Interval 1")'),
             })
           )
+          .max(500)
           .describe('Array of intervals to set on the activity'),
         replace_existing_intervals: z
           .boolean()
@@ -835,8 +847,8 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description: `Updates a completed activity in Intervals.icu — fix auto-generated names, capture post-workout notes, record RPE, feel and carbs eaten, add or remove tags, flag it as a commute, race or indoor session, set the gear used, set custom fields by name, or write FORM Goggles efficiency scores back to swim activities (e.g. transcribed from a screenshot of the FORM app). Only set RPE, feel or carbs to values the athlete stated; never estimate them. At least one field must be provided; omitted fields are left intact. Affects completed/recorded activities only — planned (future) workouts have a separate edit path. Activity IDs are surfaced anywhere completed workouts are listed. The FORM scores are unitless 0-100 values (higher is better); they're stored as custom fields on Intervals.icu and surface back through \`get_workout_details\` for swims.`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID'),
-        name: z.string().optional().describe('New name for the activity'),
-        description: z.string().optional().describe('New description/notes for the activity'),
+        name: z.string().max(MAX_NAME).optional().describe('New name for the activity'),
+        description: z.string().max(MAX_TEXT).optional().describe('New description/notes for the activity'),
         form_score: z.number().int().min(0).max(100).optional().describe('FORM Goggles overall efficiency score (0-100, higher is better)'),
         form_head_pitch: z.number().int().min(0).max(100).optional().describe('FORM Goggles head pitch score (0-100, higher is better)'),
         form_peak_head_roll: z.number().int().min(0).max(100).optional().describe('FORM Goggles peak head roll score (0-100, higher is better)'),
@@ -846,13 +858,13 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         rpe: z.number().int().min(1).max(10).optional().describe('Rating of perceived exertion (1-10), as the athlete stated it'),
         feel: z.enum(['strong', 'good', 'normal', 'poor', 'weak']).optional().describe('How the athlete felt during the activity, as they stated it'),
         carbs_ingested: z.number().int().min(0).optional().describe('Grams of carbohydrate eaten during the activity'),
-        add_tags: z.array(z.string()).optional().describe('Tags to add; existing tags are kept'),
-        remove_tags: z.array(z.string()).optional().describe('Tags to remove'),
+        add_tags: z.array(z.string().max(MAX_SHORT)).max(MAX_LIST).optional().describe('Tags to add; existing tags are kept'),
+        remove_tags: z.array(z.string().max(MAX_SHORT)).max(MAX_LIST).optional().describe('Tags to remove'),
         commute: z.boolean().optional().describe('Mark or unmark the activity as a commute'),
         race: z.boolean().optional().describe('Mark or unmark the activity as a race'),
         trainer: z.boolean().optional().describe('Mark or unmark the activity as done indoors on a trainer or treadmill'),
-        gear: z.string().optional().describe('Name of the gear used, as listed in get_athlete_profile'),
-        custom_fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom activity fields, keyed by the field's display name"),
+        gear: z.string().max(MAX_SHORT).optional().describe('Name of the gear used, as listed in get_athlete_profile'),
+        custom_fields: z.record(z.string().max(MAX_SHORT), z.union([z.string().max(MAX_SHORT), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom activity fields, keyed by the field's display name"),
       },
       outputSchema: schemas.updateActivityOutputSchema,
       annotations: MODIFIES_EXTERNAL,
@@ -865,7 +877,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description: `Adds a comment to a completed activity's chat in Intervals.icu, where the athlete and any coach can see it. Use it to keep a remark the athlete made about the session (how it went, a niggle, fuelling notes) with the activity. Only post the athlete's own words, or a summary they asked for; offer before posting rather than adding comments on your own initiative. To change the activity's description instead, use update_activity.`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID'),
-        comment: z.string().min(1).describe('Comment text'),
+        comment: z.string().max(MAX_TEXT).min(1).describe('Comment text'),
       },
       outputSchema: schemas.addActivityCommentOutputSchema,
       annotations: CREATES_EXTERNAL,
@@ -878,15 +890,15 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description: `Logs a manual activity in Intervals.icu for something done without a recording (a gym session, a run without a watch, yoga). Use only for activities that already happened, today or earlier; plan future sessions with create_workout. Give the duration and, when the athlete said them, the distance (with its unit), RPE, feel and load; never estimate those. Intervals.icu computes load from RPE and duration when no load is given. The activity is tagged as Domestique-created. \`date\` accepts ISO YYYY-MM-DD or natural language ("yesterday") and defaults to today; \`start_time\` defaults to 12:00.`,
       inputSchema: {
         sport: z.enum(['cycling', 'running', 'swimming', 'walking', 'hiking', 'rowing', 'strength', 'yoga', 'other']).describe('Sport'),
-        name: z.string().min(1).describe('Activity name'),
+        name: z.string().max(MAX_NAME).min(1).describe('Activity name'),
         duration_minutes: z.number().positive().describe('Duration in minutes'),
-        date: z.string().optional().describe('Date of the activity (defaults to today; e.g. "2024-12-14", "yesterday")'),
-        start_time: z.string().optional().describe('Start time, 24-hour HH:MM (defaults to 12:00)'),
-        distance: z.string().optional().describe('Distance with its unit, e.g. "10 km", "6.2 mi", "1500 m", "1650 yd"'),
+        date: z.string().max(MAX_SHORT).optional().describe('Date of the activity (defaults to today; e.g. "2024-12-14", "yesterday")'),
+        start_time: z.string().max(MAX_SHORT).optional().describe('Start time, 24-hour HH:MM (defaults to 12:00)'),
+        distance: z.string().max(MAX_SHORT).optional().describe('Distance with its unit, e.g. "10 km", "6.2 mi", "1500 m", "1650 yd"'),
         rpe: z.number().int().min(1).max(10).optional().describe('Rating of perceived exertion (1-10), as the athlete stated it'),
         feel: z.enum(['strong', 'good', 'normal', 'poor', 'weak']).optional().describe('How the athlete felt, as they stated it'),
         load: z.number().min(0).optional().describe('Training load, only if the athlete stated it'),
-        description: z.string().optional().describe('Notes for the activity'),
+        description: z.string().max(MAX_TEXT).optional().describe('Notes for the activity'),
       },
       outputSchema: schemas.logActivityOutputSchema,
       annotations: CREATES_EXTERNAL,
@@ -898,7 +910,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       title: 'Log Wellness',
       description: `Logs how the athlete feels, and other wellness values, on the Intervals.icu wellness record for today or up to 7 days back. Subjective 1-4 scales (soreness, fatigue, stress, mood, motivation, injury, hydration, sleep quality), the CORE heat adaptation score and custom wellness fields (by display name, as listed in get_athlete_profile) are set as given. \`comments\` are appended to the day's existing comments. Sleep, weight, nutrition and blood pressure are only written when the day has no value yet, since a device may have recorded them; skipped values are listed in \`skipped_fields\`. Fields not given are left intact. Only log values the athlete stated; never infer them. Illness, injury and holidays that affect training belong on the calendar (create_calendar_event), not here. \`date\` accepts ISO YYYY-MM-DD or natural language ("yesterday") and defaults to today.`,
       inputSchema: {
-        date: z.string().optional().describe('Date to log (defaults to today; at most 7 days back)'),
+        date: z.string().max(MAX_SHORT).optional().describe('Date to log (defaults to today; at most 7 days back)'),
         soreness: z.enum(WELLNESS_SCALES.soreness.values).optional().describe('Muscle soreness'),
         fatigue: z.enum(WELLNESS_SCALES.fatigue.values).optional().describe('Fatigue'),
         stress: z.enum(WELLNESS_SCALES.stress.values).optional().describe('Stress'),
@@ -907,16 +919,16 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         injury: z.enum(WELLNESS_SCALES.injury.values).optional().describe('Injury status'),
         hydration: z.enum(WELLNESS_SCALES.hydration.values).optional().describe('Hydration'),
         sleep_quality: z.enum(WELLNESS_SCALES.sleep_quality.values).optional().describe('Sleep quality'),
-        comments: z.string().optional().describe("Note for the day, appended to any existing comments"),
+        comments: z.string().max(MAX_TEXT).optional().describe("Note for the day, appended to any existing comments"),
         sleep_minutes: z.number().min(0).max(1440).optional().describe('Sleep duration in minutes (only if none is recorded)'),
-        weight: z.string().optional().describe('Body weight with its unit, e.g. "75.5 kg" or "166 lb" (only if none is recorded)'),
+        weight: z.string().max(MAX_SHORT).optional().describe('Body weight with its unit, e.g. "75.5 kg" or "166 lb" (only if none is recorded)'),
         calories_consumed: z.number().min(0).optional().describe('Calories eaten (only if none are recorded)'),
         carbs: z.number().min(0).optional().describe('Grams of carbohydrate eaten (only if none are recorded)'),
         protein: z.number().min(0).optional().describe('Grams of protein eaten (only if none are recorded)'),
         fat: z.number().min(0).optional().describe('Grams of fat eaten (only if none are recorded)'),
-        blood_pressure: z.string().optional().describe('Blood pressure as systolic/diastolic, e.g. "120/80" (only if none is recorded)'),
+        blood_pressure: z.string().max(MAX_SHORT).optional().describe('Blood pressure as systolic/diastolic, e.g. "120/80" (only if none is recorded)'),
         heat_adaptation_score: z.number().min(0).max(100).optional().describe('CORE heat adaptation score (0-100)'),
-        custom_fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom wellness fields, keyed by display name"),
+        custom_fields: z.record(z.string().max(MAX_SHORT), z.union([z.string().max(MAX_SHORT), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom wellness fields, keyed by display name"),
       },
       outputSchema: schemas.logWellnessOutputSchema,
       annotations: MODIFIES_EXTERNAL,
@@ -933,7 +945,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description: `Review of a calendar week (Monday to Sunday), month or year in one call: totals by sport (time, distance, load, zones), wellness averages, CTL/ATL/TSB change, races, TrainerRoad training phase and calendar annotations, and headline totals compared with the previous period and the same period a year earlier. Months and years add weekly rows. A week adds each day's planned workouts (Stride, TrainerRoad and Intervals.icu) paired with the completed ones, marked completed, missed, today or upcoming. \`date\` is any day in the period (defaults to today, so \`period: 'week'\` reviews this week so far); use "last week", "last month" and the like for the previous one. A period in progress is compared with the same number of days of the others.`,
       inputSchema: {
         period: z.enum(['week', 'month', 'year']).describe('Kind of period to review'),
-        date: z.string().optional().describe('Any date in the period (e.g., "2024-11-15", "last week", "last month"). Defaults to today'),
+        date: z.string().max(MAX_SHORT).optional().describe('Any date in the period (e.g., "2024-11-15", "last week", "last month"). Defaults to today'),
       },
       outputSchema: schemas.periodReviewOutputSchema,
       annotations: READ_ONLY,
@@ -946,8 +958,8 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       title: 'Training Load Trends',
       description: `Daily CTL (fitness), ATL (fatigue), and TSB (form) over a date range, plus ramp rate, ACWR (acute:chronic workload ratio) for injury-risk assessment, and Intervals.icu's estimated FTP per sport. Use this to spot fitness/form/fatigue trends, gate training progression on safe ramp rates, or correlate load against recovery or completed work. Pass \`granularity: 'week'\` for weekly rows (end-of-week values and CTL change) instead of daily ones. When \`newest\` is in the future, days after today are projected from the planned TrainerRoad and Intervals.icu workouts and flagged \`projected\`, and \`projection\` gives the end-of-range CTL/ATL/TSB. Projections are Domestique's estimate, assuming every planned workout is done as planned. Date parameters accept ISO YYYY-MM-DD or natural language ("42 days ago", "last quarter"); newest defaults to today.`,
       inputSchema: {
-        oldest: z.string().describe('Start date (e.g., "2024-01-01", "42 days ago")'),
-        newest: z.string().optional().describe('End date (defaults to today). A future date adds projected days'),
+        oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "42 days ago")'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today). A future date adds projected days'),
         granularity: z.enum(['day', 'week']).optional().describe('Daily rows (default) or weekly rows'),
       },
       outputSchema: schemas.trainingLoadTrendsOutputSchema,
@@ -966,12 +978,12 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       title: 'Power Curve',
       description: `Cycling power curve over a date range — best sustained power for each canonical duration (5s, 30s, 1min, 5min, 20min, 60min, 2hr by default; pass \`durations\` in seconds to customize). Each best includes the source activity ID and date, plus W/kg and an estimated FTP from best 20-minute power; \`models\` gives the critical power, W', Pmax and FTP Intervals.icu fits to the curve. Pass \`season: 'current'\` or \`'previous'\` instead of dates to cover a season as defined in Intervals.icu. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas per duration; the \`comparison\` field is omitted when no comparison range was supplied. All date parameters accept ISO YYYY-MM-DD or natural language.`,
       inputSchema: {
-        oldest: z.string().optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
-        newest: z.string().optional().describe('End date (defaults to today)'),
+        oldest: z.string().max(MAX_SHORT).optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
-        durations: z.array(z.number()).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200, 7200])'),
-        compare_to_oldest: z.string().optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
-        compare_to_newest: z.string().optional().describe('Comparison period end date'),
+        durations: z.array(z.number()).max(MAX_LIST).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200, 7200])'),
+        compare_to_oldest: z.string().max(MAX_SHORT).optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
+        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date'),
       },
       outputSchema: schemas.powerCurveOutputSchema,
       annotations: READ_ONLY,
@@ -986,14 +998,14 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       title: 'Pace Curve',
       description: `Pace curve for running or swimming over a date range — best time achieved at each canonical race distance, with the source activity ID and date. Defaults span 400 m through marathon for running and 100 m through Ironman swim for swimming; pass \`distances\` in meters to customize. Set \`gap: true\` for running to use gradient-adjusted pace (normalizes for hills); irrelevant for swimming. \`models\` gives the critical speed (as a pace) and D' Intervals.icu fits to the curve. Pass \`season: 'current'\` or \`'previous'\` instead of dates to cover a season as defined in Intervals.icu. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas; \`comparison\` is omitted when no comparison range was supplied.`,
       inputSchema: {
-        oldest: z.string().optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
-        newest: z.string().optional().describe('End date (defaults to today)'),
+        oldest: z.string().max(MAX_SHORT).optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
         sport: z.enum(['running', 'swimming']).describe('Sport to analyze'),
-        distances: z.array(z.number()).optional().describe('Custom distances in meters (e.g., [400, 1000, 5000])'),
+        distances: z.array(z.number()).max(MAX_LIST).optional().describe('Custom distances in meters (e.g., [400, 1000, 5000])'),
         gap: z.boolean().optional().describe('Use gradient-adjusted pace for running (normalizes for hills)'),
-        compare_to_oldest: z.string().optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
-        compare_to_newest: z.string().optional().describe('Comparison period end date'),
+        compare_to_oldest: z.string().max(MAX_SHORT).optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
+        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date'),
       },
       outputSchema: schemas.paceCurveOutputSchema,
       annotations: READ_ONLY,
@@ -1008,13 +1020,13 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       title: 'Heart Rate Curve',
       description: `Heart rate curve over a date range — maximum sustained HR for each canonical duration (5s, 30s, 1min, 5min, 20min, 60min, 2hr by default; pass \`durations\` to customize), with the source activity ID and date. Optional \`sport\` narrows to a single discipline so HR responses can be compared against sport-specific demands. Pass \`season: 'current'\` or \`'previous'\` instead of dates to cover a season as defined in Intervals.icu. Pass \`compare_to_oldest\` and \`compare_to_newest\` to also fit a comparison curve and surface deltas; \`comparison\` is omitted when no comparison range was supplied.`,
       inputSchema: {
-        oldest: z.string().optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
-        newest: z.string().optional().describe('End date (defaults to today)'),
+        oldest: z.string().max(MAX_SHORT).optional().describe('Start date (e.g., "2024-01-01", "30 days ago"). Required unless season is set'),
+        newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
         season: z.enum(['current', 'previous']).optional().describe("Use the athlete's current or previous season, as defined in Intervals.icu, instead of oldest/newest"),
         sport: z.enum(['cycling', 'running', 'swimming']).optional().describe('Filter by sport (omit for all sports)'),
-        durations: z.array(z.number()).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200])'),
-        compare_to_oldest: z.string().optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
-        compare_to_newest: z.string().optional().describe('Comparison period end date'),
+        durations: z.array(z.number()).max(MAX_LIST).optional().describe('Custom durations in seconds (e.g., [5, 60, 300, 1200])'),
+        compare_to_oldest: z.string().max(MAX_SHORT).optional().describe('Comparison period start date (e.g., "2024-01-01", "90 days ago")'),
+        compare_to_newest: z.string().max(MAX_SHORT).optional().describe('Comparison period end date'),
       },
       outputSchema: schemas.hrCurveOutputSchema,
       annotations: READ_ONLY,
@@ -1049,7 +1061,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       title: 'Create Routine',
       description: `${ABOUT_ROUTINES} Adds a routine. The routine itself must already exist in Claude Code with an API trigger. This tool never takes its trigger URL or token: the new routine doesn't run until the athlete pastes them on the page at \`setup_url\`, so always give them that link.`,
       inputSchema: {
-        name: z.string().describe('Name for the routine, so the athlete can tell it apart (up to 60 characters)'),
+        name: z.string().max(MAX_NAME).describe('Name for the routine, so the athlete can tell it apart (up to 60 characters)'),
         trigger: ROUTINE_TRIGGER.describe('What starts it'),
         sports: ROUTINE_SPORTS.optional(),
         wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: wait for Whoop to score the workout (up to an hour) so the routine sees its strain. Defaults to true'),
@@ -1066,7 +1078,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description: `${ABOUT_ROUTINES} Changes a routine's name, trigger, sports, waiting for Whoop or quiet hours; anything left out stays as it is. Its trigger URL and token can only be changed on its settings page.`,
       inputSchema: {
         id: ROUTINE_ID,
-        name: z.string().optional().describe('New name (up to 60 characters)'),
+        name: z.string().max(MAX_NAME).optional().describe('New name (up to 60 characters)'),
         trigger: ROUTINE_TRIGGER.optional().describe('New trigger'),
         sports: ROUTINE_SPORTS.optional(),
         wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: wait for Whoop to score the workout (up to an hour) before running'),
@@ -1114,7 +1126,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         "Starts one of the athlete's routines now, even if it already ran for that activity or day, to try out changes. An activity_uploaded routine runs for `activity_id`, or the latest activity when it's left out; a Whoop routine runs for the latest scored sleep (or its recovery). Each call starts a new Claude Code session.",
       inputSchema: {
         id: ROUTINE_ID,
-        activity_id: z.string().optional().describe('For activity_uploaded: the Intervals.icu activity ID (e.g. "i12345678") or its intervals.icu link. Defaults to the latest activity'),
+        activity_id: z.string().max(MAX_SHORT).optional().describe('For activity_uploaded: the Intervals.icu activity ID (e.g. "i12345678") or its intervals.icu link. Defaults to the latest activity'),
       },
       outputSchema: schemas.runRoutineOutputSchema,
       annotations: STARTS_ROUTINE,
@@ -1127,7 +1139,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       description:
         "Saves the athlete's private TrainerRoad calendar feed URL (from the Connections page in TrainerRoad, starting with https://www.trainerroad.com/), so Domestique reads their planned TrainerRoad workouts. Replaces any saved one. The feed is checked first.",
       inputSchema: {
-        url: z.string().describe("The TrainerRoad calendar feed URL"),
+        url: z.string().max(MAX_URL).describe("The TrainerRoad calendar feed URL"),
       },
       outputSchema: schemas.setTrainerRoadCalendarOutputSchema,
       annotations: { ...MODIFIES_EXTERNAL, destructiveHint: false },
