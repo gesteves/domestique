@@ -1430,7 +1430,7 @@ const CalendarEventFields = {
   name: z.string().optional().describe('Title'),
   start_date: z.string().optional().describe('Local start date (for a weekly target, the Monday of its week)'),
   end_date: z.string().optional().describe('Local end date (inclusive); absent for single-day entries'),
-  details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('Category-specific settings: availability and max training time; for_week; sport; priority; load, time and distance targets; race distance, duration, load and carbs per hour'),
+  details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('Category-specific settings: availability and max training time; for_week; color; sport; priority; load, time and distance targets; race distance, duration, load and carbs per hour'),
   intervals_icu_url: z.string().optional().describe('URL to view the entry on the Intervals.icu calendar'),
 };
 

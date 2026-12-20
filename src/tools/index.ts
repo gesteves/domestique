@@ -95,7 +95,7 @@ import {
   type LogWellnessInput,
   type UpdateCalendarEventInput,
 } from './planning.js';
-import { CALENDAR_EVENT_KINDS, CALENDAR_EVENT_SPORT_TYPES } from '../utils/calendar-events.js';
+import { CALENDAR_COLORS, CALENDAR_COLOR_PATTERN, CALENDAR_EVENT_KINDS, CALENDAR_EVENT_SPORT_TYPES } from '../utils/calendar-events.js';
 
 const CALENDAR_SPORTS = Object.keys(CALENDAR_EVENT_SPORT_TYPES) as [keyof typeof CALENDAR_EVENT_SPORT_TYPES, ...Array<keyof typeof CALENDAR_EVENT_SPORT_TYPES>];
 import * as schemas from '../schemas/index.js';
@@ -705,7 +705,7 @@ export class ToolRegistry {
       description: `Adds a non-workout entry to the user's Intervals.icu calendar. \`category\` is one of:
 - \`sick\` / \`injured\`: training-affecting illness or injury, usually with an \`end_date\`. Set \`availability\` (normal, limited, unavailable) and, when limited, \`max_training_minutes\`.
 - \`holiday\`: vacation or travel days, with the same availability options.
-- \`note\`: a freeform note; \`for_week\` shows it for the whole week.
+- \`note\`: a freeform note; \`for_week\` shows it for the whole week, and \`color\` sets its color (only when the athlete asks for one).
 - \`season_start\`: anchors a new training season.
 - \`weekly_target\`: a load, time and/or distance target for the week containing \`start_date\` (moved to its Monday), optionally for one \`sport\`.
 - \`race\`: a single-day race with \`priority\` (A, B, C) and \`sport\`, plus optional \`distance\`, \`duration_minutes\`, \`load\` and \`carbs_per_hour\`.
@@ -719,6 +719,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),
         max_training_minutes: z.number().min(0).optional().describe('Most training time available per day, in minutes, when availability is limited (sick, injured, holiday)'),
         for_week: z.boolean().optional().describe('Show the note for the whole week (note)'),
+        color: z.string().regex(CALENDAR_COLOR_PATTERN).optional().describe(`Color of the note on the calendar: ${CALENDAR_COLORS.join(', ')}, or a hex color such as "#2196f3" (note)`),
         sport: z.enum(CALENDAR_SPORTS).optional().describe('Sport (race: required; weekly_target: optional)'),
         load_target: z.number().min(0).optional().describe('Target training load for the week (weekly_target)'),
         time_target_minutes: z.number().min(0).optional().describe('Target training time for the week, in minutes (weekly_target)'),
@@ -748,6 +749,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
         availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),
         max_training_minutes: z.number().min(0).optional().describe('Most training time available per day, in minutes, when availability is limited (sick, injured, holiday)'),
         for_week: z.boolean().optional().describe('Show the note for the whole week (note)'),
+        color: z.string().regex(CALENDAR_COLOR_PATTERN).optional().describe(`Color of the note on the calendar: ${CALENDAR_COLORS.join(', ')}, or a hex color such as "#2196f3" (note)`),
         sport: z.enum(CALENDAR_SPORTS).optional().describe('Sport (race: required; weekly_target: optional)'),
         load_target: z.number().min(0).optional().describe('Target training load for the week (weekly_target)'),
         time_target_minutes: z.number().min(0).optional().describe('Target training time for the week, in minutes (weekly_target)'),
