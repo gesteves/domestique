@@ -46,6 +46,10 @@ describe('PlanningTools sync operations', () => {
     vi.mocked(mockTrainerRoadClient.getTrainingPhaseStarts).mockResolvedValue([]);
     vi.mocked(mockTrainerRoadClient.getCurrentTrainingPhase).mockResolvedValue(null);
     vi.mocked(mockTrainerRoadClient.getUpcomingRaces).mockResolvedValue([]);
+    // The whole feed: by default, whatever the planned workouts mock returns.
+    vi.mocked(mockTrainerRoadClient.getEventIds).mockImplementation(
+      async () => new Set((await mockTrainerRoadClient.getPlannedWorkouts('', '')).map((w) => w.id))
+    );
 
     tools = new PlanningTools(mockIntervalsClient, mockTrainerRoadClient);
   });
@@ -1121,6 +1125,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 100,
           uid: 'uid-100',
           name: 'Easy Run',
@@ -1141,6 +1147,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 100,
           uid: 'uid-100',
           name: 'Easy Run',
@@ -1150,6 +1158,8 @@ describe('PlanningTools sync operations', () => {
           description: '30min Easy RPE4',
         },
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 101,
           uid: 'uid-101',
           name: 'Deleted TR Run',
@@ -1171,6 +1181,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 100,
           uid: 'uid-100',
           name: 'Easy Run', // Match name to avoid change detection
@@ -1180,6 +1192,8 @@ describe('PlanningTools sync operations', () => {
           description: '30min Easy RPE4',
         },
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 101,
           uid: 'uid-101',
           name: 'Orphan',
@@ -1195,6 +1209,49 @@ describe('PlanningTools sync operations', () => {
       expect(result.tr_runs_found).toBe(2);
       expect(result.runs_to_sync).toHaveLength(1); // tr-2 not synced
       expect(result.orphans_deleted).toBe(1);
+    });
+
+    it('keeps the copy of a run TrainerRoad moved out of the range', async () => {
+      // tr-1 moved from Dec 16 to Jan 20, past the default 30-day window.
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[1]]);
+      vi.mocked(mockTrainerRoadClient.getEventIds).mockResolvedValue(new Set(['tr-1', 'tr-2']));
+      vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
+        { id: 100, uid: 'uid-100', category: 'WORKOUT', type: 'Run', name: 'Easy Run', external_id: 'tr-1', tags: ['domestique'], start_date_local: '2024-12-16T09:00:00' },
+      ]);
+
+      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+      expect(result.orphans_deleted).toBe(0);
+    });
+
+    it('finds the old copy of a run TrainerRoad moved into the range, instead of creating a second', async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
+      // Its copy is still on its old date, two months out.
+      vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
+        { id: 100, uid: 'uid-100', category: 'WORKOUT', type: 'Run', name: 'Easy Run', external_id: 'tr-1', tags: ['domestique'], start_date_local: '2025-02-14T09:00:00' },
+      ]);
+
+      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+
+      const [, from, to] = vi.mocked(mockIntervalsClient.getEventsByTag).mock.calls[0];
+      expect(from < '2024-12-15' && to > '2025-01-14').toBe(true);
+      expect(result.runs_to_sync).toEqual([]);
+      expect(result.runs_to_update).toEqual([expect.objectContaining({ tr_uid: 'tr-1', icu_event_id: '100', changes: ['date'] })]);
+    });
+
+    it('never deletes a tagged event that is not a synced run', async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
+      vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
+        // Another app's ride that picked up the tag, and a note.
+        { id: 200, uid: 'uid-200', category: 'WORKOUT', type: 'Ride', name: 'Zwift ride', external_id: 'zwift-9', tags: ['domestique'], start_date_local: '2024-12-17T09:00:00' },
+        { id: 201, uid: 'uid-201', category: 'NOTE', type: 'Note', name: 'Travel', external_id: 'x', tags: ['domestique'], start_date_local: '2024-12-17T00:00:00' },
+      ]);
+
+      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
+      expect(result.orphans_deleted).toBe(0);
     });
 
     it('should handle missing TrainerRoad config', async () => {
@@ -1255,14 +1312,23 @@ describe('PlanningTools sync operations', () => {
     it('keeps synced runs when TrainerRoad returns no workouts at all', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
-        { id: 101, uid: 'uid-101', name: 'Easy Run', external_id: 'tr-1', tags: ['domestique'] },
+        {
+          id: 101,
+          uid: 'uid-101',
+          category: 'WORKOUT',
+          type: 'Run',
+          name: 'Easy Run',
+          external_id: 'tr-1',
+          tags: ['domestique'],
+          start_date_local: '2024-12-16T09:00:00',
+        },
       ]);
 
       const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
 
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
       expect(result.orphans_deleted).toBe(0);
-      expect(result.errors[0]).toContain('TrainerRoad returned no workouts at all');
+      expect(result.errors[0]).toContain("TrainerRoad's calendar came back empty");
     });
 
     it('should handle errors during orphan deletion', async () => {
@@ -1270,11 +1336,14 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([{ ...trRuns[0], id: 'tr-ride', sport: 'Cycling' }]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 101,
           uid: 'uid-101',
           name: 'Failed Delete',
           external_id: 'tr-fail',
           tags: ['domestique'],
+          start_date_local: '2024-12-17T09:00:00',
         },
       ]);
       vi.mocked(mockIntervalsClient.deleteEvent).mockRejectedValue(new Error('Delete failed'));
@@ -1446,6 +1515,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(baseTrRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 100,
           uid: 'uid-100',
           name: 'Old Name', // Different from TR name
@@ -1468,6 +1539,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(baseTrRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 101,
           uid: 'uid-101',
           name: 'Easy Run',
@@ -1484,30 +1557,33 @@ describe('PlanningTools sync operations', () => {
       expect(result.runs_to_update[0].changes).toContain('date');
     });
 
-    it('should detect description change', async () => {
+    it("doesn't flag a run whose synced copy words the description differently", async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(baseTrRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 102,
           uid: 'uid-102',
           name: 'Easy Run',
           external_id: 'tr-1',
           tags: ['domestique'],
           start_date_local: '2024-12-16T09:00:00',
-          description: 'Completely different description', // Doesn't contain TR desc
+          description: 'Completely different description', // The model's own wording
         },
       ]);
 
       const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
 
-      expect(result.runs_to_update).toHaveLength(1);
-      expect(result.runs_to_update[0].changes).toContain('description');
+      expect(result.runs_to_update).toEqual([]);
     });
 
     it('should not flag as changed when TR description is contained in ICU', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(baseTrRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 103,
           uid: 'uid-103',
           name: 'Easy Run',
@@ -1530,6 +1606,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(baseTrRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 104,
           uid: 'uid-104',
           name: 'Old Name',
@@ -1543,15 +1621,15 @@ describe('PlanningTools sync operations', () => {
       const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_update).toHaveLength(1);
-      expect(result.runs_to_update[0].changes).toContain('name');
-      expect(result.runs_to_update[0].changes).toContain('date');
-      expect(result.runs_to_update[0].changes).toContain('description');
+      expect(result.runs_to_update[0].changes).toEqual(['name', 'date']);
     });
 
     it('should not flag unchanged workouts', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(baseTrRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 105,
           uid: 'uid-105',
           name: 'Easy Run', // Same name
@@ -1590,6 +1668,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         // Matches tr-changed but with old name
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 200,
           uid: 'uid-200',
           name: 'Old Run Name',
@@ -1599,6 +1679,8 @@ describe('PlanningTools sync operations', () => {
         },
         // Orphan - TR workout no longer exists
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 201,
           uid: 'uid-201',
           name: 'Orphan Run',
@@ -1629,6 +1711,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(baseTrRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 300,
           uid: 'uid-300',
           name: 'Old Name',
@@ -1665,6 +1749,8 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         {
+          category: 'WORKOUT',
+          type: 'Run',
           id: 400,
           uid: 'uid-400',
           name: 'Time Test Run',

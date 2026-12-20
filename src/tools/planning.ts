@@ -187,13 +187,31 @@ async function assertOwnActivity(intervals: IntervalsClient, activityId: string)
 }
 
 /**
+ * How far either side of the requested range sync_trainerroad_runs looks for
+ * runs it synced before, to find ones TrainerRoad moved into the range.
+ */
+const SYNC_SEARCH_MARGIN_DAYS = 90;
+
+/**
+ * Whether an event tagged domestique is a run synced from TrainerRoad: a
+ * running workout with the TrainerRoad workout's ID. Only these are ever
+ * updated or deleted by the sync.
+ */
+function isSyncedRun(event: { category?: string; type: string; external_id?: string }): boolean {
+  return event.category === 'WORKOUT' && /Run$/.test(event.type) && Boolean(event.external_id);
+}
+
+/**
  * Applies tag additions and removals (case-insensitively) to a tag list,
- * never removing the domestique tag.
+ * never adding or removing the domestique tag: it marks the runs the
+ * TrainerRoad sync owns and may delete, so a tool call can't put it on
+ * another workout.
  */
 function mergeTags(current: string[], add: string[], remove: string[]): string[] {
   const removing = new Set(remove.map((t) => t.toLowerCase()).filter((t) => t !== DOMESTIQUE_TAG));
   const next = current.filter((t) => !removing.has(t.toLowerCase()));
   for (const tag of add) {
+    if (tag.toLowerCase() === DOMESTIQUE_TAG) continue;
     if (!next.some((t) => t.toLowerCase() === tag.toLowerCase())) next.push(tag);
   }
   return next;
@@ -849,7 +867,6 @@ export class PlanningTools {
       runs_in_stride: [],
       runs_to_update: [],
       deleted: [],
-      updated: [],
       errors: [],
     };
 
@@ -877,19 +894,21 @@ export class PlanningTools {
     const trRuns = trWorkouts.filter((w) => w.sport === 'Running');
     result.tr_runs_found = trRuns.length;
 
-    // 2. Get existing Domestique-created workouts in Intervals.icu
-    const domestiqueWorkouts = await this.intervals.getEventsByTag(
-      DOMESTIQUE_TAG,
-      startDate,
-      endDate
-    );
+    // 2. The runs Domestique synced to Intervals.icu, from a wider window
+    // than the one asked about: a run TrainerRoad moved into the range from
+    // outside it is then found and updated, not created a second time. Only
+    // runs with a TrainerRoad ID count; anything else carrying the tag is
+    // never touched.
+    const domestiqueWorkouts = (
+      await this.intervals.getEventsByTag(
+        DOMESTIQUE_TAG,
+        addDaysToYMD(startDate, -SYNC_SEARCH_MARGIN_DAYS),
+        addDaysToYMD(endDate, SYNC_SEARCH_MARGIN_DAYS)
+      )
+    ).filter(isSyncedRun);
 
     // 3. Build lookup map: external_id -> ICU workout
-    const icuByExternalId = new Map(
-      domestiqueWorkouts
-        .filter((d) => d.external_id)
-        .map((d) => [d.external_id!, d])
-    );
+    const icuByExternalId = new Map(domestiqueWorkouts.map((d) => [d.external_id!, d]));
 
     // 4. Categorize TR runs: already in Stride, new (need syncing) or changed (need updating)
     const strideCopies = await this.strideCopiesOf(trWorkouts, startDate, endDate, timezone).catch((e) => {
@@ -946,18 +965,22 @@ export class PlanningTools {
       }
     }
 
-    // 5. Find orphaned Domestique workouts (external_id no longer in TR)
-    const trIds = new Set(trRuns.map((tr) => tr.id));
-    const orphans = domestiqueWorkouts.filter(
-      (d) => d.external_id && !trIds.has(d.external_id)
-    );
+    // 5. Orphans: synced runs in the range whose TrainerRoad workout is gone
+    // from the whole feed. A run TrainerRoad merely moved out of the range
+    // is still in the feed, and keeps its copy.
+    const inRange = domestiqueWorkouts.filter((d) => {
+      const day = d.start_date_local.slice(0, 10);
+      return day >= startDate && day <= endDate;
+    });
+    const feedIds = inRange.length > 0 ? await this.trainerroad.getEventIds() : new Set<string>();
+    const orphans = inRange.filter((d) => !feedIds.has(d.external_id!));
 
     // 6. Delete orphans, unless the feed came back with nothing at all: a
     // lapsed subscription or a broken feed looks just like that, and would
     // otherwise wipe every synced run.
-    if (orphans.length > 0 && trWorkouts.length === 0) {
+    if (orphans.length > 0 && feedIds.size === 0) {
       result.errors.push(
-        `TrainerRoad returned no workouts at all for ${startDate} to ${endDate}, so ${orphans.length} synced run(s) were kept. ` +
+        `TrainerRoad's calendar came back empty, so ${orphans.length} synced run(s) were kept. ` +
           'If the TrainerRoad calendar really is empty, delete them with delete_workout.'
       );
       return result;
@@ -995,12 +1018,13 @@ export class PlanningTools {
   }
 
   /**
-   * Detect what has changed between a TR workout and its synced ICU workout.
-   * Returns array of changed field names.
+   * Detect what has changed between a TR workout and its synced ICU workout:
+   * its name or its date. Not the description: the synced copy holds the
+   * model's own wording, so comparing it flagged runs on every sync.
    */
   private detectWorkoutChanges(
     trRun: PlannedWorkout,
-    icuWorkout: { name: string; start_date_local: string; description?: string }
+    icuWorkout: { name: string; start_date_local: string }
   ): string[] {
     const changes: string[] = [];
 
@@ -1014,20 +1038,6 @@ export class PlanningTools {
     const icuDate = icuWorkout.start_date_local.split('T')[0];
     if (trDate !== icuDate) {
       changes.push('date');
-    }
-
-    // Description change - check if TR description is still contained in ICU description
-    // (ICU description may have workout_doc appended)
-    if (trRun.description && icuWorkout.description) {
-      const trDesc = trRun.description.trim();
-      const icuDesc = icuWorkout.description.trim();
-      // TR description should be contained in ICU description
-      if (!icuDesc.includes(trDesc)) {
-        changes.push('description');
-      }
-    } else if (trRun.description && !icuWorkout.description) {
-      // TR has description, ICU doesn't
-      changes.push('description');
     }
 
     return changes;
@@ -1298,8 +1308,15 @@ export class PlanningTools {
 
     if (input.comments !== undefined && input.comments.trim()) {
       const existing = typeof record.comments === 'string' ? record.comments.trim() : '';
-      updates.comments = existing ? `${existing}\n${input.comments.trim()}` : input.comments.trim();
-      updatedFields.push('comments');
+      const comment = input.comments.trim();
+      // A retried call mustn't add the same note twice: skip it when the
+      // day's comments already end with it.
+      if (existing.endsWith(comment)) {
+        skipped.push({ field: 'comments', reason: "already the day's latest comment; not added again" });
+      } else {
+        updates.comments = existing ? `${existing}\n${comment}` : comment;
+        updatedFields.push('comments');
+      }
     }
 
     // Values a device may already have recorded: write only into empty fields.

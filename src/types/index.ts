@@ -725,11 +725,6 @@ export interface SyncTRRunsResult {
     name: string;
     reason: string;
   }>;
-  /** Details of updated workouts */
-  updated: Array<{
-    name: string;
-    changes: string[];
-  }>;
   /** Any errors encountered */
   errors: string[];
 }

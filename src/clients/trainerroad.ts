@@ -244,6 +244,15 @@ export class TrainerRoadClient {
   }
 
   /**
+   * The UID of every event in the feed, whatever its date: whether a
+   * workout still exists at all, not just in some range.
+   */
+  async getEventIds(): Promise<Set<string>> {
+    const events = await this.fetchCalendar();
+    return new Set(events.map((event) => event.uid));
+  }
+
+  /**
    * Get today's planned workouts for a specific timezone
    */
   async getTodayWorkouts(timezone?: string): Promise<PlannedWorkout[]> {

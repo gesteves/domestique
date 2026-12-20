@@ -653,6 +653,24 @@ describe('PlanningTools updateWorkout', () => {
       );
     });
 
+    it("ignores add_tags: ['domestique'], which would make another app's workout deletable by the sync", async () => {
+      const existing = {
+        id: 134,
+        uid: 'uid-134',
+        name: 'Zwift Ride',
+        start_date_local: '2024-12-20T09:00:00',
+        type: 'Ride',
+        category: 'WORKOUT',
+        tags: ['zwift'],
+      };
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(existing);
+
+      await tools.updateWorkout({ event_id: '134', add_tags: ['Domestique', 'indoor'] });
+
+      expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('134', expect.objectContaining({ tags: ['zwift', 'indoor'] }));
+    });
+
     it('should throw error when no fields provided', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 133,
