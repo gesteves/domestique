@@ -17,12 +17,11 @@ const hintFor = (...sources: PlannedWorkout[][]) =>
 
 describe('trainerroadSyncHint', () => {
   it('offers to sync a TrainerRoad run that is nowhere else', () => {
-    expect(hintFor([], [run({})], [])).toContain('Found 1 TrainerRoad running workout(s)');
+    expect(hintFor([run({})], [])).toContain('Found 1 TrainerRoad running workout(s)');
   });
 
-  it('stays quiet for a run already in Intervals.icu or Stride', () => {
-    expect(hintFor([], [run({})], [run({ id: '9', external_id: 'tr-1', source: 'intervals.icu' })])).toBeUndefined();
-    expect(hintFor([run({ id: 'act_1', source: 'stride' })], [run({})], [])).toBeUndefined();
+  it('stays quiet for a run already in Intervals.icu', () => {
+    expect(hintFor([run({})], [run({ id: '9', external_id: 'tr-1', source: 'intervals.icu' })])).toBeUndefined();
   });
 
   it("stays quiet when Intervals.icu's calendar failed to load", () => {

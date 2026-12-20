@@ -15,7 +15,6 @@ import { DEFAULT_ROUTINE_SPORTS, RoutineStore, type ActiveRoutine, type RoutineT
 import { RoutineManager } from '../users/routine-manager.js';
 import type { WhoopClient } from '../clients/whoop.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
-import { createStrideConnect, type StrideConnect } from './stride-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { createWhoopWebhookHandler, type WhoopEventHandlers, type WhoopWebhookPayload } from '../webhooks/whoop.js';
@@ -28,8 +27,6 @@ import {
 } from '../webhooks/routine-queue.js';
 import { RoutineClient } from '../clients/routine.js';
 import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
-import { StrideSyncQueue, THRESHOLDS_ID } from '../webhooks/stride-sync-queue.js';
-import { createStrideWebhookHandler, strideWebhookChallenge, type StrideEventHandler } from '../webhooks/stride.js';
 import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
 import { renderWhoopCallbackPage } from './callback-page.js';
 
@@ -56,8 +53,6 @@ export interface WebServices {
   apps: ConnectedApps;
   /** Linking Whoop from the settings page; null without `WHOOP_CLIENT_ID`. */
   whoopConnect: WhoopConnect | null;
-  /** Linking Stride from the settings page; null without `STRIDE_CLIENT_ID`. */
-  strideConnect: StrideConnect | null;
   /** Drop a principal's cached tool registry after their token or settings change. */
   invalidate(principalKey: string): void;
   /** The athlete's Whoop client, from their cached tools; null when they haven't linked Whoop. */
@@ -97,11 +92,6 @@ export interface DomestiqueApp {
   whoopWebhook(req: Request): Promise<Response>;
   /** `POST /webhooks/intervals`; 404 until `INTERVALS_WEBHOOK_SECRET` is set. */
   intervalsWebhook(req: Request): Promise<Response>;
-  /**
-   * `GET /webhooks/stride` (the subscription check) and `POST` (events; 404
-   * until `STRIDE_WEBHOOK_SECRET` is set). 404 in single-user mode or without Stride.
-   */
-  strideWebhook(req: Request): Promise<Response>;
   /** `/api/auth/*`: Better Auth; 404 in single-user mode. */
   auth(req: Request): Promise<Response>;
   /** `GET /.well-known/oauth-protected-resource[/mcp]` (RFC 9728); 404 in single-user mode. */
@@ -118,10 +108,6 @@ export interface DomestiqueApp {
   whoopConnectStart(req: Request): Promise<Response>;
   /** `GET /api/connect/whoop/callback`: Whoop's redirect back; 404 in single-user mode or without Whoop. */
   whoopConnectCallback(req: Request): Promise<Response>;
-  /** `GET /api/connect/stride/start`: send the signed-in athlete to Stride; 404 in single-user mode or without Stride. */
-  strideConnectStart(req: Request): Promise<Response>;
-  /** `GET /api/connect/stride/callback`: Stride's redirect back; 404 in single-user mode or without Stride. */
-  strideConnectCallback(req: Request): Promise<Response>;
   /**
    * The routine queue, when something can start a routine: in sign-in mode,
    * `INTERVALS_WEBHOOK_SECRET` or Whoop; in single-user mode, Whoop and the
@@ -130,8 +116,6 @@ export interface DomestiqueApp {
   routineQueue: RoutineQueue | null;
   /** The Whoop → Intervals.icu sync queue, when Whoop is configured. The caller starts its sweep. */
   whoopSyncQueue: WhoopSyncQueue | null;
-  /** The Stride ⇄ Intervals.icu sync queue, in sign-in mode with Stride. The caller starts its sweep. */
-  strideSyncQueue: StrideSyncQueue | null;
   /** Sign-in, users, invites and settings; null in single-user mode. */
   web: WebServices | null;
   /** Startup work that must finish before serving: database migrations. */
@@ -152,10 +136,8 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   const config = getConfig();
   const registries = new RegistryCache<ToolRegistry>({ maxEntries: REGISTRY_CACHE_SIZE, idleMs: REGISTRY_IDLE_MS });
 
-  // Set once the Stride sync queue exists, which needs the mode first.
-  const strideHooks: StrideHooks = { connected: null };
   const mode = config.auth
-    ? signInMode(config, config.auth, options, registries, strideHooks)
+    ? signInMode(config, config.auth, options, registries)
     : singleUserMode(config, config.single!);
 
   const registryFor = (athlete: Athlete): Promise<ToolRegistry> =>
@@ -320,64 +302,8 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     });
   }
 
-  // --- Stride --------------------------------------------------------------
-  // Sign-in mode: for athletes who connected Stride, RPE and feel and the
-  // thresholds are kept in step between Stride and Intervals.icu, from both
-  // apps' webhooks. Thresholds sync only once Stride's webhook is set up:
-  // without it they would only ever go one way.
-  let strideSyncQueue: StrideSyncQueue | null = null;
-  let syncThresholdsFor: ((principalKey: string) => Promise<void>) | null = null;
-  let strideWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
-  const strideLinked = async (principal: Principal): Promise<boolean> =>
-    web !== null && config.stride !== null && principal.userId !== null && (await web.settings.strideAthleteId(principal.userId)) !== null;
-  if (config.stride && web) {
-    const { directory, settings } = web;
-    const syncQueue = new StrideSyncQueue({
-      resolveTarget: async (principalKey) => {
-        const athlete = await mode.athleteForKey(principalKey);
-        if (!athlete) return null;
-        const registry = await registryFor(athlete);
-        const stride = registry.getStrideClient();
-        return stride ? { intervals: registry.getIntervalsClient(), stride } : null;
-      },
-    });
-    strideSyncQueue = syncQueue;
-    if (config.stride.webhookSecret) {
-      const enqueueThresholds = async (principalKey: string) => {
-        await syncQueue.enqueue(principalKey, 'thresholds', THRESHOLDS_ID);
-        syncQueue.kick();
-      };
-      syncThresholdsFor = enqueueThresholds;
-      // The first sync after connecting seeds the thresholds from Stride.
-      strideHooks.connected = (principalKey) =>
-        void enqueueThresholds(principalKey).catch((error) => logWarn('StrideSync', 'Queuing the threshold sync failed', error));
-    }
-    const thresholdsFromStride: StrideEventHandler = async (_event, principalKey) => {
-      await syncThresholdsFor?.(principalKey);
-    };
-    const effortFromStride: StrideEventHandler = async (event, principalKey) => {
-      if (event.object_type && event.object_type !== 'activity') return;
-      await syncQueue.enqueue(principalKey, 'effort_from_stride', event.object_id);
-      syncQueue.kick();
-    };
-    strideWebhookHandler = createStrideWebhookHandler({
-      secret: config.stride.webhookSecret,
-      resolvePrincipalKey: async (strideAthleteId) => {
-        const userId = await settings.userForStrideAthlete(strideAthleteId);
-        return userId ? ((await directory.principalForUser(userId))?.key ?? null) : null;
-      },
-      handlers: {
-        'activity.created': [effortFromStride],
-        'activity.updated': [effortFromStride],
-        'metric.created': [thresholdsFromStride],
-      },
-    });
-  }
-
   // Intervals.icu webhook receiver (sign-in mode): ACTIVITY_UPLOADED starts
-  // the athlete's activity routines; it and ACTIVITY_UPDATED copy RPE and
-  // feel to Stride, and SPORT_SETTINGS_UPDATED syncs the thresholds. Other
-  // event types are only logged.
+  // the athlete's activity routines. Other event types are only logged.
   let intervalsWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   if (config.intervalsWebhookSecret && web) {
     const { directory } = web;
@@ -393,13 +319,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           if (principal) web.invalidate(principal.key);
           return;
         }
-        if (event.type === 'SPORT_SETTINGS_UPDATED') {
-          if (!syncThresholdsFor) return;
-          const principal = await directory.principalForAthlete(event.athlete_id);
-          if (principal && (await strideLinked(principal))) await syncThresholdsFor(principal.key);
-          return;
-        }
-        if (event.type !== 'ACTIVITY_UPLOADED' && event.type !== 'ACTIVITY_UPDATED') return;
+        if (event.type !== 'ACTIVITY_UPLOADED' || !queue) return;
         const activityId = event.activity?.id;
         if (activityId === undefined || activityId === null) return;
         const principal = await directory.principalForAthlete(event.athlete_id);
@@ -407,11 +327,6 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           logInfo('IntervalsWebhook', `Ignoring athlete ${event.athlete_id}: not signed in or not invited`);
           return;
         }
-        if (strideSyncQueue && (await strideLinked(principal))) {
-          await strideSyncQueue.enqueue(principal.key, 'effort_from_icu', String(activityId));
-          strideSyncQueue.kick();
-        }
-        if (event.type !== 'ACTIVITY_UPLOADED' || !queue) return;
         if (!(await hasRoutine(principal.key, 'activity_uploaded'))) return;
         await queue.enqueueActivity(principal.key, String(activityId));
         queue.kick();
@@ -466,18 +381,6 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       }
     },
 
-    async strideWebhook(req) {
-      if (!config.stride || !web) return notFound();
-      if (req.method === 'GET') return strideWebhookChallenge(req);
-      if (!strideWebhookHandler) return notFound();
-      try {
-        return await strideWebhookHandler(req);
-      } catch (error) {
-        logError('Server', 'Unhandled Stride webhook error', error);
-        return Response.json({ error: 'Internal server error' }, { status: 500 });
-      }
-    },
-
     async auth(req) {
       return web ? web.auth.handler(req) : notFound();
     },
@@ -511,17 +414,8 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       return web?.whoopConnect ? web.whoopConnect.callback(req) : notFound();
     },
 
-    async strideConnectStart(req) {
-      return web?.strideConnect ? web.strideConnect.start(req) : notFound();
-    },
-
-    async strideConnectCallback(req) {
-      return web?.strideConnect ? web.strideConnect.callback(req) : notFound();
-    },
-
     routineQueue,
     whoopSyncQueue,
-    strideSyncQueue,
     web,
 
     async ready() {
@@ -537,12 +431,6 @@ type GoogleKeys = 'googleWeather' | 'googleAirQuality' | 'googlePollen' | 'googl
  * How the app authenticates and configures athletes. Sign-in mode and
  * single-user mode each provide one; the rest of the app is shared.
  */
-/** Callbacks the sign-in mode's pieces make into the app, filled in once it exists. */
-interface StrideHooks {
-  /** An athlete connected Stride. */
-  connected: ((principalKey: string) => void) | null;
-}
-
 interface Mode {
   /** Sign-in, users, invites and settings; null in single-user mode. */
   web: ModeWebServices | null;
@@ -578,8 +466,7 @@ function signInMode(
   config: Config,
   authConfig: NonNullable<Config['auth']>,
   options: CreateAppOptions,
-  registries: RegistryCache<ToolRegistry>,
-  strideHooks: StrideHooks
+  registries: RegistryCache<ToolRegistry>
 ): Mode {
   const db = options.database ?? openDatabaseFile(authConfig.databasePath);
   const ownerAthleteId = normalizeAthleteId(config.ownerAthleteId);
@@ -618,25 +505,13 @@ function signInMode(
         onChanged: invalidate,
       })
     : null;
-  const strideConnect = config.stride
-    ? createStrideConnect({
-        auth,
-        directory,
-        settings,
-        baseUrl: authConfig.baseUrl,
-        clientId: config.stride.clientId,
-        clientSecret: config.stride.clientSecret,
-        onChanged: invalidate,
-        onConnected: (key) => strideHooks.connected?.(key),
-      })
-    : null;
   const mcpResource = mcpResourceUrl(authConfig.baseUrl);
   const resourceClient = oauthProviderResourceClient(auth).getActions();
   const authServerMetadata = oauthProviderAuthServerMetadata(auth);
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth);
 
   return {
-    web: { auth, db, directory, settings, routines, apps: new ConnectedApps(db), whoopConnect, strideConnect, invalidate },
+    web: { auth, db, directory, settings, routines, apps: new ConnectedApps(db), whoopConnect, invalidate },
 
     /**
      * The bearer token must be an access token Domestique issued for `/mcp`,
@@ -661,8 +536,8 @@ function signInMode(
     athleteForKey: (key) => users.principalForKey(key),
 
     /**
-     * Intervals.icu uses the athlete's OAuth token; TrainerRoad, Whoop,
-     * Stride, and Garmin come from their settings.
+     * Intervals.icu uses the athlete's OAuth token; TrainerRoad, Whoop
+     * and Garmin come from their settings.
      */
     async toolsConfigFor(athlete) {
       const principal = requireSignedIn(athlete);
@@ -671,13 +546,9 @@ function signInMode(
       const saved = await settings.get(principal.userId);
       const scope = redisScope(principal);
       const whoopLinked = config.whoop !== null && (await settings.whoopUserId(principal.userId)) !== null;
-      const strideLinked = config.stride !== null && (await settings.strideAthleteId(principal.userId)) !== null;
       return {
         intervals: { athleteId: principal.athleteId, accessToken: token },
         whoop: whoopLinked && config.whoop ? { ...config.whoop, tokenScope: scope } : null,
-        stride: strideLinked && config.stride
-          ? { oauth: { clientId: config.stride.clientId, clientSecret: config.stride.clientSecret }, tokenScope: scope }
-          : null,
         trainerroad: saved.trainerroadCalendarUrl ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope } : null,
         garmin: saved.garminApiKey ? { apiKey: saved.garminApiKey, tokenScope: scope } : null,
         settings: {
@@ -764,8 +635,6 @@ function singleUserMode(config: Config, single: NonNullable<Config['single']>): 
         intervals: { athleteId: config.ownerAthleteId, apiKey: single.intervalsApiKey },
         // The owner's Whoop tokens live under the original, unscoped keys.
         whoop: config.whoop ? { ...config.whoop } : null,
-        // A personal access token: read-only Stride features.
-        stride: single.stride ? { accessToken: single.stride.accessToken } : null,
         trainerroad: single.trainerRoad ? { calendarUrl: single.trainerRoad.calendarUrl } : null,
         // The owner's cached Garmin token lives under the original, unscoped key.
         garmin: single.garmin ? { apiKey: single.garmin.apiKey } : null,

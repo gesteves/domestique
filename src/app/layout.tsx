@@ -12,7 +12,7 @@ const REPO_URL = 'https://github.com/gesteves/domestique';
 
 export const metadata: Metadata = {
   title: { default: 'Domestique', template: '%s – Domestique' },
-  description: 'Lets Claude and ChatGPT use your training data from Intervals.icu, Whoop, Stride and TrainerRoad.',
+  description: 'Lets Claude and ChatGPT use your training data from Intervals.icu, Whoop and TrainerRoad.',
   robots: { index: false, follow: false },
 };
 

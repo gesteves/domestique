@@ -32,7 +32,7 @@ export interface ErrorContext {
 /**
  * Source of the error - which API or component caused it.
  */
-export type ErrorSource = 'tool' | 'intervals' | 'whoop' | 'stride' | 'routine' | 'trainerroad' | 'garmin' | 'google-weather' | 'google-air-quality' | 'google-pollen' | 'google-elevation' | 'google-geocoding' | 'google-timezone' | 'date_parser';
+export type ErrorSource = 'tool' | 'intervals' | 'whoop' | 'routine' | 'trainerroad' | 'garmin' | 'google-weather' | 'google-air-quality' | 'google-pollen' | 'google-elevation' | 'google-geocoding' | 'google-timezone' | 'date_parser';
 
 /**
  * Base error class for all API and tool errors.
@@ -413,119 +413,6 @@ export class GarminApiError extends ApiError {
     const errorDetail = originalError?.message ? `: ${originalError.message}` : '';
     return new GarminApiError(
       `I'm having trouble connecting to Garmin Connect${errorDetail}. This is usually temporary. Please try again in a moment.`,
-      'network',
-      true,
-      context
-    );
-  }
-}
-
-/**
- * Error thrown when Stride API calls fail. `code` is the machine-readable
- * code from Stride's problem+json body (e.g. `subscription_required`,
- * `garmin_data_withheld`, `insufficient_scope`), when there is one.
- */
-export class StrideApiError extends ApiError {
-  public override readonly name = 'StrideApiError';
-
-  constructor(
-    message: string,
-    category: ErrorCategory,
-    isRetryable: boolean,
-    context: ErrorContext,
-    statusCode?: number,
-    public readonly code?: string,
-    public readonly responseBody?: string
-  ) {
-    super(message, category, isRetryable, context, 'stride', statusCode);
-
-    if (Error.captureStackTrace) {
-      Error.captureStackTrace(this, StrideApiError);
-    }
-  }
-
-  /**
-   * Create an error from an HTTP response status code and Stride's
-   * problem+json `code`.
-   */
-  static fromHttpStatus(statusCode: number, context: ErrorContext, code?: string, responseBody?: string): StrideApiError {
-    const isRetryable = statusCode >= 500 || statusCode === 429;
-    let category: ErrorCategory;
-    let message: string;
-
-    if (statusCode === 402 || code === 'subscription_required') {
-      category = 'authorization';
-      message = "The athlete's Stride subscription isn't active, so Stride won't share their data. It returns once they subscribe again.";
-    } else if (code === 'garmin_data_withheld') {
-      category = 'authorization';
-      message = "Stride doesn't share sessions recorded through Garmin Connect with other apps. Use the Intervals.icu activity instead.";
-    } else if (code === 'insufficient_scope') {
-      category = 'authorization';
-      message = "Domestique's access to Stride doesn't cover this. Connect Stride again on Domestique's settings page to grant it.";
-    } else {
-      switch (statusCode) {
-        case 401:
-          category = 'authentication';
-          message = "Stride didn't accept Domestique's access. Connect Stride again on Domestique's settings page (on a single-user server, check STRIDE_API_TOKEN).";
-          break;
-        case 403:
-          category = 'authorization';
-          message = "Stride doesn't allow Domestique to access this.";
-          break;
-        case 404:
-          category = 'not_found';
-          message = "I couldn't find that in Stride.";
-          break;
-        case 429:
-          category = 'rate_limit';
-          message = 'Stride is temporarily limiting requests. Please try again in a few seconds.';
-          break;
-        default:
-          if (statusCode >= 500) {
-            category = 'service_unavailable';
-            message = 'Stride is temporarily unavailable. Please try again shortly.';
-          } else {
-            category = 'internal';
-            message = `An unexpected error occurred with Stride (${statusCode}).`;
-          }
-      }
-    }
-
-    return new StrideApiError(message, category, isRetryable, context, statusCode, code, responseBody);
-  }
-
-  /**
-   * Domestique's access to Stride expired or was revoked: only connecting
-   * again fixes it.
-   */
-  static reconnectError(reason: string): StrideApiError {
-    return new StrideApiError(
-      `Domestique's access to Stride has expired or was revoked (${reason}). ` +
-        "Connect Stride again on Domestique's settings page.",
-      'authentication',
-      false,
-      { operation: 'refresh authentication token' }
-    );
-  }
-
-  /** Refreshing the access token failed for a reason other than a refused token. */
-  static tokenRefreshError(attempts: number, cause?: Error): StrideApiError {
-    const detail = cause?.message ? `: ${cause.message}` : '';
-    return new StrideApiError(
-      `I couldn't refresh Domestique's access to Stride${attempts ? ` after ${attempts} attempt(s)` : ''}${detail}. Please try again in a moment.`,
-      'authentication',
-      true,
-      { operation: 'refresh authentication token' }
-    );
-  }
-
-  /**
-   * Create an error for network/connection issues.
-   */
-  static networkError(context: ErrorContext, originalError?: Error): StrideApiError {
-    const errorDetail = originalError?.message ? `: ${originalError.message}` : '';
-    return new StrideApiError(
-      `I'm having trouble connecting to Stride${errorDetail}. This is usually temporary. Please try again in a moment.`,
       'network',
       true,
       context

@@ -1,6 +1,6 @@
 # Domestique
 
-A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com), [Stride](https://stride.is), [TrainerRoad](https://www.trainerroad.com) and [Garmin Connect](https://connect.garmin.com) to provide unified access to fitness data across all activities and sports.
+A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com), [TrainerRoad](https://www.trainerroad.com) and [Garmin Connect](https://connect.garmin.com) to provide unified access to fitness data across all activities and sports.
 
 <img width="2358" height="1564" alt="Screenshot 2026-12-13 at 10-29-39 Last ride - Claude" src="https://github.com/user-attachments/assets/4f52e036-2d20-4b12-8c28-902ae059a0fa" />
 
@@ -10,16 +10,14 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 - Completed workouts from Intervals.icu with matched Whoop strain and Garmin Training Effect
 - Recovery, HRV, sleep, and strain from Whoop
-- Planned workouts from Stride, TrainerRoad and Intervals.icu, with today's Stride sessions step by step
-- Races and calendar notes from Stride, TrainerRoad and Intervals.icu
+- Planned workouts from TrainerRoad and Intervals.icu
+- Races and calendar notes from TrainerRoad and Intervals.icu
 - Sync TrainerRoad running workouts to Intervals.icu (for Zwift/Garmin)
 - Fitness trends (CTL/ATL/TSB) and detailed workout analysis with intervals, notes, and weather
 - Heat strain and heat adaptation score from a [CORE Body Temperature](https://corebodytemp.com/) sensor
 - Weather, AQI, and pollen forecasts up to 9 days out for Intervals.icu weather locations or any geocoded place
 - Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
-- Keeps RPE and feel in step between Stride and Intervals.icu, filling in whichever is missing, from both apps' webhooks
-- Keeps FTP, run threshold pace, and threshold and max heart rates in step between Stride and Intervals.icu, with a note in Intervals.icu for each change Stride makes
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 - Interactive charts in Claude and other MCP Apps hosts for workouts, training load, best-effort curves and today's summary
 
@@ -44,13 +42,13 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `get_period_review` - Review of a week, month or year: totals, fitness change, races and phases, comparisons with the previous period and a year earlier, and (for a week) planned vs. completed workouts by day.
 
 ### Planning
-- `get_upcoming_activities` - Planned workouts (Stride, TrainerRoad and Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
+- `get_upcoming_activities` - Planned workouts (TrainerRoad and Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
 
 ### Workout Management
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description; swims are written as text to paste into the FORM app, and workouts without a name get one in a consistent format.
 - `update_workout` - Update a planned workout on the Intervals.icu calendar.
 - `delete_workout` - Delete a planned workout from the Intervals.icu calendar.
-- `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans, and skipping runs already planned in Stride.
+- `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans.
 - `set_workout_intervals` - Set intervals on a completed activity.
 - `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
 - `add_activity_comment` - Add a comment to a completed activity.
@@ -73,7 +71,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ### Analysis
 - `get_training_load_trends` - CTL, ATL, TSB, ramp rate, ACWR, and estimated FTP by sport over time, daily or weekly, projected forward from planned workouts.
-- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, running dynamics, pedaling, core temperature, matched Whoop strain, and Garmin's Training Effect, stamina and running impact, plus stats for any section of it and power vs. heart rate, and the planned Stride session it carried out.
+- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, running dynamics, pedaling, core temperature, matched Whoop strain, and Garmin's Training Effect, stamina and running impact, plus stats for any section of it and power vs. heart rate.
 - `get_activity_streams` - Recorded second-by-second data (power, heart rate, cadence, speed, altitude, GPS, running dynamics, pedaling, core temperature, and more) for all or part of a workout.
 
 ### Performance Curves
@@ -90,7 +88,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 Domestique runs in one of two modes:
 
 - **Single-user mode** (the default): for you alone. `/mcp` takes a secret token, Intervals.icu uses your API key, and everything else comes from environment variables. No OAuth app needed: this is the quickest way to run your own fork.
-- **Sign-in mode** (once `INTERVALS_CLIENT_ID` is set): the owner and invited athletes sign in with Intervals.icu, connectors authorize through OAuth, and each athlete sets up Whoop, Stride, TrainerRoad and their Claude Code tasks on `/settings`. Needs an approved Intervals.icu OAuth app.
+- **Sign-in mode** (once `INTERVALS_CLIENT_ID` is set): the owner and invited athletes sign in with Intervals.icu, connectors authorize through OAuth, and each athlete sets up Whoop, TrainerRoad and their Claude Code tasks on `/settings`. Needs an approved Intervals.icu OAuth app.
 
 The modes don't mix: in sign-in mode, the single-user variables are ignored.
 
@@ -101,7 +99,7 @@ In the URLs below, `{HOST}` is the server's public hostname: your custom domain 
 - Node.js 22+
 - [Web Awesome Pro](https://webawesome.com) and [Font Awesome Pro](https://fontawesome.com) licenses: the web pages are built with their Pro packages, so building Domestique (a fork too) needs their npm tokens in `WEBAWESOME_NPM_TOKEN` and `FONTAWESOME_NPM_AUTH_TOKEN` (see `.npmrc`)
 - An Intervals.icu account (and, for sign-in mode, an approved OAuth app from `/settings/apps`)
-- Optional: a Whoop developer app, a Stride app or personal access token, a TrainerRoad calendar feed URL, Redis
+- Optional: a Whoop developer app, a TrainerRoad calendar feed URL, Redis
 
 ### Environment Variables
 
@@ -134,11 +132,6 @@ For Whoop integration:
 - `REDIS_URL` - Required for token storage (e.g., `redis://localhost:6379`). Also caches classifier results and TrainerRoad training-phase markers.
 - `WHOOP_REDIRECT_URI` - Optional, single-user mode only, used by `whoop:auth`. The redirect URI is `WHOOP_REDIRECT_URI` if set (e.g. `https://{HOST}/callback` on a custom domain), else `https://{FLY_APP_NAME}.fly.dev/callback` on Fly.io, else `http://localhost:3000/callback`.
 
-For Stride:
-- `STRIDE_CLIENT_ID` and `STRIDE_CLIENT_SECRET` - Sign-in mode only, from a Stride OAuth app. Each athlete connects Stride on `/settings`. Needs Redis for token storage.
-- `STRIDE_WEBHOOK_SECRET` - Sign-in mode only, the signing secret `npm run stride:webhook create` prints. Turns on Stride's webhooks.
-- `STRIDE_API_TOKEN` - Single-user mode only, a Stride personal access token with read scopes.
-
 For TrainerRoad (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
 - `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL.
 
@@ -162,7 +155,7 @@ For Anthropic API integration:
 - `ANTHROPIC_TOKEN_COUNTER_MODEL` - Optional override for the model used by dev-only debug token counting. Defaults to `claude-haiku-5-5`.
 
 For error reporting (optional):
-- `BUGSNAG_API_KEY` - Reports errors, including upstream API failures (Intervals.icu, Whoop, Stride, TrainerRoad, Garmin, Google), to Bugsnag. API keys and other credentials in request URLs are redacted.
+- `BUGSNAG_API_KEY` - Reports errors, including upstream API failures (Intervals.icu, Whoop, TrainerRoad, Garmin, Google), to Bugsnag. API keys and other credentials in request URLs are redacted.
 
 ### Sign-in mode
 
@@ -174,7 +167,7 @@ Everyone signs in with Intervals.icu, the owner included, and MCP connectors aut
 
 The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
 
-On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop and Stride, pastes their TrainerRoad calendar feed URL and Garmin personal API key, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
+On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL and Garmin personal API key, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
 
 | Trigger | Runs |
 |---|---|
@@ -184,7 +177,7 @@ On `/settings`, each athlete copies the connector URL, sees and disconnects the 
 
 Claude can manage tasks too, through the routine tools above. A task Claude adds has no trigger URL or token, since tools never see them: Claude gives you a link to the task's page (`/settings/tasks/<id>`), and the task doesn't run until you paste them there.
 
-Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can have quiet hours, in the athlete's Intervals.icu time zone: a trigger then doesn't start it, though the same trigger after they end still does (Whoop scoring the recovery again, say). Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next Stride session and TrainerRoad workout, the latest Garmin activity, and when each task last ran or why it didn't. The feed URL, Garmin key and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
+Each run starts with one sentence saying what happened (e.g. `Intervals.icu activity i123 was uploaded.` or `Whoop scored your recovery for 2026-12-11.`), then its details as JSON; the routine reads the rest through Domestique. Each task can have quiet hours, in the athlete's Intervals.icu time zone: a trigger then doesn't start it, though the same trigger after they end still does (Whoop scoring the recovery again, say). Each task can be paused, so nothing starts it until it's resumed, and run now, on any activity or the latest sleep, to try out changes (paused or not). Each service and task shows whether it's working: whether Domestique can still read their Intervals.icu data, the next TrainerRoad workout, the latest Garmin activity, and when each task last ran or why it didn't. The feed URL, Garmin key and task tokens are stored encrypted. Anthropic and Google features run on the server's keys for everyone.
 
 ### Whoop
 
@@ -192,15 +185,6 @@ Create a Whoop developer app at https://developer.whoop.com for `WHOOP_CLIENT_ID
 
 - **Single-user mode:** add `https://{HOST}/callback` as a redirect URI and run `npm run whoop:auth` once (`docker compose exec domestique npm run whoop:auth` locally, `fly ssh console -C "npm run whoop:auth"` on Fly). Open the URL it prints, authorize, and paste the code back into the script.
 - **Sign-in mode:** add `https://{HOST}/api/connect/whoop/callback` as a redirect URI. Each athlete connects Whoop on `/settings`.
-
-### Stride
-
-- **Sign-in mode:** create an OAuth app in Stride's settings for `STRIDE_CLIENT_ID` and `STRIDE_CLIENT_SECRET`, with the redirect URL `https://{HOST}/api/connect/stride/callback`. Each athlete connects Stride on `/settings`. Tokens are stored in Redis and refreshed automatically.
-- **Single-user mode:** create a personal access token in Stride's settings and set it as `STRIDE_API_TOKEN`.
-
-### Stride Webhook
-
-Sign-in mode only. Once the server is running at its public URL, run `npm run stride:webhook create` (`fly ssh console -C "npm run stride:webhook create"` on Fly). Stride checks `https://{HOST}/webhooks/stride` first, then the script prints the signing secret once: set it as `STRIDE_WEBHOOK_SECRET`. With the secret set, thresholds start syncing: the first sync for each athlete copies Stride's values into Intervals.icu. `npm run stride:webhook` lists the subscription and its health, and `enable <id>` turns it back on if Stride disabled it after three days of failed deliveries.
 
 ### Whoop Webhook
 

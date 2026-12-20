@@ -7,7 +7,6 @@
 export { IntervalsClient } from './intervals.js';
 export { WhoopClient } from './whoop.js';
 export { TrainerRoadClient } from './trainerroad.js';
-export { StrideClient } from './stride.js';
 export { GarminClient } from './garmin.js';
 export { GoogleWeatherClient } from './google-weather.js';
 export { GoogleAirQualityClient } from './google-air-quality.js';

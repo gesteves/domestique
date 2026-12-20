@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps, type ReactNode } from 'react';
+import { Suspense, type ComponentProps } from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation.js';
 import { getConfig } from '../../auth/middleware.js';
@@ -16,7 +16,6 @@ import { lastRoutineRuns } from '../../webhooks/routine-last-run.js';
 import { currentViewer, webServices, type Viewer } from '../../web/session.js';
 import {
   disconnectApp,
-  disconnectStride,
   disconnectWhoop,
   removeGarminApiKey,
   removeTrainerRoadCalendar,
@@ -25,8 +24,6 @@ import { readIntervalsProfile, type IntervalsProfile } from '../../web/intervals
 import { TimezoneNote } from '../../components/timezone-note.js';
 import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
 import { checkGarmin, GARMIN_LOOKBACK_DAYS } from '../../web/garmin-check.js';
-import { checkStride, STRIDE_LOOKAHEAD_DAYS } from '../../web/stride-check.js';
-import { StrideClient } from '../../clients/stride.js';
 import { missingWhoopFields } from '../../web/whoop-fields.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
 import { mcpConnectorUrl, messageFor, type SearchParams } from '../../web/urls.js';
@@ -34,17 +31,6 @@ import { taskAvailability } from '../../web/task-availability.js';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Settings' };
-
-/** Messages for `?stride=` after connecting Stride. */
-const STRIDE_MESSAGES: Record<string, { text: string; ok: boolean }> = {
-  connected: { text: 'Stride connected.', ok: true },
-  denied: { text: "You didn't allow access in Stride, so it isn't connected.", ok: false },
-  in_use: {
-    text: 'That Stride account is already connected to another athlete here. Sign in to Stride with your own account, then connect again.',
-    ok: false,
-  },
-  error: { text: "Couldn't connect Stride. Try again.", ok: false },
-};
 
 /** Messages for `?whoop=` after connecting Whoop. */
 const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
@@ -257,102 +243,6 @@ function WhoopRow({
   );
 }
 
-function StrideActions({ connected, broken }: { connected: boolean; broken?: boolean }) {
-  return (
-    <Actions>
-      {connected ? (
-        <>
-          {/* Access Stride stopped accepting is fixed by connecting again, so it's the button to press. */}
-          <Button href="/api/connect/stride/start" icon="rotate" variant={broken ? 'brand' : 'neutral'}>
-            Reconnect
-          </Button>
-          <ConfirmButton
-            action={disconnectStride}
-            label="Disconnect"
-            question="Disconnect Stride?"
-            done="Stride disconnected."
-            detail="Domestique stops reading your plan, races and calendar notes from Stride. To remove its access completely, also remove Domestique in Stride's settings."
-          />
-        </>
-      ) : (
-        <Button href="/api/connect/stride/start" variant="brand" icon="plug">
-          Connect Stride
-        </Button>
-      )}
-    </Actions>
-  );
-}
-
-/** Stride, once its calendar has been read. */
-async function StrideCheckedRow({ client, flash }: { client: StrideClient; flash: ReactNode }) {
-  const check = await checkStride(client);
-  return (
-    <ServiceRow id="svc-stride" name="Stride" status={check.ok ? 'connected' : 'attention'}>
-      {flash}
-      {!check.ok ? (
-        check.problem === 'reconnect' ? (
-          <p>Domestique can't read your Stride data anymore. If you removed its access in Stride, connect again.</p>
-        ) : check.problem === 'subscription' ? (
-          <p>Your Stride subscription isn't active, so Stride doesn't share your data. It comes back when you subscribe again.</p>
-        ) : (
-          <p>Couldn't reach Stride just now. You're still connected.</p>
-        )
-      ) : check.next ? (
-        <p>
-          Next session: <strong>{check.next.name}</strong>, <LocalDate iso={check.next.plannedFor} weekday allDay />.
-        </p>
-      ) : (
-        <p>Your calendar is connected. It has no planned sessions in the next {STRIDE_LOOKAHEAD_DAYS} days.</p>
-      )}
-      <StrideActions connected broken={!check.ok && check.problem === 'reconnect'} />
-    </ServiceRow>
-  );
-}
-
-function StrideRow({
-  oauth,
-  connected,
-  scope,
-  message,
-}: {
-  oauth: { clientId: string; clientSecret: string } | null;
-  connected: boolean;
-  scope: string | undefined;
-  message?: { text: string; ok: boolean };
-}) {
-  const flash =
-    message && (message.ok ? <FlashToast message={message.text} param="stride" /> : <Notice tone="error">{message.text}</Notice>);
-  if (!oauth) {
-    return (
-      <ServiceRow id="svc-stride" name="Stride" status="unavailable">
-        <p className="text-muted">Stride isn't set up on this server.</p>
-      </ServiceRow>
-    );
-  }
-  if (!connected) {
-    return (
-      <ServiceRow id="svc-stride" name="Stride" status="off">
-        {flash}
-        <p className="text-muted">Adds your planned sessions, races and calendar notes from Stride.</p>
-        <StrideActions connected={false} />
-      </ServiceRow>
-    );
-  }
-  // The message waits for the check, so its toast shows once.
-  return (
-    <Suspense
-      fallback={
-        <ServiceRow id="svc-stride" name="Stride" status="checking">
-          <p className="text-muted">Reading your Stride calendar…</p>
-          <StrideActions connected />
-        </ServiceRow>
-      }
-    >
-      <StrideCheckedRow client={new StrideClient({ oauth, tokenScope: scope })} flash={flash} />
-    </Suspense>
-  );
-}
-
 /** TrainerRoad, once its calendar has been read. */
 async function TrainerRoadRow({ calendarUrl, scope }: { calendarUrl: string; scope: string | undefined }) {
   const check = await checkTrainerRoad(calendarUrl, scope);
@@ -507,10 +397,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const config = getConfig();
   const { principal } = viewer;
   const scope = redisScope(principal);
-  const [settings, whoopConnectedAt, strideConnectedAt, apps, routines, params] = await Promise.all([
+  const [settings, whoopConnectedAt, apps, routines, params] = await Promise.all([
     web.settings.get(viewer.userId),
     web.settings.whoopConnectedAt(viewer.userId),
-    web.settings.strideConnectedAt(viewer.userId),
     web.apps.list(viewer.userId),
     web.routines.list(viewer.userId),
     searchParams,
@@ -551,12 +440,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               message={whoopMessage}
               directory={web.directory}
               athleteId={principal.athleteId}
-            />
-            <StrideRow
-              oauth={config.stride}
-              connected={strideConnectedAt !== null}
-              scope={scope}
-              message={messageFor(STRIDE_MESSAGES, params.stride)}
             />
             <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
             <Garmin apiKey={settings.garminApiKey} scope={scope} />

@@ -18,13 +18,8 @@ export async function startServer(): Promise<void> {
     logInfo('Startup', `Mode: ${config.auth ? 'sign-in with Intervals.icu' : 'single-user'}`);
     logInfo('Startup', `Owner: Intervals.icu athlete ${config.ownerAthleteId}`);
     logInfo('Startup', `Whoop: ${config.whoop ? 'configured' : 'not configured'}`);
-    if (config.auth) {
-      const strideWebhooks = config.stride?.webhookSecret ? 'with webhooks' : 'without webhooks (no STRIDE_WEBHOOK_SECRET)';
-      logInfo('Startup', `Stride: ${config.stride ? `configured, ${strideWebhooks}` : 'not configured'}`);
-    }
     if (config.single) {
       logInfo('Startup', `TrainerRoad: ${config.single.trainerRoad ? 'configured' : 'not configured'}`);
-      logInfo('Startup', `Stride: ${config.single.stride ? 'configured' : 'not configured'}`);
       logInfo('Startup', `Workout analysis routine: ${config.single.workoutAnalysis ? 'configured' : 'not configured'}`);
     }
     logInfo('Startup', `Google Weather: ${config.googleWeather ? 'configured' : 'not configured'}`);
@@ -48,10 +43,6 @@ export async function startServer(): Promise<void> {
     if (app.whoopSyncQueue) {
       app.whoopSyncQueue.start();
       logInfo('Server', 'Whoop sync queue started');
-    }
-    if (app.strideSyncQueue) {
-      app.strideSyncQueue.start();
-      logInfo('Server', 'Stride sync queue started');
     }
     logInfo('Server', `MCP endpoint: http://localhost:${config.port}/mcp`);
   } catch (error) {

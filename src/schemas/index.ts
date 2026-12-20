@@ -515,7 +515,7 @@ const WeeklyTrainingLoadZ = z.object({
 }).passthrough();
 
 const unavailableSourcesField = z
-  .array(z.enum(['intervals.icu', 'trainerroad', 'stride']))
+  .array(z.enum(['intervals.icu', 'trainerroad']))
   .optional()
   .describe('Calendars whose planned workouts failed to load, so the planned workouts are incomplete: an empty list does not mean nothing is planned. Retrying may help. Omitted when every source loaded');
 
@@ -612,22 +612,8 @@ const WellnessDataZ = z.object(WellnessFieldsShape).passthrough();
 // Planned workouts and races
 // ============================================
 
-const PlannedStepZ = z.object({
-  label: z.string().optional().describe("The step's name, e.g. Warm-up or Threshold"),
-  duration: z.string().optional().describe('How long the step lasts: a time or a distance'),
-  target: z.string().optional().describe('Target intensity, as a percentage of a threshold with the absolute value the athlete holds (a ramp shows start and end)'),
-  cadence: z.string().optional().describe('Target cadence'),
-  cue: z.string().optional().describe('What the coach says to focus on during the step'),
-  until_lap_press: z.boolean().optional().describe('The step lasts until the athlete presses lap, not for its duration'),
-}).passthrough();
-
-const PlannedStepOrGroupZ = PlannedStepZ.extend({
-  repeat: z.number().int().optional().describe('For a group: how many times its steps are done in a row'),
-  steps: z.array(PlannedStepZ).optional().describe('For a group: the steps repeated, in order'),
-}).passthrough();
-
 const PlannedWorkoutZ = z.object({
-  id: z.string().optional().describe('Unique workout identifier. For Intervals.icu workouts this is the event ID that update_workout / delete_workout accept; for Stride sessions it is the Stride session ID'),
+  id: z.string().optional().describe('Unique workout identifier. For Intervals.icu workouts this is the event ID that update_workout / delete_workout accept'),
   scheduled_for: z.string().optional().describe("Scheduled date and time for the workout in the user's local timezone. A date with no time means the user hasn't specified a time"),
   name: z.string().optional().describe('Workout name'),
   description: z.string().optional().describe('Workout description, possibly including structure'),
@@ -635,10 +621,9 @@ const PlannedWorkoutZ = z.object({
   expected_if: z.number().optional().describe('Expected Intensity Factor (IF)'),
   expected_duration: z.string().optional().describe('Expected duration of the workout'),
   sport: z.string().optional().describe('Sport/activity type: Cycling, Running, Swimming, etc.'),
-  source: z.string().optional().describe("Calendar source: stride, trainerroad, intervals.icu, or zwift. Stride sessions are the athlete's Stride plan: move, change or delete them in Stride (with Stride's own tools when connected), not with update_workout / delete_workout"),
+  source: z.string().optional().describe('Calendar source: trainerroad, intervals.icu, or zwift'),
   tags: z.array(z.string()).optional().describe('Tags associated with this workout (e.g., "domestique" for tracking)'),
   external_id: z.string().optional().describe('External ID linking to source (e.g., TrainerRoad UID)'),
-  steps: z.array(PlannedStepOrGroupZ).optional().describe("The prescribed steps, in order, when the plan has them: Stride sessions in the first two weeks of the range. Identical consecutive steps are grouped with a repeat count"),
   also_planned_in: z.array(z.object({
     source: z.string().describe('The other calendar: trainerroad or intervals.icu'),
     id: z.string().describe("The copy's ID in that calendar"),
@@ -649,7 +634,7 @@ const PlannedWorkoutZ = z.object({
 
 const AnnotationZ = z.object({
   id: z.string().optional().describe('Unique annotation identifier. For Intervals.icu annotations this is the event ID that update_calendar_event / delete_calendar_event accept when Domestique created it'),
-  category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'TrainingPhaseStart']).describe('Annotation category, from Intervals.icu, TrainerRoad or Stride. Sick and Injured explain training gaps; Holiday marks vacation; Note is a freeform calendar note; SeasonStart anchors the start of a training season; TrainingPhaseStart marks the day a TrainerRoad training phase (Base, Build, Specialty, Recovery Week) begins'),
+  category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'TrainingPhaseStart']).describe('Annotation category, from Intervals.icu or TrainerRoad. Sick and Injured explain training gaps; Holiday marks vacation; Note is a freeform calendar note; SeasonStart anchors the start of a training season; TrainingPhaseStart marks the day a TrainerRoad training phase (Base, Build, Specialty, Recovery Week) begins'),
   name: z.string().optional().describe('Annotation title'),
   description: z.string().optional().describe('Annotation body / details'),
   start_date: z.string().describe('Local start date'),
@@ -670,7 +655,7 @@ const TrainingPhaseZ = z.object({
 const trainingPhaseField = TrainingPhaseZ.nullable().optional().describe('Active TrainerRoad training phase as of the queried date, with computed week / weeks_remaining. Use to interpret the intent of the current block when judging workouts and recovery');
 
 const RaceZ = z.object({
-  id: z.string().optional().describe('Intervals.icu event ID, for update_calendar_event and delete_calendar_event. Only races from Intervals.icu have one; change Stride and TrainerRoad races in those apps'),
+  id: z.string().optional().describe('Intervals.icu event ID, for update_calendar_event and delete_calendar_event. Only races from Intervals.icu have one; change TrainerRoad races in TrainerRoad'),
   scheduled_for: z.string().optional().describe("Scheduled date and start time in the user's local timezone. A date with no time means the start time has not been set"),
   name: z.string().optional().describe('Name of the race'),
   description: z.string().optional().describe('Description of the race, if available'),
@@ -1180,7 +1165,7 @@ export const activityStreamsOutputSchema = {
 
 export const upcomingActivitiesOutputSchema = {
   period: periodField,
-  workouts: z.array(PlannedWorkoutZ).describe('Planned workouts and fitness activities for the requested future range, from Stride, TrainerRoad and Intervals.icu. A workout in more than one is listed once'),
+  workouts: z.array(PlannedWorkoutZ).describe('Planned workouts and fitness activities for the requested future range, from TrainerRoad and Intervals.icu. A workout in both is listed once'),
   races: z.array(RaceZ).describe('Upcoming races within the requested range: single-discipline races from Intervals.icu and triathlons from the TrainerRoad calendar'),
   annotations: annotationsField,
   training_phase: trainingPhaseField,
@@ -1206,10 +1191,6 @@ export const upcomingActivitiesOutputSchema = {
 export const workoutDetailsOutputSchema = {
   current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this as now, not the system clock, which may be in another timezone"),
   workout: WorkoutDetailZ.describe('Detailed workout including intervals, notes, weather, zones, heat zones, and matched Whoop strain data'),
-  planned: PlannedWorkoutZ.extend({
-    workout_compliance: z.record(z.string(), z.unknown()).optional().describe("Stride's comparison of the session with its plan, step by step, as Stride returns it. Only present when Stride has the recording (not for Garmin recordings, which Stride can't share)"),
-    ai_insight: z.record(z.string(), z.unknown()).optional().describe("The insight Stride's AI already wrote about the session: what the athlete was told, its findings and any re-plan it asked for. Only present when Stride has the recording and wrote one"),
-  }).passthrough().optional().describe('The planned Stride session this workout carried out, with its prescribed steps (targets from Stride\'s thresholds, the ones the device showed). Judge execution against these steps. Only present when Stride is connected and a planned session matches'),
   segment: WorkoutIntervalZ.optional().describe('Stats for the requested section of the workout (from_minute/to_minute or last_minutes), computed by Intervals.icu like an interval. Only present when a section was requested'),
   power_hr: z.object({
     power_hr: z.number().optional().describe('Power-to-heart-rate ratio over the activity, excluding warmup and cooldown'),
@@ -1372,7 +1353,7 @@ export const todaysSummaryOutputSchema = {
     whoop_strain: StrainDataZ.nullable().optional().describe("Today's Whoop day strain so far"),
   }).passthrough().describe('Current training load: long-term fitness/fatigue/form and today\'s accumulated strain'),
   workouts: z.object({
-    planned: z.array(PlannedWorkoutZ).describe('Workouts planned for today from Stride, TrainerRoad and Intervals.icu. A workout in more than one is listed once'),
+    planned: z.array(PlannedWorkoutZ).describe('Workouts planned for today from TrainerRoad and Intervals.icu. A workout in both is listed once'),
     completed: z.array(WorkoutSummaryZ).describe('Workouts completed so far today, in the list shape (zones as name + time only) with matched Whoop strain. Call get_workout_details with an id for intervals, notes, and weather'),
   }).passthrough().describe("Today's workouts"),
   weather: z.array(CompactLocationForecastZ).describe("Compact forecast for each of the user's configured weather locations. Empty when weather isn't configured; see data_status. Use get_weather_forecast for every field"),
@@ -1394,7 +1375,7 @@ export const todaysActivitiesOutputSchema = {
   current_time: z.string().optional().describe("Current date and time in the user's local timezone. Use this as now, not the system clock, which may be in another timezone"),
   overview: TodaysOverviewZ,
   workouts: z.object({
-    planned: z.array(PlannedWorkoutZ).describe('Workouts planned for today from Stride, TrainerRoad and Intervals.icu. A workout in more than one is listed once'),
+    planned: z.array(PlannedWorkoutZ).describe('Workouts planned for today from TrainerRoad and Intervals.icu. A workout in both is listed once'),
     completed: z.array(WorkoutDetailZ).describe('Workouts completed so far today, with full per-activity details (intervals, notes, weather, zones, heat zones) and matched Whoop strain data'),
   }).passthrough().describe("Today's workouts"),
   data_status: dataStatusField,
@@ -1472,14 +1453,6 @@ export const syncTrainerRoadRunsOutputSchema = {
     expected_tss: z.number().optional().describe('Expected TSS'),
     expected_duration: z.string().optional().describe('Expected duration'),
   }).passthrough()).describe('TR runs that need to be created in Intervals.icu — caller is expected to create each as a structured running workout.'),
-  runs_in_stride: z.array(z.object({
-    tr_uid: z.string().optional().describe('TrainerRoad workout UID'),
-    tr_name: z.string().optional().describe('TrainerRoad workout name'),
-    scheduled_for: z.string().optional().describe('Scheduled date/time'),
-    stride_id: z.string().optional().describe('ID of the Stride session'),
-    stride_name: z.string().optional().describe('Name of the Stride session'),
-    icu_event_id: z.string().optional().describe("Intervals.icu event ID of the run's copy there, when it has one as well. Devices then get the run twice: offer to delete this copy"),
-  }).passthrough()).describe("TR runs the athlete already has as a Stride session. Stride sends them to Zwift and Garmin, so don't create them in Intervals.icu."),
   runs_to_update: z.array(z.object({
     tr_uid: z.string().optional(),
     tr_name: z.string().optional(),

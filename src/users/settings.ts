@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Database } from '../db/index.js';
-import { strideConnection, userSettings, whoopConnection } from '../db/schema.js';
+import { userSettings, whoopConnection } from '../db/schema.js';
 import { logWarn } from '../utils/logger.js';
 import { TRAINERROAD_HOSTS } from '../clients/trainerroad.js';
 
@@ -89,49 +89,6 @@ export class UserSettingsStore {
   /** Forget the athlete's Whoop link. */
   async removeWhoopConnection(userId: string): Promise<void> {
     await this.db.delete(whoopConnection).where(eq(whoopConnection.userId, userId));
-  }
-
-  /** The Stride athlete ID the athlete linked, or null. */
-  async strideAthleteId(userId: string): Promise<string | null> {
-    const [row] = await this.db
-      .select({ strideAthleteId: strideConnection.strideAthleteId })
-      .from(strideConnection)
-      .where(eq(strideConnection.userId, userId))
-      .limit(1);
-    return row?.strideAthleteId ?? null;
-  }
-
-  /** When the athlete linked Stride, or null if they haven't. */
-  async strideConnectedAt(userId: string): Promise<Date | null> {
-    const [row] = await this.db
-      .select({ connectedAt: strideConnection.connectedAt })
-      .from(strideConnection)
-      .where(eq(strideConnection.userId, userId))
-      .limit(1);
-    return row?.connectedAt ?? null;
-  }
-
-  /** Who linked a Stride athlete, or null. */
-  async userForStrideAthlete(strideAthleteId: string): Promise<string | null> {
-    const [row] = await this.db
-      .select({ userId: strideConnection.userId })
-      .from(strideConnection)
-      .where(eq(strideConnection.strideAthleteId, strideAthleteId))
-      .limit(1);
-    return row?.userId ?? null;
-  }
-
-  /** Record (or replace) the athlete's Stride link. */
-  async saveStrideConnection(userId: string, strideAthleteId: string): Promise<void> {
-    await this.db
-      .insert(strideConnection)
-      .values({ userId, strideAthleteId })
-      .onConflictDoUpdate({ target: strideConnection.userId, set: { strideAthleteId, connectedAt: new Date() } });
-  }
-
-  /** Forget the athlete's Stride link. */
-  async removeStrideConnection(userId: string): Promise<void> {
-    await this.db.delete(strideConnection).where(eq(strideConnection.userId, userId));
   }
 
   private async upsert(userId: string, values: Partial<typeof userSettings.$inferInsert>): Promise<void> {

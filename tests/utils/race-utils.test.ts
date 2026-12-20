@@ -130,15 +130,4 @@ describe('mergeRaces', () => {
   it('returns an empty array when both inputs are empty', () => {
     expect(mergeRaces([], [])).toEqual([]);
   });
-
-  it("lets Stride's race win a collision, keeping its priority", () => {
-    const strideRace: Race = { scheduled_for: '2026-06-15T00:00:00-06:00', name: 'Escape from Alcatraz', sport: 'Triathlon', priority: 'B' };
-    const result = mergeRaces([], [tr({ scheduled_for: '2026-06-15T08:00:00-07:00' })], [strideRace]);
-    expect(result).toEqual([strideRace]);
-  });
-
-  it("adds Stride's other races to the rest, sorted", () => {
-    const result = mergeRaces([icu()], [], [{ scheduled_for: '2026-04-03T00:00:00-06:00', name: 'Ironman 70.3 Oceanside', sport: 'Triathlon', priority: 'A' }]);
-    expect(result.map((r) => r.name)).toEqual(['Ironman 70.3 Oceanside', 'Boston Marathon']);
-  });
 });

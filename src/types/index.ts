@@ -460,13 +460,11 @@ export interface PlannedWorkout {
   expected_if?: number;
   expected_duration?: string; // Human-readable, e.g., "1:30:00"
   sport?: ActivityType;
-  source: 'intervals.icu' | 'trainerroad' | 'zwift' | 'stride';
+  source: 'intervals.icu' | 'trainerroad' | 'zwift';
   /** Tags associated with this workout (for tracking Domestique-created workouts) */
   tags?: string[];
   /** External ID linking to source (e.g., TrainerRoad UID) */
   external_id?: string;
-  /** The prescribed steps, when the plan source has them (Stride, on today's tools). */
-  steps?: Array<PlannedStep | PlannedStepGroup>;
   /** The same workout in the athlete's other calendars, folded into this one */
   also_planned_in?: PlannedWorkoutCopy[];
 }
@@ -478,27 +476,6 @@ export interface PlannedWorkoutCopy {
   name: string;
   /** The copy's own description, when it differs */
   description?: string;
-}
-
-/** One step of a planned workout, in the athlete's units. */
-export interface PlannedStep {
-  /** The step's name, e.g. "Warm-up" or "Threshold" */
-  label?: string;
-  /** How long it lasts: a time (h:mm:ss) or a distance */
-  duration: string;
-  /** The target, as a percentage of a threshold with the absolute value, e.g. "95–100% FTP (274–288 W)" */
-  target?: string;
-  cadence?: string;
-  /** What the coach says to focus on */
-  cue?: string;
-  /** The step lasts until the athlete presses lap, not for `duration` */
-  until_lap_press?: boolean;
-}
-
-/** Identical consecutive steps, done `repeat` times. */
-export interface PlannedStepGroup {
-  repeat: number;
-  steps: PlannedStep[];
 }
 
 export type AnnotationCategory =
@@ -696,16 +673,6 @@ export interface SyncTRRunsResult {
     expected_tss?: number;
     expected_duration?: string;
   }>;
-  /** TR runs already planned in Stride, which sends them to the athlete's devices itself */
-  runs_in_stride: Array<{
-    tr_uid: string;
-    tr_name: string;
-    scheduled_for: string;
-    stride_id: string;
-    stride_name: string;
-    /** The run's Intervals.icu copy, when it has one too: devices get it twice */
-    icu_event_id?: string;
-  }>;
   /** TR runs that need to be updated (LLM should use update_workout for each) */
   runs_to_update: Array<{
     tr_uid: string;
@@ -899,7 +866,7 @@ export interface TrainingLoadProjection {
 }
 
 /** A calendar planned workouts come from. */
-export type PlannedWorkoutSource = 'intervals.icu' | 'trainerroad' | 'stride';
+export type PlannedWorkoutSource = 'intervals.icu' | 'trainerroad';
 
 // Activity matching result
 export interface MatchedActivity {
@@ -940,23 +907,6 @@ export interface GarminConfig {
    */
   tokenScope?: string;
 }
-
-/**
- * Access to one athlete's Stride account: a personal access token
- * (single-user mode), or the OAuth app whose tokens load from Redis
- * (sign-in mode).
- */
-export type StrideConfig =
-  | { accessToken: string; oauth?: undefined; tokenScope?: undefined }
-  | {
-      accessToken?: undefined;
-      oauth: { clientId: string; clientSecret: string };
-      /**
-       * Whose Stride tokens these are, namespacing their Redis keys. Omitted
-       * for the owner.
-       */
-      tokenScope?: string;
-    };
 
 export interface TrainerRoadConfig {
   calendarUrl: string;
@@ -1831,7 +1781,7 @@ export interface TodaysCompletedWorkoutsResponse {
 export interface TodaysPlannedWorkoutsResponse {
   /** Current time in ISO 8601 format (YYYY-MM-DDTHH:mm:ss±HH:mm) in the user's local timezone */
   current_time: string;
-  /** Planned workouts from Stride, TrainerRoad and Intervals.icu */
+  /** Planned workouts from TrainerRoad and Intervals.icu */
   workouts: PlannedWorkout[];
   /** Calendars that failed to load, so `workouts` is incomplete */
   unavailable_sources?: PlannedWorkoutSource[];
