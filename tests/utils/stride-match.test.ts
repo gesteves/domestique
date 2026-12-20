@@ -22,10 +22,20 @@ describe('findStrideRecording', () => {
     ).toBeNull();
   });
 
-  it('matches across timezones, since both sides are local times', () => {
-    const inHawaii: ActivityToMatch = { ...ride, start_time: '2026-12-13T07:00:00-10:00' };
+  it("matches while travelling, on the clock where the ride took place, not the athlete's home clock", () => {
+    // Home is Denver; the ride was at 7:00 AM in Hawaii, 10:00 AM in Denver.
+    const inHawaii: ActivityToMatch = { ...ride, start_time: '2026-12-13T10:00:00-07:00', local_start_time: '2026-12-13T07:00:00-10:00' };
     const recorded = session({ started_at: '2026-12-13T07:01:00Z' });
     expect(findStrideRecording(inHawaii, [recorded])).toBe(recorded);
+    // Matching on the home clock alone missed it by three hours.
+    expect(findStrideRecording({ ...inHawaii, local_start_time: undefined }, [recorded])).toBeNull();
+  });
+
+  it('finds the planned session on the local date while travelling, not the home date', () => {
+    // 11 PM in Tokyo on the 13th is already the 14th at home in Denver.
+    const inTokyo: ActivityToMatch = { ...ride, start_time: '2026-12-14T07:00:00-07:00', local_start_time: '2026-12-13T23:00:00+09:00' };
+    const planned = session({ id: 'act_p', planned_at: '2026-12-13T22:30:00Z' });
+    expect(findPlannedSession(inTokyo, [planned])).toBe(planned);
   });
 });
 

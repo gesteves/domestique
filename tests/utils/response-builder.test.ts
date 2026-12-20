@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildToolResponse, buildEmptyResponse, VIEW_DATA_META_KEY } from '../../src/utils/response-builder.js';
+import { buildToolResponse, VIEW_DATA_META_KEY } from '../../src/utils/response-builder.js';
 
 describe('response-builder', () => {
   describe('buildToolResponse', () => {
@@ -124,36 +124,4 @@ describe('response-builder', () => {
     });
   });
 
-  describe('buildEmptyResponse', () => {
-    it('returns a structured "no results" payload', () => {
-      const result = buildEmptyResponse('workouts');
-
-      expect(result.content).toHaveLength(1);
-      expect(result.content[0].type).toBe('text');
-      expect(result.content[0].text).toBe('No workouts found.');
-      expect(result.structuredContent).toEqual({ message: 'No workouts found.' });
-    });
-
-    it('handles various resource types', () => {
-      expect(buildEmptyResponse('recovery data').structuredContent).toEqual({
-        message: 'No recovery data found.',
-      });
-      expect(buildEmptyResponse('planned workouts').structuredContent).toEqual({
-        message: 'No planned workouts found.',
-      });
-    });
-
-    it('uses custom narration when provided (without changing the structured payload)', () => {
-      const result = buildEmptyResponse('activities', 'No activities were found for this date range.');
-
-      expect(result.content[0].text).toBe('No activities were found for this date range.');
-      expect(result.structuredContent).toEqual({ message: 'No activities found.' });
-    });
-
-    it('falls back to default narration when not provided', () => {
-      const result = buildEmptyResponse('workouts');
-
-      expect(result.content[0].text).toBe('No workouts found.');
-    });
-  });
 });

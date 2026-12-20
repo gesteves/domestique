@@ -2,12 +2,12 @@ import type { StrideActivity, StrideClient, StrideSessionReview } from '../clien
 import type { NormalizedWorkout, PlannedWorkout } from '../types/index.js';
 import type { TrainerRoadClient } from '../clients/trainerroad.js';
 import { logWarn } from './logger.js';
-import { findPlannedSession } from './stride-match.js';
+import { findPlannedSession, strideWallClock } from './stride-match.js';
 import { durationSeconds, mergePlannedWorkoutSources, workoutNamesOverlap } from './workout-utils.js';
 
 const SCOPE = 'StridePlan';
 
-type CompletedActivity = Pick<NormalizedWorkout, 'start_time' | 'end_time' | 'activity_type' | 'name'>;
+type CompletedActivity = Pick<NormalizedWorkout, 'start_time' | 'local_start_time' | 'end_time' | 'activity_type' | 'name'>;
 
 /** The athlete's TrainerRoad calendar, for athletes who plan in both apps. */
 export interface TrainerRoadPlan {
@@ -26,7 +26,8 @@ export async function plannedSessionFor(
   activity: CompletedActivity,
   plan: TrainerRoadPlan | null = null
 ): Promise<StrideActivity | null> {
-  const date = activity.start_time.slice(0, 10);
+  // Stride files sessions by the local date where they took place.
+  const date = strideWallClock(activity).slice(0, 10);
   const sessions = await stride.listActivities(date, date);
   const session = findPlannedSession(activity, sessions);
   if (!session || !plan?.trainerroad) return session;

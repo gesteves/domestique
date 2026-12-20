@@ -7,8 +7,10 @@ export const RECORDING_MATCH_MINUTES = 10;
 
 /** The parts of a completed Intervals.icu activity the matching reads. */
 export interface ActivityToMatch {
-  /** Local start, ISO 8601 with offset (or without). Only the wall-clock part is read. */
+  /** Start in the athlete's home time zone, ISO 8601 with offset (or without). */
   start_time: string;
+  /** Start on the clock where the activity took place, when that differs (travel). */
+  local_start_time?: string;
   activity_type?: ActivityType;
   name?: string;
 }
@@ -31,12 +33,21 @@ function namesOverlap(a: string | undefined, b: string | undefined): boolean {
 }
 
 /**
+ * The activity's start as Stride would show it: the wall clock where it took
+ * place. `start_time` is in the athlete's home zone, so while travelling it's
+ * hours off Stride's times; `local_start_time` is set then.
+ */
+export function strideWallClock(activity: ActivityToMatch): string {
+  return (activity.local_start_time ?? activity.start_time).slice(0, 19);
+}
+
+/**
  * Stride's own recording of a completed activity: the session of the same
- * sport that started within a few minutes of it. Stride's times are local
- * wall-clock times, like the activity's, so travel doesn't throw it off.
+ * sport that started within a few minutes of it, compared on the local wall
+ * clock where both took place, so travel doesn't throw it off.
  */
 export function findStrideRecording(activity: ActivityToMatch, sessions: StrideActivity[]): StrideActivity | null {
-  const start = activity.start_time.slice(0, 19);
+  const start = strideWallClock(activity);
   let best: { session: StrideActivity; minutes: number } | null = null;
   for (const session of sessions) {
     const started = strideLocal(session.started_at);
@@ -60,7 +71,7 @@ export function findPlannedSession(activity: ActivityToMatch, sessions: StrideAc
   const recording = findStrideRecording(activity, sessions);
   if (recording) return recording.planned_at ? recording : null;
 
-  const start = activity.start_time.slice(0, 19);
+  const start = strideWallClock(activity);
   const date = start.slice(0, 10);
   const open = sessions.filter((session) => {
     const planned = strideLocal(session.planned_at);

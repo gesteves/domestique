@@ -26,7 +26,6 @@ import type {
   HRZone,
   PowerZone,
   PaceZone,
-  HeatZone,
   ZoneTime,
   WorkoutInterval,
   IntervalGroup,
@@ -100,6 +99,11 @@ import {
   parseTemperatureStreams,
 } from '../utils/temperature-metrics.js';
 import { calculateDynamicsMetrics, DYNAMICS_STREAM_TYPES, type DynamicsMetrics } from '../utils/dynamics-metrics.js';
+
+/** The streams behind the per-interval heat, temperature and by-third values. */
+const INTERVAL_STREAM_TYPES = ['heat_strain_index', 'temp', 'watts', 'heartrate', 'cadence', 'velocity_smooth'] as const;
+/** Streams as the heat and temperature parsers read them. */
+type StreamPoints = Parameters<typeof parseHeatStrainStreams>[0];
 import { IntervalsApiError, ToolInputError, type ErrorContext } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
 import { httpRequestJson, httpRequestVoid } from './http.js';
@@ -404,6 +408,8 @@ interface IntervalsActivity {
   id: string;
   start_date_local: string;
   start_date: string; // UTC timestamp with Z suffix
+  /** Where the activity took place, e.g. `Europe/Madrid`: the zone of start_date_local. */
+  timezone?: string;
   type?: string;
   name?: string;
   description?: string;
@@ -1070,6 +1076,17 @@ function activityStartTime(activity: Pick<IntervalsActivity, 'start_date' | 'sta
   return activity.start_date
     ? formatToISO8601WithTimezone(activity.start_date, timezone)
     : localStringToISO8601WithTimezone(activity.start_date_local, timezone);
+}
+
+/**
+ * The activity's start on the clock where it took place, when that differs
+ * from {@link activityStartTime} (the athlete was travelling). Undefined at
+ * home, or when Intervals.icu doesn't know the activity's time zone.
+ */
+function localStartTime(activity: Pick<IntervalsActivity, 'start_date' | 'start_date_local' | 'timezone'>, timezone: string): string | undefined {
+  if (!activity.timezone || !activity.start_date_local || activity.timezone === timezone) return undefined;
+  const local = localStringToISO8601WithTimezone(activity.start_date_local.slice(0, 19), activity.timezone);
+  return local.slice(0, 19) === activityStartTime(activity, timezone).slice(0, 19) ? undefined : local;
 }
 
 /**
@@ -2006,32 +2023,12 @@ export class IntervalsClient {
     activityType?: string,
     poolLengthM?: number
   ): Promise<WorkoutIntervalsResponse> {
-    const response = await this.fetchActivity<IntervalsActivityIntervalsResponse>(
-      activityId,
-      '/intervals'
-    );
-
-    // Fetch the streams behind the per-interval heat, temperature and by-third
-    // values, if available
-    let streams: RawActivityStream[] = [];
-    let heatStreamData: { time: number[]; heat_strain_index: number[] } | null = null;
-    let tempStreamData: { time: number[]; temp: number[] } | null = null;
-    try {
-      interface StreamData {
-        type: string;
-        data: number[];
-      }
-      const fetched = await this.fetchActivity<StreamData[]>(
-        activityId,
-        '/streams?types=heat_strain_index&types=time&types=temp&types=watts&types=heartrate&types=cadence&types=velocity_smooth'
-      );
-
-      heatStreamData = parseHeatStrainStreams(fetched);
-      tempStreamData = parseTemperatureStreams(fetched);
-      if (Array.isArray(fetched)) streams = fetched;
-    } catch (error) {
-      // Streams may not be available for this activity
-    }
+    // The streams behind the per-interval heat, temperature and by-third
+    // values, if the activity has them.
+    const [response, streams] = await Promise.all([
+      this.fetchActivity<IntervalsActivityIntervalsResponse>(activityId, '/intervals'),
+      this.getActivityStreams(activityId, [...INTERVAL_STREAM_TYPES]).catch(() => [] as RawActivityStream[]),
+    ]);
 
     // Only fetch the activity when the caller didn't tell us the type.
     // If the caller passed `activityType` but no `poolLengthM`, we trust them —
@@ -2049,18 +2046,78 @@ export class IntervalsClient {
       }
     }
 
-    const intervals = (response.icu_intervals || []).map((i) => ({
-      ...this.normalizeInterval(i, resolvedActivityType, resolvedPoolLength, heatStreamData, tempStreamData),
-      ...intervalProgression(streams, i.start_time, i.end_time, resolvedActivityType),
-    }));
-    const groups = (response.icu_groups || []).map((g) =>
-      this.normalizeIntervalGroup(g, resolvedActivityType, resolvedPoolLength)
-    );
+    return { activity_id: activityId, ...this.buildIntervals(response, streams, resolvedActivityType, resolvedPoolLength) };
+  }
 
+  /** An activity's intervals and groups, with their heat, temperature and by-third values from its streams. */
+  private buildIntervals(
+    response: IntervalsActivityIntervalsResponse,
+    streams: RawActivityStream[],
+    activityType: string,
+    poolLengthM: number | undefined
+  ): Pick<WorkoutIntervalsResponse, 'intervals' | 'groups'> {
+    const points = streams as StreamPoints;
+    const heatStreamData = parseHeatStrainStreams(points);
+    const tempStreamData = parseTemperatureStreams(points);
     return {
-      activity_id: activityId,
-      intervals,
-      groups,
+      intervals: (response.icu_intervals || []).map((i) => ({
+        ...this.normalizeInterval(i, activityType, poolLengthM, heatStreamData, tempStreamData),
+        ...intervalProgression(streams, i.start_time, i.end_time, activityType),
+      })),
+      groups: (response.icu_groups || []).map((g) => this.normalizeIntervalGroup(g, activityType, poolLengthM)),
+    };
+  }
+
+  /**
+   * The parts of an activity that take calls of their own, read in parallel:
+   * one streams call (heat, temperature, dynamics and the per-interval values
+   * all come from it), its intervals, notes and, outdoors, weather. Each part
+   * is best effort: one that can't be read is left out.
+   */
+  private async fetchActivityDetails(activity: IntervalsActivity, isIndoor: boolean): Promise<{
+    heatMetrics: ReturnType<typeof calculateHeatMetrics> | null;
+    tempMetrics: ReturnType<typeof calculateTemperatureMetrics> | null;
+    dynamicsMetrics: DynamicsMetrics;
+    notes?: WorkoutNote[];
+    intervals?: WorkoutInterval[];
+    intervalGroups?: IntervalGroup[];
+    weatherDescription?: string | null;
+  }> {
+    const recorded = activity.stream_types ?? [];
+    const dynamicsTypes = DYNAMICS_STREAM_TYPES.filter((t) => recorded.includes(t));
+    const [streams, intervalsResponse, notes, weather] = await Promise.all([
+      this.getActivityStreams(activity.id, [...INTERVAL_STREAM_TYPES, ...dynamicsTypes]).catch(() => [] as RawActivityStream[]),
+      // Intervals and notes may not be available for this activity.
+      this.fetchActivity<IntervalsActivityIntervalsResponse>(activity.id, '/intervals').catch(() => null),
+      this.getActivityNotes(activity.id).then(
+        (r) => r.notes,
+        () => [] as WorkoutNote[]
+      ),
+      isIndoor ? Promise.resolve(undefined) : this.getActivityWeather(activity.id).then((r) => r.weather_description),
+    ]);
+
+    const points = streams as StreamPoints;
+    const heat = recorded.includes('heat_strain_index') ? parseHeatStrainStreams(points) : null;
+    const temp = recorded.includes('temp') ? parseTemperatureStreams(points) : null;
+    let dynamicsMetrics: DynamicsMetrics = {};
+    if (dynamicsTypes.length > 0) {
+      try {
+        dynamicsMetrics = calculateDynamicsMetrics(streams, activity.avg_lr_balance);
+      } catch (error) {
+        logWarn('Intervals', `Couldn't summarize dynamics streams for ${activity.id}`, error);
+      }
+    }
+    const built = intervalsResponse
+      ? this.buildIntervals(intervalsResponse, streams, activity.type ?? '', activity.pool_length ?? undefined)
+      : null;
+    return {
+      heatMetrics: heat ? calculateHeatMetrics(heat.time, heat.heat_strain_index) : null,
+      tempMetrics: temp ? calculateTemperatureMetrics(temp.time, temp.temp) : null,
+      dynamicsMetrics,
+      notes: notes.length > 0 ? notes : undefined,
+      intervals: built && built.intervals.length > 0 ? built.intervals : undefined,
+      intervalGroups: built && built.groups.length > 0 ? built.groups : undefined,
+      weatherDescription: weather,
     };
   }
 
@@ -2120,103 +2177,6 @@ export class IntervalsClient {
         activity_id: activityId,
         weather_description: null,
       };
-    }
-  }
-
-  /**
-   * Get heat zones for a specific activity.
-   * Returns null if heat strain data is not available.
-   */
-  async getActivityHeatZones(activityId: string): Promise<HeatZone[] | null> {
-    try {
-      const metrics = await this.getActivityHeatMetrics(activityId);
-      return metrics?.zones ?? null;
-    } catch (error) {
-      // Heat strain data may not be available for all activities
-      return null;
-    }
-  }
-
-  /**
-   * Get comprehensive heat metrics for a specific activity.
-   * Returns null if heat strain data is not available.
-   */
-  async getActivityHeatMetrics(activityId: string): Promise<{
-    zones: HeatZone[];
-    max_heat_strain_index: number;
-    median_heat_strain_index: number;
-  } | null> {
-    try {
-      interface StreamData {
-        type: string;
-        data: number[];
-      }
-
-      const streams = await this.fetchActivity<StreamData[]>(
-        activityId,
-        '/streams?types=heat_strain_index&types=time'
-      );
-
-      const parsed = parseHeatStrainStreams(streams);
-      if (!parsed) {
-        return null;
-      }
-
-      return calculateHeatMetrics(parsed.time, parsed.heat_strain_index);
-    } catch (error) {
-      // Heat strain data may not be available for all activities
-      return null;
-    }
-  }
-
-  /**
-   * Get ambient temperature metrics for a specific activity.
-   * Returns null if temperature data is not available (e.g., indoor activities).
-   */
-  async getActivityTemperatureMetrics(activityId: string): Promise<{
-    min_ambient_temperature: number;
-    max_ambient_temperature: number;
-    median_ambient_temperature: number;
-    start_ambient_temperature: number;
-    end_ambient_temperature: number;
-  } | null> {
-    try {
-      interface StreamData {
-        type: string;
-        data: number[];
-      }
-
-      const streams = await this.fetchActivity<StreamData[]>(
-        activityId,
-        '/streams?types=temp&types=time'
-      );
-
-      const parsed = parseTemperatureStreams(streams);
-      if (!parsed) {
-        return null;
-      }
-
-      return calculateTemperatureMetrics(parsed.time, parsed.temp);
-    } catch (error) {
-      // Temperature data may not be available for all activities (e.g., indoor activities)
-      return null;
-    }
-  }
-
-  /**
-   * Summarize the activity's running dynamics, pedaling, respiration and CORE
-   * core/skin temperature streams. Empty when it recorded none of them or the
-   * streams can't be read.
-   */
-  private async getActivityDynamicsMetrics(activity: IntervalsActivity): Promise<DynamicsMetrics> {
-    const types = DYNAMICS_STREAM_TYPES.filter((t) => activity.stream_types?.includes(t));
-    if (types.length === 0) return {};
-    try {
-      const streams = await this.getActivityStreams(activity.id, types);
-      return calculateDynamicsMetrics(streams, activity.avg_lr_balance);
-    } catch (error) {
-      logWarn('Intervals', `Couldn't summarize dynamics streams for ${activity.id}`, error);
-      return {};
     }
   }
 
@@ -2996,10 +2956,19 @@ export class IntervalsClient {
       } as NormalizedWorkout;
     }
 
-    // Fetch sport settings for zone normalization
-    const sportSettings = await this.getSportSettings();
+    const isIndoor = activity.trainer === true ||
+      activity.type?.toLowerCase().includes('virtual') ||
+      activity.source?.toLowerCase() === 'zwift';
+    // Everything that takes a call, in parallel. The expensive details are
+    // skipped for bulk operations like activity totals.
+    const [sportSettings, gearName, timezone, customFields, details] = await Promise.all([
+      this.getSportSettings(),
+      this.resolveGearName(activity.gear),
+      this.getAthleteTimezone(),
+      this.resolveActivityCustomFields(activity),
+      options?.skipExpensiveCalls ? Promise.resolve(null) : this.fetchActivityDetails(activity, isIndoor),
+    ]);
     const matchingSport = this.findMatchingSportSettings(activity.type, sportSettings);
-    const gearName = await this.resolveGearName(activity.gear);
 
     // Calculate coasting percentage if we have both values
     const coastingPercentage =
@@ -3078,71 +3047,13 @@ export class IntervalsClient {
       activity.pace_zone_times
     );
 
-    // Fetch heat metrics from stream data only if heat_strain_index stream is available
-    // Skip if skipExpensiveCalls is true (for bulk operations like activity totals)
-    let heatMetrics = null;
-    if (!options?.skipExpensiveCalls && activity.stream_types?.includes('heat_strain_index')) {
-      heatMetrics = await this.getActivityHeatMetrics(activity.id);
-    }
-
-    // Fetch temperature metrics from stream data only if temp stream is available
-    // Skip if skipExpensiveCalls is true (for bulk operations like activity totals)
-    let tempMetrics = null;
-    if (!options?.skipExpensiveCalls && activity.stream_types?.includes('temp')) {
-      tempMetrics = await this.getActivityTemperatureMetrics(activity.id);
-    }
-
-    // Summaries of running dynamics, pedaling, respiration and CORE streams,
-    // from one streams call for whichever of them the activity recorded.
-    let dynamicsMetrics: DynamicsMetrics = {};
-    if (!options?.skipExpensiveCalls) {
-      dynamicsMetrics = await this.getActivityDynamicsMetrics(activity);
-    }
-
-    // Fetch notes for this activity
-    // Skip if skipExpensiveCalls is true (for bulk operations like activity totals)
-    let notes: WorkoutNote[] | undefined;
-    if (!options?.skipExpensiveCalls) {
-      try {
-        const notesResponse = await this.getActivityNotes(activity.id);
-        notes = notesResponse.notes.length > 0 ? notesResponse.notes : undefined;
-      } catch (error) {
-        // Notes may not be available for this activity
-        notes = undefined;
-      }
-    }
-
-    // Fetch detailed interval data for this activity
-    // Skip if skipExpensiveCalls is true (for bulk operations like activity totals)
-    let intervals: WorkoutInterval[] | undefined;
-    let intervalGroups: IntervalGroup[] | undefined;
-    if (!options?.skipExpensiveCalls) {
-      try {
-        const intervalsResponse = await this.getActivityIntervals(activity.id, activity.type, poolLengthM);
-        intervals = intervalsResponse.intervals.length > 0 ? intervalsResponse.intervals : undefined;
-        intervalGroups = intervalsResponse.groups.length > 0 ? intervalsResponse.groups : undefined;
-      } catch (error) {
-        // Intervals may not be available for this activity
-        intervals = undefined;
-        intervalGroups = undefined;
-      }
-    }
-
-    // Fetch weather for outdoor activities only
-    // Skip if skipExpensiveCalls is true (for bulk operations like activity totals)
-    const isIndoor = activity.trainer === true ||
-      activity.type?.toLowerCase().includes('virtual') ||
-      activity.source?.toLowerCase() === 'zwift';
-    let weatherDescription: string | null | undefined;
-    if (!options?.skipExpensiveCalls && !isIndoor) {
-      const weatherResponse = await this.getActivityWeather(activity.id);
-      weatherDescription = weatherResponse.weather_description;
-    }
-
-    // Get athlete timezone for formatting start_time
-    const timezone = await this.getAthleteTimezone();
-
-    const customFields = await this.resolveActivityCustomFields(activity);
+    const heatMetrics = details?.heatMetrics ?? null;
+    const tempMetrics = details?.tempMetrics ?? null;
+    const dynamicsMetrics: DynamicsMetrics = details?.dynamicsMetrics ?? {};
+    const notes = details?.notes;
+    const intervals = details?.intervals;
+    const intervalGroups = details?.intervalGroups;
+    const weatherDescription = details?.weatherDescription;
 
     const activityType = activity.type ?? '';
     const normalizedPowerVal = activity.icu_weighted_avg_watts ?? activity.weighted_avg_watts;
@@ -3161,6 +3072,7 @@ export class IntervalsClient {
       // Identity
       id: activity.id,
       start_time: activityStartTime(activity, timezone),
+      local_start_time: localStartTime(activity, timezone),
       end_time: activityEndTime(activity, timezone),
       activity_type: activity.type ? normalizeActivityType(activity.type) : 'Other',
       name: activity.name,

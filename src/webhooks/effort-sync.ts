@@ -2,7 +2,7 @@ import type { IntervalsClient } from '../clients/intervals.js';
 import type { StrideActivity, StrideClient } from '../clients/stride.js';
 import { StrideApiError } from '../errors/index.js';
 import { logInfo } from '../utils/logger.js';
-import { findPlannedSession, findStrideRecording } from '../utils/stride-match.js';
+import { findPlannedSession, findStrideRecording, strideWallClock } from '../utils/stride-match.js';
 import { strideLocal } from '../utils/stride-values.js';
 import type { RetryOutcome } from './redis-retry-queue.js';
 
@@ -112,7 +112,8 @@ export async function syncEffortFromIntervals(
   const { rpe, feel } = activity.effort;
   if (rpe == null && feel == null) return 'done';
 
-  const date = activity.start_time.slice(0, 10);
+  // Stride files sessions by the local date where they took place.
+  const date = strideWallClock(activity).slice(0, 10);
   const session = strideSessionFor(activity, await target.stride.listActivities(date, date));
   if (!session) return waitForMatch(firstSeenAt, now, `Activity ${activityId}`);
 
