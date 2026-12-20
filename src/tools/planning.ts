@@ -1,3 +1,4 @@
+import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { IntervalsClient } from '../clients/intervals.js';
@@ -14,6 +15,7 @@ import {
 } from '../utils/activity-input.js';
 import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, mergePlannedWorkoutSources, sportToActivityType } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
+import { eventEndForLastDay, lastDayOfEvent } from '../utils/event-dates.js';
 import { mergeRaces } from '../utils/race-utils.js';
 import { strideAnnotationsOrEmpty, strideRacesOrEmpty } from '../utils/stride-reads.js';
 import type { StrideClient } from '../clients/stride.js';
@@ -698,7 +700,7 @@ export class PlanningTools {
       description,
       category: apiCategory,
       start_date_local: `${startDate}T00:00:00`,
-      end_date_local: sendEnd ? `${sendEnd}T00:00:00` : undefined,
+      end_date_local: sendEnd ? eventEndForLastDay(sendEnd) : undefined,
       tags: [DOMESTIQUE_TAG],
     });
 
@@ -749,29 +751,34 @@ export class PlanningTools {
     updatedFields.push(...fields);
 
     const timezone = await this.intervals.getAthleteTimezoneStrict();
-    let resolvedStart: string | undefined;
-    let resolvedEnd: string | undefined;
+    const existingStart = existingEvent.start_date_local.slice(0, 10);
+    const existingEnd = lastDayOfEvent(existingEvent.start_date_local, existingEvent.end_date_local);
+    let finalStart = existingStart;
+    let finalEnd = existingEnd;
     if (start_date !== undefined) {
-      resolvedStart = parseDateStringInTimezone(start_date, timezone, 'start_date');
-      if (kind === 'weekly_target') resolvedStart = mondayOf(resolvedStart);
-      updatePayload.start_date_local = `${resolvedStart}T00:00:00`;
+      finalStart = parseDateStringInTimezone(start_date, timezone, 'start_date');
+      if (kind === 'weekly_target') finalStart = mondayOf(finalStart);
+      updatePayload.start_date_local = `${finalStart}T00:00:00`;
+      // Intervals.icu leaves the end where it was, so a single-day entry or a
+      // week's target has to take its end along or it would change length.
+      if (existingEnd === existingStart || kind === 'weekly_target') {
+        const extraDays = differenceInCalendarDays(parseISO(existingEnd), parseISO(existingStart));
+        finalEnd = addDaysToYMD(finalStart, extraDays);
+      }
       updatedFields.push('start_date');
     }
     if (end_date !== undefined) {
-      if (end_date === '') {
-        updatePayload.end_date_local = null;
-      } else {
-        resolvedEnd = parseDateStringInTimezone(end_date, timezone, 'end_date');
-        updatePayload.end_date_local = `${resolvedEnd}T00:00:00`;
-      }
+      finalEnd = end_date === '' ? finalStart : parseDateStringInTimezone(end_date, timezone, 'end_date');
       updatedFields.push('end_date');
     }
 
     // Validate the resulting range, not just the fields passed in this call.
-    const effectiveStart = resolvedStart ?? existingEvent.start_date_local?.slice(0, 10);
-    const effectiveEnd = end_date === '' ? undefined : resolvedEnd ?? existingEvent.end_date_local?.slice(0, 10);
-    if (effectiveStart && effectiveEnd && effectiveEnd < effectiveStart) {
-      throw new ToolInputError(`end_date (${effectiveEnd}) must be on or after start_date (${effectiveStart})`);
+    if (finalEnd < finalStart) {
+      throw new ToolInputError(`end_date (${finalEnd}) must be on or after start_date (${finalStart})`);
+    }
+    // Always an explicit end: Intervals.icu ignores a null one.
+    if (end_date !== undefined || finalEnd !== existingEnd) {
+      updatePayload.end_date_local = eventEndForLastDay(finalEnd);
     }
 
     if (name !== undefined) {
@@ -791,11 +798,6 @@ export class PlanningTools {
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
     const finalCategory = ((updatePayload.category as string | undefined) ?? existingEvent.category) as CalendarApiCategory;
-    const finalStart = resolvedStart ?? existingEvent.start_date_local.slice(0, 10);
-    const rawEnd = updatePayload.end_date_local !== undefined
-      ? (updatePayload.end_date_local as string | null)
-      : existingEvent.end_date_local;
-    const finalEnd = rawEnd ? rawEnd.slice(0, 10) : undefined;
     const details = eventDetails({ ...existing, ...updatePayload, category: finalCategory });
 
     return {
@@ -804,7 +806,7 @@ export class PlanningTools {
       category: CALENDAR_API_TO_DISPLAY[finalCategory] ?? 'Note',
       name: response.name,
       start_date: finalStart,
-      end_date: finalEnd && finalEnd !== finalStart ? finalEnd : undefined,
+      end_date: finalEnd !== finalStart ? finalEnd : undefined,
       ...(Object.keys(details).length > 0 ? { details } : {}),
       intervals_icu_url: `https://intervals.icu/calendar/${finalStart}`,
       updated_fields: updatedFields,

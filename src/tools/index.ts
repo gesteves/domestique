@@ -713,7 +713,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
       inputSchema: {
         category: z.enum(CALENDAR_EVENT_KINDS).describe('Kind of calendar entry'),
         start_date: z.string().describe('Start date (YYYY-MM-DD or relative like "today", "next Saturday")'),
-        end_date: z.string().optional().describe('End date (YYYY-MM-DD or relative) for multi-day sick, injured, holiday or note entries'),
+        end_date: z.string().optional().describe('Last day, inclusive (YYYY-MM-DD or relative), for multi-day sick, injured, holiday or note entries'),
         name: z.string().optional().describe('Title; defaults to a generic label for the category'),
         description: z.string().optional().describe('Details or notes'),
         availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),
@@ -742,7 +742,7 @@ Options for other categories are refused. Only enter values the athlete gave. En
         event_id: EVENT_ID.describe('Intervals.icu event ID to update'),
         category: z.enum(CALENDAR_EVENT_KINDS).optional().describe('New category'),
         start_date: z.string().optional().describe('New start date (YYYY-MM-DD or relative)'),
-        end_date: z.string().optional().describe('New end date (YYYY-MM-DD or relative). Pass an empty string to clear'),
+        end_date: z.string().optional().describe('New last day, inclusive (YYYY-MM-DD or relative). Pass an empty string to make it a single day'),
         name: z.string().optional().describe('New title'),
         description: z.string().optional().describe('New details or notes'),
         availability: z.enum(['normal', 'limited', 'unavailable']).optional().describe('Training availability (sick, injured, holiday)'),

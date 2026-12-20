@@ -86,7 +86,7 @@ describe('PlanningTools calendar event lifecycle', () => {
         expect.objectContaining({
           category: 'SICK',
           start_date_local: '2024-12-16T00:00:00',
-          end_date_local: '2024-12-18T00:00:00',
+          end_date_local: '2024-12-19T00:00:00',
           tags: ['domestique'],
         })
       );
@@ -223,7 +223,7 @@ describe('PlanningTools calendar event lifecycle', () => {
         uid: 'uid-302',
         name: 'Trip',
         start_date_local: '2024-12-20',
-        end_date_local: '2024-12-25',
+        end_date_local: '2024-12-26T00:00:00',
         type: 'Note',
         category: 'HOLIDAY',
         tags: ['domestique'],
@@ -246,8 +246,61 @@ describe('PlanningTools calendar event lifecycle', () => {
       expect(result.end_date).toBeUndefined();
       expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
         '302',
-        expect.objectContaining({ end_date_local: null })
+        expect.objectContaining({ end_date_local: '2024-12-21T00:00:00' })
       );
+    });
+
+    describe('dates', () => {
+      const oneDay = {
+        id: 310,
+        uid: 'uid-310',
+        name: 'FTP detection',
+        start_date_local: '2024-12-16T00:00:00',
+        end_date_local: '2024-12-17T00:00:00',
+        type: 'Note',
+        category: 'NOTE',
+      };
+      const threeDays = { ...oneDay, category: 'SICK', end_date_local: '2024-12-19T00:00:00' };
+
+      const update = async (existing: typeof oneDay, input: { start_date?: string; end_date?: string; name?: string }) => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(existing);
+        vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(existing);
+        const result = await tools.updateCalendarEvent({ event_id: '310', ...input });
+        return { result, payload: vi.mocked(mockIntervalsClient.updateEvent).mock.calls[0][1] };
+      };
+
+      it('sends midnight after the last day and returns the last day', async () => {
+        const { result, payload } = await update(oneDay, { end_date: '2024-12-18' });
+        expect(payload).toMatchObject({ end_date_local: '2024-12-19T00:00:00' });
+        expect(result.end_date).toBe('2024-12-18');
+      });
+
+      it.each(['2024-12-10', '2024-12-17', '2024-12-20'])('moves a one-day entry to %s without stretching it', async (day) => {
+        const { result, payload } = await update(oneDay, { start_date: day });
+        const next = `2024-12-${Number(day.slice(8)) + 1}T00:00:00`;
+        expect(payload).toMatchObject({ start_date_local: `${day}T00:00:00`, end_date_local: next });
+        expect(result.start_date).toBe(day);
+        expect(result.end_date).toBeUndefined();
+        expect(result.updated_fields).toEqual(['start_date']);
+      });
+
+      it('moves a week-long target without changing its length', async () => {
+        const target = { ...oneDay, category: 'TARGET', end_date_local: '2024-12-23T00:00:00' };
+        const { payload } = await update(target, { start_date: '2024-12-23' });
+        expect(payload).toMatchObject({ start_date_local: '2024-12-23T00:00:00', end_date_local: '2024-12-30T00:00:00' });
+      });
+
+      it('keeps the last day when only the start of a multi-day entry moves', async () => {
+        const { result, payload } = await update(threeDays, { start_date: '2024-12-17' });
+        expect(payload).not.toHaveProperty('end_date_local');
+        expect(result.end_date).toBe('2024-12-18');
+      });
+
+      it('leaves the end alone when no date changes', async () => {
+        const { result, payload } = await update(threeDays, { name: 'Flu' });
+        expect(payload).not.toHaveProperty('end_date_local');
+        expect(result.end_date).toBe('2024-12-18');
+      });
     });
 
     it('updates a calendar entry Domestique did not create', async () => {
@@ -353,7 +406,7 @@ describe('PlanningTools calendar event lifecycle', () => {
       uid: 'uid-501',
       name: 'Flu',
       start_date_local: '2024-12-16T00:00:00',
-      end_date_local: '2024-12-18T00:00:00',
+      end_date_local: '2024-12-19T00:00:00',
       type: 'Note',
       category: 'SICK',
       tags: ['domestique'],
