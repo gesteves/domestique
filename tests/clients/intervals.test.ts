@@ -1486,7 +1486,7 @@ describe('IntervalsClient', () => {
           id: 2,
           uid: 'holiday-1',
           start_date_local: '2025-05-05',
-          end_date_local: '2025-05-12',
+          end_date_local: '2025-05-13T00:00:00',
           name: 'Beach trip',
           type: 'Holiday',
           category: 'HOLIDAY',
@@ -1511,7 +1511,7 @@ describe('IntervalsClient', () => {
           id: 3,
           uid: 'sick-old',
           start_date_local: '2025-04-20',
-          end_date_local: '2025-04-25',
+          end_date_local: '2025-04-26T00:00:00',
           name: 'Cold',
           type: 'Sick',
           category: 'SICK',
@@ -1528,7 +1528,7 @@ describe('IntervalsClient', () => {
           id: 4,
           uid: 'future-holiday',
           start_date_local: '2025-05-20',
-          end_date_local: '2025-05-25',
+          end_date_local: '2025-05-26T00:00:00',
           name: 'Future trip',
           type: 'Holiday',
           category: 'HOLIDAY',
@@ -1537,6 +1537,40 @@ describe('IntervalsClient', () => {
 
       const result = await client.getAnnotations(rangeStart, rangeEnd);
       expect(result).toHaveLength(0);
+    });
+
+    it('reads a midnight end as ending the day before, so a one-day entry has no end_date', async () => {
+      mockApi([
+        {
+          id: 8,
+          uid: 'one-day-midnight',
+          start_date_local: '2025-05-10T00:00:00',
+          end_date_local: '2025-05-11T00:00:00',
+          name: 'FTP detection',
+          category: 'NOTE',
+        },
+      ]);
+
+      const result = await client.getAnnotations(rangeStart, rangeEnd);
+      expect(result).toHaveLength(1);
+      expect(result[0].start_date).toBe('2025-05-10');
+      expect(result[0].end_date).toBeUndefined();
+    });
+
+    it('excludes an annotation whose last day was the day before the range', async () => {
+      mockApi([
+        {
+          id: 9,
+          uid: 'sick-yesterday',
+          start_date_local: '2025-05-01T00:00:00',
+          end_date_local: `${rangeStart}T00:00:00`,
+          name: 'Cold',
+          category: 'SICK',
+          training_availability: 'UNAVAILABLE',
+        },
+      ]);
+
+      expect(await client.getAnnotations(rangeStart, rangeEnd)).toHaveLength(0);
     });
 
     it('drops the end_date when it equals the start_date', async () => {
