@@ -49,6 +49,25 @@ end
 return 0`;
 
 /**
+ * Settles an attempt, only if this claim still holds the lease: an attempt
+ * that outlived its lease may find another machine has claimed the member
+ * since, and must not remove or reschedule it under that machine.
+ * KEYS: pending set, lease marker, meta. ARGV: claim token, member, mode
+ * ("remove" or "reschedule"), next score, meta JSON, meta TTL seconds.
+ * Returns 1 when settled, 0 when the lease was lost.
+ */
+export const SETTLE_SCRIPT = `-- settle
+if redis.call("get", KEYS[2]) ~= ARGV[1] then return 0 end
+if ARGV[3] == "remove" then
+  redis.call("zrem", KEYS[1], ARGV[2])
+  redis.call("del", KEYS[3])
+else
+  redis.call("zadd", KEYS[1], ARGV[4], ARGV[2])
+  redis.call("set", KEYS[3], ARGV[5], "EX", ARGV[6])
+end
+return 1`;
+
+/**
  * Queues a member, due now. A member being attempted right now is flagged to
  * run again once the attempt ends; one waiting out a backoff becomes due now.
  * With ARGV[4] = "1" (a nudge), a member that isn't pending isn't added.
@@ -224,15 +243,14 @@ export class RedisRetryQueue {
   private async process(member: string, token: string): Promise<void> {
     const redis = await requireRedis();
     try {
-      await this.settle(member);
+      await this.settle(member, token);
     } finally {
       await redis.eval(RELEASE_SCRIPT, { keys: [this.leaseKey(member)], arguments: [token] });
       if ((await redis.del(this.rerunKey(member))) === 1) await this.enqueue(member);
     }
   }
 
-  private async settle(member: string): Promise<void> {
-    const redis = await requireRedis();
+  private async settle(member: string, token: string): Promise<void> {
     const meta = (await this.readMeta(member)) ?? { firstSeenAt: this.now(), attempts: 0 };
     let outcome: RetryOutcome;
     try {
@@ -243,7 +261,7 @@ export class RedisRetryQueue {
     }
 
     if (outcome !== 'retry') {
-      await this.remove(member);
+      await this.finish(member, token, { mode: 'remove' });
       return;
     }
 
@@ -251,18 +269,38 @@ export class RedisRetryQueue {
     const attempts = meta.attempts + 1;
     if (now - meta.firstSeenAt >= this.options.retryWindowMs) {
       logWarn(this.options.scope, `Giving up on ${this.describe(member)} after ${attempts} attempts`);
-      await this.remove(member);
+      await this.finish(member, token, { mode: 'remove' });
       return;
     }
     const waitMinutes = this.backoffMinutes[Math.min(attempts, this.backoffMinutes.length) - 1];
-    await redis.zAdd(this.pendingKey, { score: now + waitMinutes * 60_000, value: member });
-    await this.writeMeta(member, { firstSeenAt: meta.firstSeenAt, attempts });
+    await this.finish(member, token, {
+      mode: 'reschedule',
+      score: now + waitMinutes * 60_000,
+      meta: { firstSeenAt: meta.firstSeenAt, attempts },
+    });
   }
 
-  private async remove(member: string): Promise<void> {
+  /** Remove or reschedule a member, only while this claim still holds its lease. */
+  private async finish(
+    member: string,
+    token: string,
+    next: { mode: 'remove' } | { mode: 'reschedule'; score: number; meta: RetryMeta }
+  ): Promise<void> {
     const redis = await requireRedis();
-    await redis.zRem(this.pendingKey, member);
-    await redis.del(this.metaKey(member));
+    const settled = await redis.eval(SETTLE_SCRIPT, {
+      keys: [this.pendingKey, this.leaseKey(member), this.metaKey(member)],
+      arguments: [
+        token,
+        member,
+        next.mode,
+        next.mode === 'reschedule' ? String(next.score) : '0',
+        next.mode === 'reschedule' ? JSON.stringify(next.meta) : '',
+        String(this.metaTtlSeconds()),
+      ],
+    });
+    if (settled !== 1) {
+      logWarn(this.options.scope, `Lost the lease on ${this.describe(member)} mid-attempt; leaving it to its new holder`);
+    }
   }
 
   private async readMeta(member: string): Promise<RetryMeta | null> {
@@ -278,11 +316,14 @@ export class RedisRetryQueue {
 
   private async writeMeta(member: string, meta: RetryMeta): Promise<void> {
     const redis = await requireRedis();
-    // Outlives the retry window so the give-up check always has firstSeenAt.
-    const ttlSeconds = Math.ceil((this.options.retryWindowMs + LEASE_MS) / 1000) + 24 * 60 * 60;
     await redis.set(this.metaKey(member), JSON.stringify(meta), {
-      expiration: { type: 'EX', value: ttlSeconds },
+      expiration: { type: 'EX', value: this.metaTtlSeconds() },
     });
+  }
+
+  /** Meta outlives the retry window, so the give-up check always has firstSeenAt. */
+  private metaTtlSeconds(): number {
+    return Math.ceil((this.options.retryWindowMs + LEASE_MS) / 1000) + 24 * 60 * 60;
   }
 }
 

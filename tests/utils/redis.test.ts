@@ -3,7 +3,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // Mock redis module
 const mockRedisClient = {
   isOpen: true,
+  isReady: true,
   connect: vi.fn().mockResolvedValue(undefined),
+  destroy: vi.fn(),
+  once: vi.fn(),
+  off: vi.fn(),
   quit: vi.fn().mockResolvedValue(undefined),
   get: vi.fn(),
   set: vi.fn(),
@@ -29,6 +33,7 @@ describe('Redis utilities', () => {
     vi.resetModules();
     vi.clearAllMocks();
     mockRedisClient.isOpen = true;
+    mockRedisClient.isReady = true;
   });
 
   afterEach(() => {
@@ -415,14 +420,70 @@ describe('Redis utilities', () => {
       vi.mocked(createClient).mockImplementationOnce(() => ({
         ...mockRedisClient,
         isOpen: false,
-        connect: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+        isReady: false,
+        // node-redis keeps retrying, so the first connect never settles.
+        connect: vi.fn(() => new Promise(() => {})),
       }) as never);
       vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.useFakeTimers();
 
-      const { storeWhoopTokens } = await import('../../src/utils/redis.js');
-      await expect(
-        storeWhoopTokens({ accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600_000 })
-      ).resolves.toEqual({ success: false, version: 0 });
+      try {
+        const { storeWhoopTokens } = await import('../../src/utils/redis.js');
+        const stored = storeWhoopTokens({ accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600_000 });
+        await vi.advanceTimersByTimeAsync(2000);
+        await expect(stored).resolves.toEqual({ success: false, version: 0 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails fast instead of hanging while Redis is down', async () => {
+      process.env.REDIS_URL = 'redis://localhost:6379';
+      vi.resetModules();
+      const { createClient } = await import('redis');
+      vi.mocked(createClient).mockImplementationOnce(() => ({
+        ...mockRedisClient,
+        isReady: false,
+        connect: vi.fn(() => new Promise(() => {})),
+      }) as never);
+      vi.useFakeTimers();
+
+      try {
+        const { getRedisClient } = await import('../../src/utils/redis.js');
+        const pending = getRedisClient();
+        const settled = expect(pending).rejects.toThrow('Redis is unavailable');
+        await vi.advanceTimersByTimeAsync(2000);
+        await settled;
+        // Commands must not queue while disconnected, and the client must keep reconnecting.
+        expect(vi.mocked(createClient).mock.calls.at(-1)?.[0]).toMatchObject({
+          disableOfflineQueue: true,
+          socket: { reconnectStrategy: expect.any(Function) },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('returns the client once it becomes ready while the caller waits', async () => {
+      process.env.REDIS_URL = 'redis://localhost:6379';
+      vi.resetModules();
+      const { createClient } = await import('redis');
+      let fireReady: () => void = () => {};
+      const client = {
+        ...mockRedisClient,
+        isReady: false,
+        connect: vi.fn(() => new Promise(() => {})),
+        once: vi.fn((event: string, cb: () => void) => {
+          if (event === 'ready') fireReady = () => { client.isReady = true; cb(); };
+        }),
+      };
+      vi.mocked(createClient).mockImplementationOnce(() => client as never);
+
+      const { getRedisClient } = await import('../../src/utils/redis.js');
+      const pending = getRedisClient();
+      await Promise.resolve();
+      fireReady();
+      await expect(pending).resolves.toBe(client);
     });
 
     it('should not release lock when not owner', async () => {

@@ -169,6 +169,43 @@ describe('RoutineQueue', () => {
     expect(await redis.get(firedKey('r1', 'i100'))).toBe('done:w1');
   });
 
+  it('keeps the entry when its own earlier attempt left the key pending, and starts the routine once it is stale', async () => {
+    const t = setup();
+    // An earlier attempt of this same entry claimed the key a minute ago, the
+    // fire failed, and clearing the key failed too.
+    await redis.set(firedKey('r1', 'i100'), `pending:${t.now() - MINUTE}:w1`);
+    await t.queue.enqueue('w1');
+    await t.queue.sweep();
+
+    expect(t.routine.fire).not.toHaveBeenCalled();
+    // Still queued, not dropped.
+    expect(await redis.zScore(PENDING_KEY, 'w1')).not.toBeNull();
+
+    t.advance(6 * MINUTE);
+    await sweepWhenDue(t);
+    expect(t.routine.fire).toHaveBeenCalledOnce();
+    expect(await redis.get(firedKey('r1', 'i100'))).toBe('done:w1');
+  });
+
+  it('retries the started marker, so a lost write does not leave the key pending', async () => {
+    const t = setup();
+    const set = redis.set.bind(redis);
+    let failures = 0;
+    const spy = vi.spyOn(redis, 'set').mockImplementation(async (key: string, value: string, options?: never) => {
+      if (value.startsWith('done:') && failures++ === 0) throw new Error('Redis blip');
+      return set(key, value, options);
+    });
+    try {
+      await t.queue.enqueue('w1');
+      await t.queue.sweep();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(t.routine.fire).toHaveBeenCalledOnce();
+    expect(await redis.get(firedKey('r1', 'i100'))).toBe('done:w1');
+  });
+
   it("doesn't start a routine whose fired key is done, recently pending, or in the old bare format", async () => {
     for (const value of ['done:w0', `pending:${START + HOUR - 60_000}:w0`, 'w0']) {
       redis.strings.clear();

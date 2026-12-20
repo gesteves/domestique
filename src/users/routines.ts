@@ -27,9 +27,9 @@ export interface SavedRoutine {
   /** Whether the athlete paused it: no trigger starts it until they resume it. Run now still does. */
   paused: boolean;
   /**
-   * When triggers hold it, in the athlete's Intervals.icu timezone: a run
-   * that comes up then starts when quiet hours end. Null for never. Run now
-   * ignores it.
+   * When triggers don't start it, in the athlete's Intervals.icu timezone: a
+   * run that comes up then is skipped, not held, and the same trigger after
+   * they end still starts it. Null for never. Run now ignores it.
    */
   quietHours: QuietHours | null;
   /** The fire URL; null until the athlete adds it ({@link needsSetup}). */

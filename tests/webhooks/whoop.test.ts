@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createHmac } from 'crypto';
 import { FakeRedis } from './fake-redis.js';
+import { getRedisClient } from '../../src/utils/redis.js';
 
 const redis = new FakeRedis();
 vi.mock('../../src/utils/redis.js', () => ({
@@ -101,7 +102,8 @@ describe('createWhoopWebhookHandler', () => {
     expect(await response.json()).toEqual({ ok: true });
     expect(handler).toHaveBeenCalledExactlyOnceWith(payload(), 'owner');
     expect(resolvePrincipalKey).toHaveBeenCalledWith(USER_ID);
-    expect(redis.ttls.get('whoop:webhook:workout.updated:trace-1')).toBe(300);
+    // The whole ±5-minute signature window, or a replay late in it would get through.
+    expect(redis.ttls.get('whoop:webhook:workout.updated:trace-1')).toBe(600);
   });
 
   it('passes the principal of the athlete who linked the Whoop user', async () => {
@@ -149,6 +151,13 @@ describe('createWhoopWebhookHandler', () => {
 
   it('answers 500 when the user lookup fails, so Whoop retries', async () => {
     resolvePrincipalKey.mockRejectedValue(new Error('whoop down'));
+    await start();
+    expect((await post(JSON.stringify(payload()))).status).toBe(500);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('answers 500 when Redis is down, so Whoop retries instead of the request hanging', async () => {
+    vi.mocked(getRedisClient).mockRejectedValueOnce(new Error('Redis is unavailable'));
     await start();
     expect((await post(JSON.stringify(payload()))).status).toBe(500);
     expect(handler).not.toHaveBeenCalled();

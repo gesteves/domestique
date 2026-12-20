@@ -26,7 +26,7 @@ export interface RoutineInput {
   trigger: RoutineTrigger;
   sports: string[];
   waitForWhoop: boolean;
-  /** When the routine holds its runs, or null for never. */
+  /** When triggers skip the routine's runs, or null for never. */
   quietHours: QuietHours | null;
   url: string;
   /** Required for a new routine; on an update, blank keeps the saved one. */
