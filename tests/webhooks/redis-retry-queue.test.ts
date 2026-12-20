@@ -197,6 +197,30 @@ describe('RedisRetryQueue', () => {
     expect(redis.strings.get('test_queue:lease:a')).toBe('other-machine');
   });
 
+  it('leaves the member to its new holder when its lease ran out mid-attempt', async () => {
+    let now = START;
+    const queue = new RedisRetryQueue({
+      keyPrefix: 'test_queue',
+      scope: 'Test',
+      retryWindowMs: 6 * HOUR,
+      now: () => now,
+      attempt: async () => {
+        // The attempt stalls past the lease; another machine claims the member.
+        now += 11 * MINUTE;
+        redis.strings.set('test_queue:lease:a', 'other-machine');
+        await redis.zAdd('test_queue:pending', { score: now + 10 * MINUTE, value: 'a' });
+        return 'done';
+      },
+    });
+    await queue.enqueue('a');
+    await queue.sweep();
+
+    // Not removed from under the other machine, and its lease is untouched.
+    expect(await redis.zScore('test_queue:pending', 'a')).toBe(now + 10 * MINUTE);
+    expect(redis.strings.has('test_queue:meta:a')).toBe(true);
+    expect(redis.strings.get('test_queue:lease:a')).toBe('other-machine');
+  });
+
   it('gives each claim a full lease, counted from when it is claimed, not when the sweep began', async () => {
     const t = setup();
     await t.queue.enqueue('a');

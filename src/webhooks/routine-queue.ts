@@ -71,6 +71,14 @@ function isStalePending(value: string | null, now: number): boolean {
   const match = value?.match(/^pending:(\d+):/);
   return match !== null && match !== undefined && now - Number(match[1]) > STALE_PENDING_MS;
 }
+
+/** Whether a fired key's value is a pending marker this queue entry set. */
+function isOwnPending(value: string | null, member: string): boolean {
+  return value !== null && /^pending:\d+:/.test(value) && value.slice(value.indexOf(':', 'pending:'.length) + 1) === member;
+}
+
+/** Tries at writing the `done` marker after a routine started. */
+const DONE_WRITE_ATTEMPTS = 3;
 /** Give up on an entry this long after its first webhook. */
 export const RETRY_WINDOW_MS = 6 * 60 * 60 * 1000;
 /**
@@ -522,7 +530,17 @@ export class RoutineQueue {
       const claimed = await redis.set(key, pendingMarker(this.now(), claimedBy), { condition: 'NX', expiration });
       if (claimed !== 'OK') {
         // Only this entry's lease holder gets here, so taking over a stale key can't race another attempt.
-        if (!isStalePending(await redis.get(key), this.now())) {
+        const value = await redis.get(key);
+        if (!isStalePending(value, this.now())) {
+          if (isOwnPending(value, claimedBy)) {
+            // An earlier attempt of this entry claimed the key and then lost
+            // a Redis call (clearing it after a failed fire, say). It may not
+            // have started the routine: come back, and take the key over once
+            // it's stale, rather than dropping the run.
+            logWarn(SCOPE, `${routine.name} is still settling for ${resource} from an earlier attempt — retrying later${note}`);
+            retryable ??= new Error(`${routine.name}'s once-only key for ${resource} is still pending`);
+            continue;
+          }
           logInfo(SCOPE, `${routine.name} already started for ${resource} — skipping${note}`);
           continue;
         }
@@ -535,7 +553,11 @@ export class RoutineQueue {
       try {
         await routine.client.fire(text, resource);
       } catch (error) {
-        await redis.del(key);
+        // If this fails too, the key stays pending under this entry, which
+        // the next attempt recognizes and waits out.
+        await redis.del(key).catch((delError) => {
+          logWarn(SCOPE, `Couldn't clear ${routine.name}'s once-only key for ${resource}`, delError);
+        });
         if (isPermanentFireError(error)) {
           // logApiError already reported it; a retry can't fix a bad token or URL.
           logWarn(SCOPE, `${routine.name} rejected ${resource}${note}`, error);
@@ -554,10 +576,17 @@ export class RoutineQueue {
         continue;
       }
 
-      // It started: a failure to say so mustn't make the entry retry and start it twice.
-      await redis.set(key, doneMarker(claimedBy), { expiration }).catch((error) => {
-        logWarn(SCOPE, `Couldn't mark ${routine.name} as started for ${resource}`, error);
-      });
+      // It started: a failure to say so mustn't make the entry retry and
+      // start it twice. Try a few times, since a key left pending can be
+      // taken over by a later trigger for the same subject.
+      for (let attempt = 1; attempt <= DONE_WRITE_ATTEMPTS; attempt++) {
+        try {
+          await redis.set(key, doneMarker(claimedBy), { expiration });
+          break;
+        } catch (error) {
+          if (attempt === DONE_WRITE_ATTEMPTS) logWarn(SCOPE, `Couldn't mark ${routine.name} as started for ${resource}`, error);
+        }
+      }
       fired++;
       logInfo(SCOPE, `${routine.name} started for ${resource}${note}`);
       await this.record(routine, { ...subject, at: at(), outcome: 'started' });

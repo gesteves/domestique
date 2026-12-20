@@ -1,12 +1,25 @@
 import { createClient, RedisClientType } from 'redis';
 import { logDebug, logInfo, logError, logWarn } from './logger.js';
 
+/** How long a caller waits for Redis to be ready before giving up. */
+const READY_WAIT_MS = 2000;
+/** How long one connection attempt may take. */
+const CONNECT_TIMEOUT_MS = 5000;
+/** Longest pause between reconnection attempts. */
+const MAX_RECONNECT_DELAY_MS = 5000;
+
 let redisClient: RedisClientType | null = null;
-let connectionPromise: Promise<RedisClientType> | null = null;
 
 /**
- * Get or create a Redis client connection.
- * Returns null if REDIS_URL is not configured.
+ * Get the Redis client, connecting on first use.
+ * Returns null if REDIS_URL is not configured, and throws when Redis isn't
+ * ready within {@link READY_WAIT_MS}.
+ *
+ * The client keeps reconnecting in the background for as long as the
+ * process runs, and commands sent while it's down fail at once instead of
+ * queueing (`disableOfflineQueue`). Without that, node-redis retries forever
+ * and holds every command until Redis comes back, so callers' "Redis is
+ * unavailable" handling never ran: webhooks, token reads and pages hung.
  */
 export async function getRedisClient(): Promise<RedisClientType | null> {
   const redisUrl = process.env.REDIS_URL;
@@ -15,51 +28,63 @@ export async function getRedisClient(): Promise<RedisClientType | null> {
     return null;
   }
 
-  // Return existing client if connected
-  if (redisClient?.isOpen) {
-    return redisClient;
+  if (!redisClient) {
+    redisClient = createRedisClient(redisUrl);
   }
+  const client = redisClient;
+  if (client.isReady) return client;
+  if (await waitUntilReady(client, READY_WAIT_MS)) return client;
+  throw new Error(`Redis is unavailable (not ready after ${READY_WAIT_MS} ms)`);
+}
 
-  // Return pending connection promise if one exists
-  if (connectionPromise) {
-    return connectionPromise;
-  }
+function createRedisClient(url: string): RedisClientType {
+  const client = createClient({
+    url,
+    disableOfflineQueue: true,
+    socket: {
+      connectTimeout: CONNECT_TIMEOUT_MS,
+      // Keep trying for as long as the process runs, backing off to 5 s.
+      reconnectStrategy: (retries) => Math.min(100 * 2 ** retries, MAX_RECONNECT_DELAY_MS),
+    },
+  }) as RedisClientType;
 
-  // Create new connection
-  connectionPromise = (async () => {
-    try {
-      const client = createClient({ url: redisUrl });
-
-      // The client retries the connection on its own and emits an error for
-      // each try: report the first of an outage, and only log the rest.
-      let reported = false;
-      client.on('error', (err) => {
-        if (reported) {
-          logWarn('Redis', 'Client error', err);
-          return;
-        }
-        reported = true;
-        logError('Redis', 'Client error', err);
-      });
-      client.on('ready', () => {
-        reported = false;
-      });
-
-      client.on('connect', () => {
-        logInfo('Redis', 'Connected');
-      });
-
-      await client.connect();
-      redisClient = client as RedisClientType;
-      return redisClient;
-    } catch (error) {
-      logError('Redis', 'Failed to connect', error);
-      connectionPromise = null;
-      throw error;
+  // The client retries the connection on its own and emits an error for
+  // each try: report the first of an outage, and only log the rest.
+  let reported = false;
+  client.on('error', (err) => {
+    if (reported) {
+      logWarn('Redis', 'Client error', err);
+      return;
     }
-  })();
+    reported = true;
+    logError('Redis', 'Client error', err);
+  });
+  client.on('ready', () => {
+    reported = false;
+  });
+  client.on('connect', () => {
+    logInfo('Redis', 'Connected');
+  });
 
-  return connectionPromise;
+  // Resolves on the first successful connection; later outages are handled
+  // by the reconnect strategy. The error event above reports failures.
+  client.connect().catch((error) => logWarn('Redis', 'Connecting failed', error));
+  return client;
+}
+
+/** Whether the client becomes ready within `ms`. */
+function waitUntilReady(client: RedisClientType, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const onReady = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      client.off('ready', onReady);
+      resolve(client.isReady);
+    }, ms);
+    client.once('ready', onReady);
+  });
 }
 
 /**
@@ -68,7 +93,7 @@ export async function getRedisClient(): Promise<RedisClientType | null> {
 export async function isRedisAvailable(): Promise<boolean> {
   try {
     const client = await getRedisClient();
-    return client !== null && client.isOpen;
+    return client !== null && client.isReady;
   } catch {
     return false;
   }
@@ -158,11 +183,12 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
  * Close the Redis connection
  */
 export async function closeRedis(): Promise<void> {
-  if (redisClient?.isOpen) {
-    await redisClient.quit();
-    redisClient = null;
-    connectionPromise = null;
-  }
+  const client = redisClient;
+  redisClient = null;
+  if (!client) return;
+  // A client that's still reconnecting has nothing to QUIT: stop it instead.
+  if (client.isReady) await client.quit();
+  else client.destroy();
 }
 
 /**

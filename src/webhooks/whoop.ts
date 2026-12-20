@@ -153,9 +153,12 @@ export function createWhoopWebhookHandler(deps: WhoopWebhookDeps) {
     try {
       redis = await getRedisClient();
       if (redis) {
+        // A signed delivery is accepted from 5 minutes behind to 5 minutes
+        // ahead of our clock, so the trace ID must be remembered for the
+        // whole 10-minute window, or a replay late in it gets through.
         const fresh = await redis.set(traceKey, '1', {
           condition: 'NX',
-          expiration: { type: 'EX', value: Math.ceil(MAX_TIMESTAMP_SKEW_MS / 1000) },
+          expiration: { type: 'EX', value: Math.ceil((2 * MAX_TIMESTAMP_SKEW_MS) / 1000) },
         });
         if (fresh !== 'OK') {
           logInfo('WhoopWebhook', `Repeated ${payload.type} (id=${payload.id}, trace=${payload.trace_id})`);

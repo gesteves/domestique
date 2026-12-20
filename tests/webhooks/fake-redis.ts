@@ -1,7 +1,7 @@
 /**
  * In-memory stand-in for the node-redis calls the webhook and the analysis
- * queue make. `eval` only understands the retry queue's claim and enqueue
- * scripts, told apart by their first line.
+ * queue make. `eval` only understands the retry queue's scripts, told apart
+ * by their first line.
  */
 export class FakeRedis {
   strings = new Map<string, string>();
@@ -93,6 +93,21 @@ export class FakeRedis {
       }
       if (score > Number(now)) z.set(member, Number(now));
       return 0;
+    }
+    if (script.startsWith('-- settle')) {
+      const [pendingKey, leaseKey, metaKey] = opts.keys;
+      const [token, member, mode, score, meta, ttl] = opts.arguments;
+      if (this.strings.get(leaseKey) !== token) return 0;
+      if (mode === 'remove') {
+        this.zset(pendingKey).delete(member);
+        this.strings.delete(metaKey);
+        this.ttls.delete(metaKey);
+      } else {
+        this.zset(pendingKey).set(member, Number(score));
+        this.strings.set(metaKey, meta);
+        this.ttls.set(metaKey, Number(ttl));
+      }
+      return 1;
     }
     if (script.startsWith('-- release')) {
       const [leaseKey] = opts.keys;
