@@ -68,7 +68,7 @@ function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
             appearance="plain"
             question={`Disconnect ${app.name}?`}
             done={`${app.name} disconnected.`}
-            detail={`${app.name} can't use Domestique after this, though access it already has lasts up to an hour. To use it again, add the connector again.`}
+            detail={`${app.name} can't use Domestique after this. To use it again, add the connector again.`}
           />
         </div>
       ))}

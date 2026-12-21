@@ -71,6 +71,10 @@ export function createAuth(options: AuthOptions) {
     secret: options.secret,
     database: drizzleAdapter(db, { provider: 'sqlite', schema }),
     telemetry: { enabled: false },
+    // Nothing in the browser needs these, and they hand a session's raw
+    // Intervals.icu token, or a JWT for it, to any script on the page. The
+    // server still calls them through `auth.api`.
+    disabledPaths: ['/token', '/get-access-token', '/refresh-token', '/account-info'],
     trustedOrigins: [baseUrl],
     advanced: {
       ipAddress: { ipAddressHeaders: ['fly-client-ip', 'x-forwarded-for'] },
@@ -137,7 +141,7 @@ export function createAuth(options: AuthOptions) {
           },
         ],
       }),
-      jwt(),
+      jwt({ disableSettingJwtHeader: true }),
       oauthProvider({
         loginPage: '/login',
         consentPage: '/consent',

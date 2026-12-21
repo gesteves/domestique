@@ -19,6 +19,8 @@ env:
   # visible to the test job, where `npm ci` runs third-party install scripts.
   # Only the deploy step receives it.
 
+# Actions are pinned to commits, since a tag can be moved: the deploy job holds
+# the Fly and registry tokens. Dependabot updates the pins and their comments.
 # The jobs only check out the code; nothing uses the GITHUB_TOKEN to write,
 # so `npm ci`'s install scripts get a read-only token.
 permissions:
@@ -30,10 +32,12 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # The same Node as local development and the Docker image.
           node-version-file: '.nvmrc'
@@ -107,7 +111,7 @@ jobs:
       - name: Notify Slack (success)
         if: needs.test.result == 'success'
         continue-on-error: true
-        uses: slackapi/slack-github-action@v4.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -122,7 +126,7 @@ jobs:
       - name: Notify Slack (failure)
         if: needs.test.result == 'failure'
         continue-on-error: true
-        uses: slackapi/slack-github-action@v4.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -164,7 +168,7 @@ jobs:
 
       - name: Notify Slack (deploy starting)
         continue-on-error: true
-        uses: slackapi/slack-github-action@v4.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -176,7 +180,9 @@ jobs:
                 text: "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|`${{ env.SHORT_SHA }}`> - ${{ env.COMMIT_MESSAGE }}"
                 footer: "<${{ github.server_url }}/${{ github.repository }}|${{ github.repository }}> · <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View workflow>"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # Pinned to a commit (tag 1.6 / v1): this step runs with FLY_API_TOKEN.
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
 
@@ -196,7 +202,7 @@ jobs:
       - name: Notify Slack (deploy successful)
         if: success()
         continue-on-error: true
-        uses: slackapi/slack-github-action@v4.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -211,7 +217,7 @@ jobs:
       - name: Notify Slack (deploy failed)
         if: failure()
         continue-on-error: true
-        uses: slackapi/slack-github-action@v4.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook

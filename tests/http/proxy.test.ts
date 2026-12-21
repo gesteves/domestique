@@ -21,6 +21,7 @@ describe('proxy', () => {
     expect(policy).not.toContain('unsafe-eval');
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).toContain("object-src 'none'");
+    expect(policy).toContain("form-action 'self'");
     expect(contentSecurityPolicy('abc', true)).toContain("'unsafe-eval'");
   });
 });

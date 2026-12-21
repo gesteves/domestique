@@ -61,6 +61,8 @@ describe('ConnectedApps', () => {
     await apps.disconnect('u1', 'claude');
 
     expect(await apps.list('u1')).toEqual([]);
+    expect(await apps.isConnected('u1', 'claude')).toBe(false);
+    expect(await apps.isConnected('u2', 'claude')).toBe(true);
     expect(await apps.list('u2')).toHaveLength(1);
     const owners = async (table: typeof oauthAccessToken | typeof oauthRefreshToken) =>
       (await db.select({ userId: table.userId }).from(table)).map((r) => r.userId);
