@@ -76,5 +76,14 @@
   },
   "engines": {
     "node": ">=22.0.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    },
+    "@lit-labs/ssr": {
+      "parse5": "^8.1.1",
+      "@parse5/tools": "^0.7.0"
+    }
   }
 }

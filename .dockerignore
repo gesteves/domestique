@@ -8,8 +8,12 @@ next-env.d.ts
 
 # Environment files (secrets)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# Local SQLite database, and Claude Code state
+data
+.claude
 
 # Git
 .git

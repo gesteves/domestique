@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { z } from 'zod';
-import { createApp, type DomestiqueApp } from '../../src/http/app.js';
+import { AUTH_MAX_BODY_BYTES, createApp, type DomestiqueApp } from '../../src/http/app.js';
 import { createDatabase, migrateDatabase } from '../../src/db/index.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, browser, signIn, stubFetch } from '../helpers/browser.js';
@@ -126,6 +126,46 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'Access to Domestique has been withdrawn' });
+  });
+
+  it('cuts off a connector as soon as the athlete disconnects it, and only that one', async () => {
+    await inviteFriend();
+    const token = await connectorToken(appFetch, 'friend');
+    const other = await connectorToken(appFetch, 'friend');
+    const [friend] = await app.web!.directory.listMembers();
+    const { azp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()) as { azp: string };
+    await app.web!.apps.disconnect(friend.userId, azp);
+
+    const res = await appFetch(MCP_URL, mcpRequest('tools/list', `Bearer ${token}`));
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toContain('error="invalid_token"');
+    expect(res.headers.get('www-authenticate')).toContain(`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`);
+    expect((await appFetch(MCP_URL, mcpRequest('tools/list', `Bearer ${other}`))).status).toBe(200);
+  });
+
+  it('refuses an oversized body on the public auth endpoints, declared or chunked', async () => {
+    const url = `${BASE}/api/auth/oauth2/register`;
+    const headers = { 'content-type': 'application/json' };
+    const big = JSON.stringify({ client_name: 'x'.repeat(AUTH_MAX_BODY_BYTES) });
+    expect((await appFetch(url, { method: 'POST', headers, body: big })).status).toBe(413);
+
+    const chunked = new Blob([big]).stream();
+    expect((await appFetch(url, { method: 'POST', headers, body: chunked, duplex: 'half' } as RequestInit)).status).toBe(413);
+  });
+
+  it("never hands a session's tokens to the browser", async () => {
+    const b = browser(appFetch);
+    await signIn(b, 'owner');
+    const session = await b('/api/auth/get-session');
+    expect(((await session.json()) as { user: { name: string } }).user).toBeTruthy();
+    expect(session.headers.get('set-auth-jwt')).toBeNull();
+    expect((await b('/api/auth/token')).status).toBe(404);
+    expect((await b('/api/auth/account-info')).status).toBe(404);
+    for (const path of ['get-access-token', 'refresh-token']) {
+      const res = await b(`/api/auth/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: '{"providerId":"intervals"}' });
+      expect(res.status).toBe(404);
+    }
   });
 
   it('lets the owner sign in without an invite and serves them with their OAuth token', async () => {

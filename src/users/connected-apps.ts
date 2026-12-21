@@ -52,11 +52,21 @@ export class ConnectedApps {
     return [...apps.values()];
   }
 
+  /** Whether the athlete currently allows an app to use Domestique. */
+  async isConnected(userId: string, clientId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: oauthConsent.id })
+      .from(oauthConsent)
+      .where(and(eq(oauthConsent.userId, userId), eq(oauthConsent.clientId, clientId)))
+      .limit(1);
+    return row !== undefined;
+  }
+
   /**
    * Disconnect an app: forget the athlete's consent and delete its refresh
    * and stored access tokens, so it can't get new access without asking
-   * again. Access tokens are signed JWTs, so one it already holds works
-   * until it expires.
+   * again. An access token it already holds is a signed JWT that stays valid
+   * until it expires, so `/mcp` also checks {@link isConnected}.
    */
   async disconnect(userId: string, clientId: string): Promise<void> {
     await this.db.transaction(async (tx) => {

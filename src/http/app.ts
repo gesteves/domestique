@@ -14,6 +14,7 @@ import { UserSettingsStore } from '../users/settings.js';
 import { DEFAULT_ROUTINE_SPORTS, RoutineStore, type ActiveRoutine, type RoutineTrigger } from '../users/routines.js';
 import { RoutineManager } from '../users/routine-manager.js';
 import type { WhoopClient } from '../clients/whoop.js';
+import { readBodyWithLimit } from './read-body.js';
 import { createWhoopConnect, type WhoopConnect } from './whoop-connect.js';
 import { logMcpRequest, isMcpRequestLoggingEnabled } from '../utils/request-logger.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
@@ -37,6 +38,9 @@ const notFound = () => Response.json({ error: 'Not found' }, { status: 404 });
 const REGISTRY_CACHE_SIZE = 20;
 /** ...and dropped after sitting unused this long. */
 const REGISTRY_IDLE_MS = 15 * 60 * 1000;
+
+/** Largest body `/api/auth/*` takes: client registrations and token requests are a few KB. */
+export const AUTH_MAX_BODY_BYTES = 128 * 1024;
 
 /**
  * The signed-in web app, in sign-in mode. The pages under `src/app/` use it
@@ -382,7 +386,13 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     },
 
     async auth(req) {
-      return web ? web.auth.handler(req) : notFound();
+      if (!web) return notFound();
+      if (!req.body) return web.auth.handler(req);
+      // Better Auth reads the whole body, and registration and token requests
+      // come from anyone, so cap it before handing the request over.
+      const body = await readBodyWithLimit(req, AUTH_MAX_BODY_BYTES);
+      if (!body) return Response.json({ error: 'Payload too large' }, { status: 413 });
+      return web.auth.handler(new Request(req.url, { method: req.method, headers: req.headers, body: new Uint8Array(body) }));
     },
 
     async protectedResourceMetadata(req) {
@@ -506,18 +516,19 @@ function signInMode(
       })
     : null;
   const mcpResource = mcpResourceUrl(authConfig.baseUrl);
+  const apps = new ConnectedApps(db);
   const resourceClient = oauthProviderResourceClient(auth).getActions();
   const authServerMetadata = oauthProviderAuthServerMetadata(auth);
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth);
 
   return {
-    web: { auth, db, directory, settings, routines, apps: new ConnectedApps(db), whoopConnect, invalidate },
+    web: { auth, db, directory, settings, routines, apps, whoopConnect, invalidate },
 
     /**
      * The bearer token must be an access token Domestique issued for `/mcp`,
-     * held by an athlete who's still invited. Anything else, including a
-     * `?token=` or `MCP_AUTH_TOKEN`, gets the 401 challenge that starts the
-     * OAuth flow.
+     * held by an athlete who's still invited, for an app they haven't
+     * disconnected. Anything else, including a `?token=` or `MCP_AUTH_TOKEN`,
+     * gets the 401 challenge that starts the OAuth flow.
      */
     async authenticateMcp(req) {
       let payload;
@@ -529,6 +540,12 @@ function signInMode(
       const principal = typeof payload.sub === 'string' ? await users.principalForUser(payload.sub) : null;
       if (!principal) {
         return { response: Response.json({ error: 'Access to Domestique has been withdrawn' }, { status: 403 }) };
+      }
+      // The token is a signed JWT that outlives a disconnect, so check that the
+      // athlete still allows the app it was issued to.
+      const clientId = payload.azp;
+      if (typeof clientId !== 'string' || !(await apps.isConnected(principal.userId, clientId))) {
+        return { response: disconnectedResponse(authConfig.baseUrl) };
       }
       return { athlete: principal };
     },
@@ -678,6 +695,21 @@ function challengeResponse(error: unknown): Response {
   }
   logError('Auth', 'Access token verification failed', error);
   return Response.json({ error: 'Internal server error' }, { status: 500 });
+}
+
+/** The 401 challenge for a valid token of an app the athlete disconnected: it has to ask for access again. */
+function disconnectedResponse(baseUrl: string): Response {
+  const metadataUrl = `${baseUrl.replace(/\/$/, '')}/.well-known/oauth-protected-resource/mcp`;
+  return Response.json(
+    { error: 'invalid_token', error_description: 'The athlete disconnected this app' },
+    {
+      status: 401,
+      headers: {
+        'WWW-Authenticate': `Bearer error="invalid_token", error_description="The athlete disconnected this app", resource_metadata="${metadataUrl}"`,
+        'Access-Control-Expose-Headers': 'WWW-Authenticate',
+      },
+    }
+  );
 }
 
 const APP_KEY = Symbol.for('domestique.app');

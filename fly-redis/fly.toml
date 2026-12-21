@@ -14,19 +14,11 @@ primary_region = 'iad'
   source = "redis_data"
   destination = "/data"
 
-[[services]]
-  protocol = 'tcp'
-  internal_port = 6379
-  # Domestique reaches Redis via domestique-redis.internal, which bypasses the
-  # Fly Proxy, so a stopped machine is never woken and DNS won't resolve.
-  # Keep it running.
-  auto_stop_machines = 'off'
-  auto_start_machines = true
-  min_machines_running = 1
-  processes = ['app']
-
-  [[services.ports]]
-    port = 6379
+# No [[services]] on purpose: Redis has no password, and a service would publish
+# it on any public IP the app has (Fly can assign one on the first deploy).
+# Domestique reaches it over the private network, at
+# domestique-redis.internal:6379. Without a service, the Fly Proxy never stops
+# the machine either.
 
 [[vm]]
   cpu_kind = 'shared'
