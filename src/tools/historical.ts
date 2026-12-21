@@ -1487,7 +1487,7 @@ export class HistoricalTools {
         : Promise.resolve(null as TrainingPhase | null),
       this.intervals.getRaces(start, end).catch(warn('Intervals.icu races', [] as Race[])),
       this.trainerroad
-        ? this.trainerroad.getUpcomingRaces(timezone).catch(warn('TrainerRoad races', [] as Race[]))
+        ? this.trainerroad.getRaces(start, end, timezone).catch(warn('TrainerRoad races', [] as Race[]))
         : Promise.resolve([] as Race[]),
       kind === 'week'
         ? fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, start, end, timezone)
