@@ -624,10 +624,12 @@ const PlannedWorkoutZ = z.object({
   source: z.string().optional().describe('Calendar source: trainerroad, intervals.icu, or zwift'),
   tags: z.array(z.string()).optional().describe('Tags associated with this workout (e.g., "domestique" for tracking)'),
   external_id: z.string().optional().describe('External ID linking to source (e.g., TrainerRoad UID)'),
+  trainerroad_uid: z.string().optional().describe("Present when this Intervals.icu workout mirrors a TrainerRoad run: the TrainerRoad workout's UID. Don't rename a mirror; its name has to match TrainerRoad's"),
   also_planned_in: z.array(z.object({
     source: z.string().describe('The other calendar: trainerroad or intervals.icu'),
     id: z.string().describe("The copy's ID in that calendar"),
     name: z.string().describe("The copy's name"),
+    trainerroad_uid: z.string().optional().describe("Present when the copy is Domestique's mirror of a TrainerRoad run: that workout's UID. Don't rename a mirror; its name has to match TrainerRoad's"),
     description: z.string().optional().describe("The copy's own description, when it differs (e.g. TrainerRoad's original instructions for a run)"),
   }).passthrough()).optional().describe("Copies of this same workout in the athlete's other calendars. It's one workout to do, not several. A change to it has to be made in each calendar"),
 }).passthrough();
@@ -688,7 +690,7 @@ const SportSettingsZ = z.object({
   lthr: z.string().optional().describe('Lactate Threshold Heart Rate'),
   max_hr: z.string().optional().describe('Maximum heart rate'),
   hr_zones: z.array(HRZoneZ).optional().describe('Current heart rate zones. Note: may differ from Whoop HR zones (Whoop uses HRR)'),
-  threshold_pace: z.string().optional().describe('Threshold pace'),
+  threshold_pace: z.string().optional().describe('Threshold pace. For swimming, this is critical swim speed (CSS)'),
   power_zones: z.array(PowerZoneZ).optional().describe('Current power zones'),
   indoor_power_zones: z.array(PowerZoneZ).optional().describe('Indoor-specific power zones (only present if indoor_ftp differs from ftp)'),
   pace_zones: z.array(PaceZoneZ).optional().describe('Current pace zones'),

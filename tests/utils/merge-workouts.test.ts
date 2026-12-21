@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergePlannedWorkoutSources, mergeWorkouts } from '../../src/utils/workout-utils.js';
+import { mergePlannedWorkoutSources, mergeWorkouts, mirroredTrainerRoadUid } from '../../src/utils/workout-utils.js';
 import type { PlannedWorkout } from '../../src/types/index.js';
 
 describe('mergeWorkouts', () => {
@@ -115,8 +115,31 @@ describe('mergePlannedWorkoutSources', () => {
     expect(merged[0].also_planned_in?.map((c) => c.id)).toEqual(['456']);
   });
 
+  it("keeps a mirror's TrainerRoad UID on the folded copy", () => {
+    const mirror = { ...icuRun, external_id: 'tr-run', trainerroad_uid: 'tr-run' };
+    const [merged] = mergePlannedWorkoutSources([[trRun], [mirror]]);
+    expect(merged.also_planned_in?.[0]).toMatchObject({ id: '123', trainerroad_uid: 'tr-run' });
+  });
+
   it("doesn't treat a name with no letters or digits as a match", () => {
     const unnamed = workout({ id: '789', name: '🏃', sport: 'Running', source: 'intervals.icu' });
     expect(mergePlannedWorkoutSources([[trRun], [unnamed]])).toHaveLength(2);
+  });
+});
+
+describe('mirroredTrainerRoadUid', () => {
+  const mirror = { category: 'WORKOUT', type: 'Run', tags: ['domestique'], external_id: 'tr-1' };
+
+  it("gives a mirrored run's TrainerRoad UID", () => {
+    expect(mirroredTrainerRoadUid(mirror)).toBe('tr-1');
+  });
+
+  it.each([
+    ['a run another app created', { tags: [] }],
+    ['a run Domestique created on its own', { external_id: undefined }],
+    ['a ride', { type: 'Ride' }],
+    ['a note', { category: 'NOTE' }],
+  ])('gives nothing for %s', (_label, overrides) => {
+    expect(mirroredTrainerRoadUid({ ...mirror, ...overrides })).toBeUndefined();
   });
 });

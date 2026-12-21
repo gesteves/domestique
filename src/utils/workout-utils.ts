@@ -19,6 +19,22 @@ import type {
 /** Tag used to identify Domestique-created workouts */
 export const DOMESTIQUE_TAG = 'domestique';
 
+/**
+ * The UID of the TrainerRoad run an Intervals.icu event mirrors, if it does:
+ * a running workout tagged domestique with the TrainerRoad workout's ID. Other
+ * apps set `external_id` on their own workouts, so it isn't enough by itself.
+ */
+export function mirroredTrainerRoadUid(event: {
+  category?: string;
+  type?: string;
+  tags?: string[];
+  external_id?: string;
+}): string | undefined {
+  const isTaggedRun =
+    event.category === 'WORKOUT' && /Run$/.test(event.type ?? '') && event.tags?.includes(DOMESTIQUE_TAG);
+  return isTaggedRun ? event.external_id || undefined : undefined;
+}
+
 /** A workout's name with only its letters and digits, for comparing names across apps. */
 export function comparableName(name: string | undefined): string {
   return (name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -88,6 +104,7 @@ function copyOf(workout: PlannedWorkout, kept: PlannedWorkout): PlannedWorkoutCo
     source: workout.source,
     id: workout.id,
     name: workout.name,
+    ...(workout.trainerroad_uid ? { trainerroad_uid: workout.trainerroad_uid } : {}),
     ...(workout.description && workout.description !== kept.description ? { description: workout.description } : {}),
   };
 }

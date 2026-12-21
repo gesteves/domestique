@@ -107,6 +107,48 @@ describe('PlanningTools updateWorkout', () => {
       );
     });
 
+    describe('renaming a run mirrored from TrainerRoad', () => {
+      const mirror = { ...existing, external_id: 'tr-1' };
+
+      beforeEach(() => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(mirror);
+        vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(mirror);
+        vi.mocked(mockTrainerRoadClient.getWorkoutName).mockResolvedValue('Tempo Run 40');
+      });
+
+      it('refuses any other name, and changes nothing', async () => {
+        await expect(tools.updateWorkout({ event_id: '321', name: 'Threshold Run', indoor: true })).rejects.toThrow(
+          /has to stay "Tempo Run 40"/
+        );
+
+        expect(mockTrainerRoadClient.getWorkoutName).toHaveBeenCalledWith('tr-1');
+        expect(mockIntervalsClient.updateEvent).not.toHaveBeenCalled();
+      });
+
+      it("accepts TrainerRoad's new name, so the sync can pass it on", async () => {
+        await tools.updateWorkout({ event_id: '321', name: 'Tempo Run 40' });
+
+        expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('321', expect.objectContaining({ name: 'Tempo Run 40' }));
+      });
+
+      it('accepts any name once the run is gone from TrainerRoad', async () => {
+        vi.mocked(mockTrainerRoadClient.getWorkoutName).mockResolvedValue(undefined);
+
+        await tools.updateWorkout({ event_id: '321', name: 'Threshold Run' });
+
+        expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith('321', expect.objectContaining({ name: 'Threshold Run' }));
+      });
+
+      it("doesn't read TrainerRoad for its other fields, or for a workout that isn't a mirror", async () => {
+        await tools.updateWorkout({ event_id: '321', name: 'Tempo Run', indoor: true });
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({ ...mirror, tags: [] });
+        await tools.updateWorkout({ event_id: '321', name: 'Threshold Run' });
+
+        expect(mockTrainerRoadClient.getWorkoutName).not.toHaveBeenCalled();
+        expect(mockIntervalsClient.updateEvent).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it('should update workout name', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 123,

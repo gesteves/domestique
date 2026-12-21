@@ -1428,6 +1428,16 @@ describe('IntervalsClient', () => {
       // icu_intensity is a percentage; expected_if is a ratio like TrainerRoad's.
       expect(result[0].expected_if).toBe(0.85);
       expect(result[0].source).toBe('intervals.icu');
+      expect(result[0].trainerroad_uid).toBeUndefined();
+    });
+
+    it('marks a run mirrored from TrainerRoad with its UID', async () => {
+      const mirror = { ...mockEvents[0], type: 'Run', tags: ['domestique'], external_id: 'tr-1' };
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([mirror]) });
+
+      const [workout] = await client.getPlannedEvents('2024-12-16', '2024-12-17');
+
+      expect(workout.trainerroad_uid).toBe('tr-1');
     });
   });
 
