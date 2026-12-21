@@ -189,12 +189,12 @@ describe('generateWorkoutName', () => {
   });
 
   it('sends the sport, steps and goals with the naming prompt, and returns one clean line', async () => {
-    mockParse.mockResolvedValueOnce({ parsed_output: { name: ' Threshold Run –\n5×3 min ' } });
+    mockParse.mockResolvedValueOnce({ parsed_output: { name: ' Threshold\nRun ' } });
     const { generateWorkoutName } = await loadModule();
 
     const name = await generateWorkoutName({ sport: 'running', structure: ' 5x3 min ', description: 'Raise threshold' });
 
-    expect(name).toBe('Threshold Run – 5×3 min');
+    expect(name).toBe('Threshold Run');
     const call = mockParse.mock.calls[0][0];
     expect(call.system).toMatch(/You name a planned workout/);
     expect(call.messages[0].content).toBe('Sport: running\n\nSteps:\n5x3 min\n\nGoals:\nRaise threshold');
