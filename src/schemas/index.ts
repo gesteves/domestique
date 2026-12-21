@@ -613,7 +613,7 @@ const WellnessDataZ = z.object(WellnessFieldsShape).passthrough();
 // ============================================
 
 const PlannedWorkoutZ = z.object({
-  id: z.string().optional().describe('Unique workout identifier. For Intervals.icu workouts this is the event ID that update_workout / delete_workout accept'),
+  id: z.string().optional().describe('Unique workout identifier. For Intervals.icu workouts this is the event ID that update_workout / delete_workout accept; for TrainerRoad workouts it is not, so use the Intervals.icu copy in also_planned_in'),
   scheduled_for: z.string().optional().describe("Scheduled date and time for the workout in the user's local timezone. A date with no time means the user hasn't specified a time"),
   name: z.string().optional().describe('Workout name'),
   description: z.string().optional().describe('Workout description, possibly including structure'),
@@ -627,7 +627,7 @@ const PlannedWorkoutZ = z.object({
   trainerroad_uid: z.string().optional().describe("Present when this Intervals.icu workout mirrors a TrainerRoad run: the TrainerRoad workout's UID. Don't rename a mirror; its name has to match TrainerRoad's"),
   also_planned_in: z.array(z.object({
     source: z.string().describe('The other calendar: trainerroad or intervals.icu'),
-    id: z.string().describe("The copy's ID in that calendar"),
+    id: z.string().describe("The copy's ID in that calendar. For intervals.icu, the event ID that update_workout / delete_workout accept"),
     name: z.string().describe("The copy's name"),
     trainerroad_uid: z.string().optional().describe("Present when the copy is Domestique's mirror of a TrainerRoad run: that workout's UID. Don't rename a mirror; its name has to match TrainerRoad's"),
     description: z.string().optional().describe("The copy's own description, when it differs (e.g. TrainerRoad's original instructions for a run)"),
@@ -635,7 +635,7 @@ const PlannedWorkoutZ = z.object({
 }).passthrough();
 
 const AnnotationZ = z.object({
-  id: z.string().optional().describe('Unique annotation identifier. For Intervals.icu annotations this is the event ID that update_calendar_event / delete_calendar_event accept when Domestique created it'),
+  id: z.string().optional().describe('Unique annotation identifier. For Intervals.icu annotations this is the event ID that update_calendar_event / delete_calendar_event accept, whoever created it. TrainerRoad annotations can only be changed in TrainerRoad'),
   category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'TrainingPhaseStart']).describe('Annotation category, from Intervals.icu or TrainerRoad. Sick and Injured explain training gaps; Holiday marks vacation; Note is a freeform calendar note; SeasonStart anchors the start of a training season; TrainingPhaseStart marks the day a TrainerRoad training phase (Base, Build, Specialty, Recovery Week) begins'),
   name: z.string().optional().describe('Annotation title'),
   description: z.string().optional().describe('Annotation body / details'),
@@ -1119,7 +1119,7 @@ export const periodReviewOutputSchema = {
     peak_ctl: z.number().optional().describe('Highest CTL in the period'),
     peak_ctl_date: z.string().optional().describe('Date of the highest CTL'),
   }).passthrough().optional().describe('Fitness over the period, from Intervals.icu'),
-  races: z.array(RaceZ).describe('Races in the period: single-discipline races from Intervals.icu and triathlons from TrainerRoad'),
+  races: z.array(RaceZ).describe('Races in the period: single-discipline races from Intervals.icu and triathlons from TrainerRoad, as far back as its calendar feed goes'),
   annotations: annotationsField,
   training_phase: trainingPhaseField,
   unavailable_sources: unavailableSourcesField,
@@ -1454,7 +1454,7 @@ export const syncTrainerRoadRunsOutputSchema = {
     scheduled_for: z.string().optional().describe('Scheduled date/time'),
     expected_tss: z.number().optional().describe('Expected TSS'),
     expected_duration: z.string().optional().describe('Expected duration'),
-  }).passthrough()).describe('TR runs that need to be created in Intervals.icu — caller is expected to create each as a structured running workout.'),
+  }).passthrough()).describe('TR runs that need to be created in Intervals.icu — caller is expected to create each as a structured running workout, with tr_uid as trainerroad_uid.'),
   runs_to_update: z.array(z.object({
     tr_uid: z.string().optional(),
     tr_name: z.string().optional(),
@@ -1464,8 +1464,8 @@ export const syncTrainerRoadRunsOutputSchema = {
     expected_duration: z.string().optional(),
     icu_event_id: z.string().optional().describe('Intervals.icu event ID of the existing workout to update'),
     icu_name: z.string().optional().describe('Current name of the ICU workout'),
-    changes: z.array(z.string()).optional().describe('List of changed fields (e.g., ["name", "date", "description"])'),
-  }).passthrough()).describe('TR runs that need to be updated to reflect changes from the TrainerRoad source.'),
+    changes: z.array(z.string()).optional().describe('What changed in TrainerRoad: "name", "date" or both'),
+  }).passthrough()).describe('Synced runs whose name or date changed in TrainerRoad — caller is expected to update each with update_workout.'),
   deleted: z.array(z.object({
     name: z.string().optional(),
     reason: z.string().optional(),

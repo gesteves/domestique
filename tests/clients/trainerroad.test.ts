@@ -964,6 +964,37 @@ END:VCALENDAR`;
     });
   });
 
+  describe('getRaces', () => {
+    it('gives the races in a range, past ones included', async () => {
+      const race = (uid: string, start: string, end: string, name: string) => `BEGIN:VEVENT
+UID:${uid}
+DTSTART;VALUE=DATE:${start}
+DTEND;VALUE=DATE:${end}
+SUMMARY:${name}
+END:VEVENT
+BEGIN:VEVENT
+UID:${uid}-leg
+DTSTART;VALUE=DATE:${start}
+DTEND;VALUE=DATE:${end}
+SUMMARY:0:30 - ${name}
+END:VEVENT`;
+      // Today is 2024-12-15.
+      mockFetch.mockResolvedValueOnce(
+        new Response(`BEGIN:VCALENDAR
+VERSION:2.0
+${race('before', '20241130', '20241201', 'Before Tri')}
+${race('past', '20241201', '20241202', 'Past Tri')}
+${race('last', '20241231', '20250101', 'New Year Tri')}
+${race('after', '20250101', '20250102', 'After Tri')}
+END:VCALENDAR`)
+      );
+
+      const names = (races: Array<{ name: string }>) => races.map((r) => r.name);
+      expect(names(await client.getRaces('2024-12-01', '2024-12-31', 'America/Denver'))).toEqual(['Past Tri', 'New Year Tri']);
+      expect(names(await client.getUpcomingRaces('America/Denver'))).toEqual(['New Year Tri', 'After Tri']);
+    });
+  });
+
   describe('getUpcomingRaces', () => {
     it('should detect a race when there is an all-day event with matching workout legs', async () => {
       // Mock current date to 2024-12-15

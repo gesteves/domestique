@@ -104,6 +104,7 @@ vi.mock('../../src/clients/trainerroad.js', () => ({
       getTrainingPhaseStarts: vi.fn().mockResolvedValue([]),
       getCurrentTrainingPhase: vi.fn().mockResolvedValue(null),
       getUpcomingRaces: vi.fn().mockResolvedValue([]),
+      getRaces: vi.fn().mockResolvedValue([]),
     };
   }),
 }));

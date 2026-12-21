@@ -321,27 +321,34 @@ export class TrainerRoadClient {
    * @param timezone - IANA timezone to use for date comparison (e.g., 'America/Los_Angeles')
    */
   async getUpcomingRaces(timezone?: string): Promise<Race[]> {
-    const events = await this.fetchCalendar();
-
-    // Get today's date
     const today = timezone
       ? formatInTimeZone(new Date(), timezone, 'yyyy-MM-dd')
       : new Date().toISOString().split('T')[0];
+    return this.racesBetween(today, null, timezone);
+  }
 
-    // Filter to events from today onwards
-    const futureEvents = events.filter((event) => {
-      if (event.dateType === 'date') {
-        const eventDate = format(event.start, 'yyyy-MM-dd');
-        return eventDate >= today;
-      }
-      const eventDate = timezone
-        ? formatInTimeZone(event.start, timezone, 'yyyy-MM-dd')
-        : format(event.start, 'yyyy-MM-dd');
-      return eventDate >= today;
+  /**
+   * Get the races in a date range, past ones included, as far back as the
+   * feed goes. Detected the same way as {@link getUpcomingRaces}.
+   * @param startDate - Start date in YYYY-MM-DD format
+   * @param endDate - End date in YYYY-MM-DD format
+   * @param timezone - IANA timezone to use for date comparison (e.g., 'America/Los_Angeles')
+   */
+  async getRaces(startDate: string, endDate: string, timezone?: string): Promise<Race[]> {
+    return this.racesBetween(startDate, endDate, timezone);
+  }
+
+  /** The races from `startDate` through `endDate` (null for no end), with their priorities. */
+  private async racesBetween(startDate: string, endDate: string | null, timezone?: string): Promise<Race[]> {
+    const events = (await this.fetchCalendar()).filter((event) => {
+      const eventDate = event.dateType === 'date' || !timezone
+        ? format(event.start, 'yyyy-MM-dd')
+        : formatInTimeZone(event.start, timezone, 'yyyy-MM-dd');
+      return eventDate >= startDate && (endDate === null || eventDate <= endDate);
     });
 
     // Find race events and their legs
-    const races = this.findRaces(futureEvents, timezone);
+    const races = this.findRaces(events, timezone);
 
     // Enrich each triathlon umbrella with an A/B/C priority extracted from its
     // description by Claude. The race list is small (a handful per year), so a

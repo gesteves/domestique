@@ -778,6 +778,22 @@ describe('HistoricalTools', () => {
       ]);
     });
 
+    it('includes a triathlon that already happened', async () => {
+      const race = { scheduled_for: '2024-11-10T00:00:00+00:00', name: 'Past Tri', sport: 'Triathlon' };
+      const trainerroad = {
+        getAnnotations: vi.fn().mockResolvedValue([]),
+        getTrainingPhaseStarts: vi.fn().mockResolvedValue([]),
+        getCurrentTrainingPhase: vi.fn().mockResolvedValue(null),
+        getRaces: vi.fn().mockResolvedValue([race]),
+      } as unknown as ConstructorParameters<typeof HistoricalTools>[2];
+      const withTrainerRoad = new HistoricalTools(mockIntervalsClient, null, trainerroad);
+
+      const result = await withTrainerRoad.getPeriodReview({ period: 'month', date: '2024-11-15' });
+
+      expect(trainerroad!.getRaces).toHaveBeenCalledWith('2024-11-01', '2024-11-30', 'UTC');
+      expect(result.races).toEqual([race]);
+    });
+
     it('reviews the current week with comparisons, fitness and daily pairing', async () => {
       const result = await tools.getPeriodReview({ period: 'week' });
 
