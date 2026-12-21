@@ -31,7 +31,7 @@ export const CLASSIFIER_MAX_TOKENS = 2048;
  * fidelity; override via `ANTHROPIC_WORKOUT_MODEL`.
  */
 
-export const DEFAULT_WORKOUT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_WORKOUT_MODEL = 'claude-sonnet-5-6';
 
 export function getWorkoutModel(): string {
   return process.env.ANTHROPIC_WORKOUT_MODEL?.trim() || DEFAULT_WORKOUT_MODEL;

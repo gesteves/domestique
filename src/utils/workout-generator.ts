@@ -68,13 +68,13 @@ function getClient(): Anthropic | null {
 const ANTHROPIC_TIMEOUT_MS = 60_000;
 
 /**
- * Sonnet 5.5 thinks by default, and thinking counts toward `max_tokens`, so
+ * Sonnet 5.6 always thinks, and thinking counts toward `max_tokens`, so
  * the cap leaves room for it ahead of the workout doc.
  */
 const MAX_TOKENS = 16_000;
 
 /**
- * Server-side fallback: when Sonnet 5.5's safety classifiers decline a
+ * Server-side fallback: when Sonnet 5.6's safety classifiers decline a
  * request, the API runs it again on the fallback model it picks for the
  * decline, within the same call.
  */
@@ -115,8 +115,13 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
   if (message.stop_reason === 'max_tokens') {
     throw new Error("Claude's workout conversion ran out of room before it finished. Try a shorter structure.");
   }
+  if (message.stop_reason !== 'end_turn') {
+    throw new Error(
+      `Claude couldn't convert this workout's structure (it stopped with ${message.stop_reason}). Try again, or rephrase the structure.`
+    );
+  }
 
-  const workoutDoc = message.parsed_output?.workout_doc?.trim();
+  const workoutDoc = message.output?.workout_doc.trim();
   if (!workoutDoc) {
     throw new Error('Claude returned an empty workout_doc for the given structure.');
   }
@@ -147,31 +152,50 @@ export async function generateWorkoutName(
     WorkoutNameSchema
   );
 
-  const name = message.parsed_output?.name?.replace(/\s+/g, ' ').trim();
+  const name = message.output?.name.replace(/\s+/g, ' ').trim();
   if (!name) {
     throw new Error("Claude couldn't name this workout. Pass a `name` and try again.");
   }
   return name;
 }
 
-/** One structured-output call to the workout model. */
-function askClaude<T extends z.ZodType>(anthropic: Anthropic, label: string, system: string, content: string, schema: T) {
-  logApiCall('Anthropic', `${label} (model=${getWorkoutModel()})`, 'beta.messages.parse');
-  return anthropic.beta.messages.parse(
+/**
+ * One structured-output call to the workout model.
+ *
+ * Sonnet 5.6 can stop without matching the schema (`schema_enforcement_failed`),
+ * which leaves the JSON missing or cut short, as a refusal or the token cap can.
+ * The SDK's `parse()` throws on that JSON before the stop reason can be read, so
+ * this parses it here, and only when the response is complete.
+ */
+async function askClaude<T extends z.ZodType>(
+  anthropic: Anthropic,
+  label: string,
+  system: string,
+  content: string,
+  schema: T
+) {
+  const model = getWorkoutModel();
+  const format = betaZodOutputFormat(schema);
+  logApiCall('Anthropic', `${label} (model=${model})`, 'beta.messages.create');
+  const message = await anthropic.beta.messages.create(
     {
-      model: getWorkoutModel(),
+      model,
       max_tokens: MAX_TOKENS,
       betas: [FALLBACK_BETA],
       fallbacks: 'default',
       system,
       messages: [{ role: 'user', content }],
-      output_config: {
-        effort: 'medium',
-        format: betaZodOutputFormat(schema),
-      },
+      output_config: { effort: 'medium', format },
     },
     { timeout: ANTHROPIC_TIMEOUT_MS }
   );
+
+  // The last text block: an earlier one can hold unfinished JSON.
+  const text = message.content.filter((block) => block.type === 'text').at(-1)?.text;
+  return {
+    stop_reason: message.stop_reason,
+    output: message.stop_reason === 'end_turn' && text ? format.parse(text) : null,
+  };
 }
 
 /**

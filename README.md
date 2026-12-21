@@ -151,7 +151,7 @@ For weather forecasts (optional):
 For Anthropic API integration:
 - `ANTHROPIC_API_KEY` - Required for `create_workout` and `update_workout` (server converts the plain-language `structure` field into Intervals.icu workout-doc syntax, or into FORM text for swims, and names workouts created without a `name`). Also enables, when set, Claude for TrainerRoad annotation categorization (Sick/Injured/Holiday/Note), triathlon race priority extraction (A/B/C from the umbrella description), and debug token counting.
 - `ANTHROPIC_CLASSIFIER_MODEL` - Optional override for the model used by the annotation and race-priority classifiers. Defaults to `claude-haiku-5-5`.
-- `ANTHROPIC_WORKOUT_MODEL` - Optional override for the model used by the `create_workout` / `update_workout` structure-to-syntax converter, and to name workouts. Defaults to `claude-sonnet-5-5`.
+- `ANTHROPIC_WORKOUT_MODEL` - Optional override for the model used by the `create_workout` / `update_workout` structure-to-syntax converter, and to name workouts. Defaults to `claude-sonnet-5-6`.
 - `ANTHROPIC_TOKEN_COUNTER_MODEL` - Optional override for the model used by dev-only debug token counting. Defaults to `claude-haiku-5-5`.
 
 For error reporting (optional):
