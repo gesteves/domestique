@@ -292,6 +292,15 @@ export class TrainerRoadClient {
   }
 
   /**
+   * A workout's current name, as {@link getPlannedWorkouts} gives it, whatever
+   * its date. Undefined when it's no longer in the feed.
+   */
+  async getWorkoutName(uid: string): Promise<string | undefined> {
+    const event = (await this.fetchCalendar()).find((e) => e.uid === uid);
+    return event && this.normalizeEvent(event).name;
+  }
+
+  /**
    * Get upcoming workouts for the next N days
    */
   async getUpcomingWorkouts(days: number): Promise<PlannedWorkout[]> {

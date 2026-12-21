@@ -49,7 +49,7 @@ import type {
   ActivityPowerHR,
 } from '../types/index.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
-import { normalizeActivityTypeToSport } from '../utils/workout-utils.js';
+import { mirroredTrainerRoadUid, normalizeActivityTypeToSport } from '../utils/workout-utils.js';
 import {
   formatDuration,
   formatDistance,
@@ -3295,6 +3295,7 @@ export class IntervalsClient {
       source: 'intervals.icu',
       tags: event.tags,
       external_id: event.external_id,
+      trainerroad_uid: mirroredTrainerRoadUid(event),
     };
   }
 

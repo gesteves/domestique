@@ -13,7 +13,7 @@ import {
   parseWeightToKg,
   type LogActivitySport,
 } from '../utils/activity-input.js';
-import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, sportToActivityType } from '../utils/workout-utils.js';
+import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, mirroredTrainerRoadUid, sportToActivityType } from '../utils/workout-utils.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { eventEndForLastDay, lastDayOfEvent } from '../utils/event-dates.js';
 import { mergeRaces } from '../utils/race-utils.js';
@@ -189,15 +189,6 @@ async function assertOwnActivity(intervals: IntervalsClient, activityId: string)
  * runs it synced before, to find ones TrainerRoad moved into the range.
  */
 const SYNC_SEARCH_MARGIN_DAYS = 90;
-
-/**
- * Whether an event tagged domestique is a run synced from TrainerRoad: a
- * running workout with the TrainerRoad workout's ID. Only these are ever
- * updated or deleted by the sync.
- */
-function isSyncedRun(event: { category?: string; type: string; external_id?: string }): boolean {
-  return event.category === 'WORKOUT' && /Run$/.test(event.type) && Boolean(event.external_id);
-}
 
 /**
  * Applies tag additions and removals (case-insensitively) to a tag list,
@@ -511,6 +502,9 @@ export class PlanningTools {
     // First, verify the event exists and is a planned workout
     const existingEvent = await this.intervals.getEvent(event_id);
     assertWorkoutEvent(existingEvent, 'update');
+    if (name !== undefined && name !== existingEvent.name) {
+      await this.assertMirrorKeepsName(existingEvent, name);
+    }
 
     // Build the update payload - only include fields that were provided
     const updatePayload: Record<string, unknown> = {};
@@ -641,6 +635,26 @@ export class PlanningTools {
       workout_doc: newWorkoutDoc,
       ...(swim ? { planned: swim } : saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
+  }
+
+  /**
+   * Refuse to give a run mirrored from TrainerRoad any name but its
+   * TrainerRoad one: completed activities are matched to it by name, and the
+   * sync would report the difference every time. TrainerRoad's own renames
+   * go through, and so does any name once the run has left TrainerRoad.
+   */
+  private async assertMirrorKeepsName(
+    event: Parameters<typeof mirroredTrainerRoadUid>[0],
+    name: string
+  ): Promise<void> {
+    const uid = mirroredTrainerRoadUid(event);
+    if (!uid || !this.trainerroad) return;
+    const trName = await this.trainerroad.getWorkoutName(uid);
+    if (trName === undefined || name === trName) return;
+    throw new ToolInputError(
+      `This workout mirrors a TrainerRoad run, so its name has to stay "${trName}": completed activities are matched to it by name. ` +
+      'Leave `name` out to change its other fields, or rename the workout in TrainerRoad.'
+    );
   }
 
   /**
@@ -894,7 +908,7 @@ export class PlanningTools {
         addDaysToYMD(startDate, -SYNC_SEARCH_MARGIN_DAYS),
         addDaysToYMD(endDate, SYNC_SEARCH_MARGIN_DAYS)
       )
-    ).filter(isSyncedRun);
+    ).filter((event) => mirroredTrainerRoadUid(event) !== undefined);
 
     // 3. Build lookup map: external_id -> ICU workout
     const icuByExternalId = new Map(domestiqueWorkouts.map((d) => [d.external_id!, d]));

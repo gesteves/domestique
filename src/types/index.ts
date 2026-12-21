@@ -465,6 +465,8 @@ export interface PlannedWorkout {
   tags?: string[];
   /** External ID linking to source (e.g., TrainerRoad UID) */
   external_id?: string;
+  /** The TrainerRoad workout's UID, when this is Domestique's mirror of a TrainerRoad run */
+  trainerroad_uid?: string;
   /** The same workout in the athlete's other calendars, folded into this one */
   also_planned_in?: PlannedWorkoutCopy[];
 }
@@ -474,6 +476,8 @@ export interface PlannedWorkoutCopy {
   source: PlannedWorkout['source'];
   id: string;
   name: string;
+  /** The TrainerRoad workout's UID, when the copy is Domestique's mirror of a TrainerRoad run */
+  trainerroad_uid?: string;
   /** The copy's own description, when it differs */
   description?: string;
 }

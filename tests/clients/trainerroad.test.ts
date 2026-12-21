@@ -199,6 +199,15 @@ END:VCALENDAR`;
     });
   });
 
+  describe('getWorkoutName', () => {
+    it("gives a workout's name as the plan lists it, whatever its date, and nothing for an unknown UID", async () => {
+      mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
+
+      expect(await client.getWorkoutName('workout-2@trainerroad.com')).toBe('Heng Shan');
+      expect(await client.getWorkoutName('gone@trainerroad.com')).toBeUndefined();
+    });
+  });
+
   describe('getUpcomingWorkouts', () => {
     it('should return workouts for next N days', async () => {
       mockFetch.mockResolvedValueOnce(new Response(mockIcsData));
