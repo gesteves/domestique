@@ -71,6 +71,8 @@ const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 // as a workout structure sent on to Claude on the server's key, out of the
 // tool and gives the model an error it can act on.
 const MAX_NAME = 200;
+// A coach note's title has to fit a narrow calendar cell.
+const MAX_COACH_NOTE_TITLE = 50;
 const MAX_TEXT = 10_000;
 const MAX_STRUCTURE = 4_000;
 const MAX_URL = 2_000;
@@ -932,7 +934,7 @@ Write without asking first; the workout changes a note describes still need the 
         inputSchema: {
           type: z.enum(COACH_NOTE_TYPES).describe('Kind of note'),
           date: z.string().max(MAX_SHORT).describe('Day the note belongs to (YYYY-MM-DD or relative like "today"); any day of the week for a week note'),
-          title: z.string().max(MAX_NAME).min(1).describe('Title. Other tools show only this, so make it say the conclusion'),
+          title: z.string().max(MAX_COACH_NOTE_TITLE).min(1).describe('Short title that says the conclusion: about 30 characters, one idea, no list or date. The calendar cell is narrow, and other tools show only the title'),
           body: z.string().max(MAX_TEXT).min(1).describe('Full text of the note'),
           key: z.string().max(50).regex(/^[a-z0-9-]+$/, 'Use lowercase letters, digits and "-"').optional().describe('Short name for a plan change, such as "swap-tuesday-ride". Reuse it for the same change (plan_change only, required)'),
           replace: z.boolean().optional().describe('Overwrite the title and text of the note that already exists'),

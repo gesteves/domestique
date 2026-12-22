@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { z } from 'zod';
 import { IntervalsClient } from '../../src/clients/intervals.js';
 import { CoachAccessError } from '../../src/errors/index.js';
 import { CoachTools } from '../../src/tools/coach.js';
+import { ToolRegistry } from '../../src/tools/index.js';
 
 const ATHLETE = 'i1';
 const COACH = 'i999';
@@ -20,6 +22,7 @@ interface StoredEvent {
   external_id?: string;
   for_week?: boolean;
   tags?: string[];
+  color?: string;
 }
 
 /** An Intervals.icu that behaves as docs/intervals-icu-coach-account.md says. */
@@ -33,7 +36,7 @@ function fakeIntervals() {
     refuseCoach: 0,
     /** Status the coach's ID lookup gets. */
     refuseLookup: 0,
-    requests: [] as Array<{ method: string; path: string; auth: string; query: URLSearchParams }>,
+    requests: [] as Array<{ method: string; path: string; auth: string; query: URLSearchParams; body?: unknown }>,
   };
   let nextId = 100;
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -45,7 +48,7 @@ function fakeIntervals() {
     const method = init.method ?? 'GET';
     const auth = new Headers(init.headers).get('Authorization')!;
     const author = auth === COACH_AUTH ? state.coachKeyOwner : ATHLETE;
-    state.requests.push({ method, path, auth, query: url.searchParams });
+    state.requests.push({ method, path, auth, query: url.searchParams, body: init.body ? JSON.parse(String(init.body)) : undefined });
 
     if (path === '/athlete/0') return state.refuseLookup ? reply({ error: 'no' }, state.refuseLookup) : reply({ id: author });
     if (auth === COACH_AUTH && state.refuseCoach) return reply({ error: 'no' }, state.refuseCoach);
@@ -142,7 +145,7 @@ describe('CoachTools', () => {
   });
 
   describe('createCoachNote', () => {
-    it('creates a tagged note as the coach, with its type in the external ID', async () => {
+    it('creates a tagged, colored note as the coach, with its type in the external ID', async () => {
       expect(await tools.createCoachNote(review)).toEqual({
         status: 'created',
         id: '100',
@@ -154,7 +157,7 @@ describe('CoachTools', () => {
         intervals_icu_url: 'https://intervals.icu/calendar/2026-12-22',
       });
       expect(state.events).toMatchObject([
-        { created_by_id: COACH, category: 'NOTE', external_id: 'domestique-coach:i1:review:2026-12-22', tags: ['domestique'] },
+        { created_by_id: COACH, category: 'NOTE', external_id: 'domestique-coach:i1:review:2026-12-22', tags: ['domestique'], color: 'blue' },
       ]);
       expect(writes()).toHaveLength(1);
       expect(writes()[0].auth).toBe(COACH_AUTH);
@@ -187,6 +190,39 @@ describe('CoachTools', () => {
       expect(await tools.createCoachNote({ ...review, body: 'New', replace: true })).toMatchObject({ status: 'replaced', date: '2026-11-01' });
       expect(state.events).toHaveLength(1);
       expect(state.events[0].start_date_local).toBe('2026-11-01T00:00:00');
+    });
+
+    it('gives every kind of note the color', async () => {
+      await tools.createCoachNote({ ...review, type: 'week' });
+      await tools.createCoachNote({ ...review, type: 'block' });
+      await tools.createCoachNote({ ...review, type: 'plan_change', key: 'swap-ride' });
+      await tools.createCoachNote(review);
+      expect(state.events.map((e) => e.color)).toEqual(['blue', 'blue', 'blue', 'blue']);
+    });
+
+    it('sends only the title and text when replacing, so a recolored note keeps its color', async () => {
+      await tools.createCoachNote(review);
+      state.events[0].color = 'red';
+
+      await tools.createCoachNote({ ...review, title: 'Week 2, revised', body: 'New', replace: true });
+      expect(writes()[1].body).toEqual({ name: 'Week 2, revised', description: 'New' });
+      expect(state.events[0].color).toBe('red');
+    });
+
+    it('takes a title of up to 50 characters', () => {
+      const schemas = new Map<string, z.ZodType>();
+      new ToolRegistry({
+        intervals: { athleteId: ATHLETE, apiKey: 'athlete-key' },
+        whoop: null,
+        trainerroad: null,
+        coach: { apiKey: 'coach-key' },
+      }).registerTools({
+        registerTool: (name: string, config: { inputSchema: z.ZodType }) => schemas.set(name, config.inputSchema),
+      } as unknown as Parameters<ToolRegistry['registerTools']>[0]);
+      const schema = schemas.get('create_coach_note')!;
+
+      expect(schema.safeParse({ ...review, title: 'x'.repeat(50) }).success).toBe(true);
+      expect(schema.safeParse({ ...review, title: 'x'.repeat(51) }).success).toBe(false);
     });
 
     it("ignores someone else's note with the same external ID", async () => {
