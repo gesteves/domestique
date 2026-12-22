@@ -18,7 +18,7 @@ function registeredTools() {
       configs.set(name, config);
     }),
   };
-  const registry = new ToolRegistry({ intervals: { accessToken: 'k', athleteId: 'i1' } });
+  const registry = new ToolRegistry({ intervals: { accessToken: 'k', athleteId: 'i1' }, googleWeather: { apiKey: 'k' } });
   registry.registerTools(server as unknown as Parameters<typeof registry.registerTools>[0]);
   return configs;
 }
@@ -31,6 +31,7 @@ describe('view tools', () => {
     get_power_curve: viewUri('curve'),
     get_pace_curve: viewUri('curve'),
     get_hr_curve: viewUri('curve'),
+    get_weather_forecast: viewUri('weather'),
   };
 
   it('name their view in _meta.ui.resourceUri, and in the legacy key', () => {

@@ -460,6 +460,7 @@ export class ToolRegistry {
         inputSchema: schemas.forecastInputSchema,
         outputSchema: schemas.forecastOutputSchema,
         annotations: READ_ONLY,
+        view: 'weather',
         handler: async (args: { date?: string; location?: string }) => this.currentTools.getWeatherForecast(args),
       });
     }

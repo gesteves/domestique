@@ -12,9 +12,11 @@ vi.mock('../../src/views/shared/use-view.js', async (importOriginal) => ({
 
 import { CurveView, CurveTooltip, type Curve } from '../../src/views/curve/main.js';
 import { TodayView, WorkoutList } from '../../src/views/today/main.js';
+import { WeatherView, airQualityLine, positionOf, precipitationLabel, readouts, thunderstorms, usAqiTop } from '../../src/views/weather/main.js';
 import { WorkoutView } from '../../src/views/workout/main.js';
 import { ViewErrorBoundary } from '../../src/views/shared/mount.js';
-import { LineChart } from '../../src/views/shared/chart.js';
+import { scaleLinear } from 'd3-scale';
+import { LineChart, SeriesPath } from '../../src/views/shared/chart.js';
 import { failureMessage, structuredOutput } from '../../src/views/shared/use-view.js';
 
 function viewState(overrides: Record<string, unknown>) {
@@ -122,6 +124,127 @@ describe('workout view', () => {
   });
 });
 
+describe('weather view', () => {
+  const at = (time: string) => `Tuesday, December 22, 2026 at ${time} MST`;
+  const hour = (time: string, overrides: Record<string, unknown> = {}) => ({
+    forecast_start: at(time),
+    condition: 'Light snow',
+    temperature: '11.7 °F',
+    temperature_apparent: '-1.4 °F',
+    precipitation_chance: '30%',
+    precipitation_type: 'Snow',
+    wind_speed: '6.2 mph',
+    wind_gust: '18.0 mph',
+    wind_direction: '209° SSW',
+    uv_index: 0,
+    ...overrides,
+  });
+  const forecast = {
+    location: 'Jackson Hole, Wyoming',
+    forecast_date: 'Tuesday, December 22, 2026',
+    daily_summary: {
+      condition: 'Light snow',
+      temperature_max: '15.3 °F',
+      temperature_min: '-4.9 °F',
+      precipitation_chance: '45%',
+      wind_gust: '41.0 mph',
+      sun_events: { sunrise: at('7:53 AM'), sunset: at('4:49 PM') },
+    },
+    hourly_forecast: [hour('7:00 AM'), hour('8:00 AM', { precipitation_chance: '35%' }), hour('9:00 AM', { wind_gust: '24.9 mph' })],
+    alerts: [],
+  };
+
+  it('renders the readouts, a chart per metric and the hours as a table', () => {
+    state.current = viewState({ output: { forecasts: [forecast] } });
+    const html = render(WeatherView);
+    expect(html).toContain('Tuesday, December 22. Light snow');
+    expect(html).toContain('Low −5°');
+    expect(html.match(/aria-roledescription="chart"/g)).toHaveLength(3);
+    expect(html).toContain('<th scope="row">7 AM</th>');
+    expect(html).not.toContain('role="radiogroup"');
+  });
+
+  it('takes its peaks from the hours charted, not the daytime summary', () => {
+    const items = readouts(forecast);
+    expect(items.find((i) => i.label === 'Chance of snow')).toMatchObject({ value: '35', note: 'Peak at 8 AM' });
+    expect(items.find((i) => i.label === 'Gusts')).toMatchObject({ value: '25', unit: 'mph', note: 'Peak at 9 AM' });
+    expect(items.some((i) => i.label === 'UV index')).toBe(false);
+  });
+
+  it('offers a switcher when there are several locations', () => {
+    state.current = viewState({ output: { forecasts: [forecast, { ...forecast, location: 'Moose, Wyoming' }] } });
+    const html = render(WeatherView);
+    expect(html).toContain('aria-label="Location"');
+    expect(html).toContain('Moose</button>');
+  });
+
+  it('shows an alert with its end, on another day', () => {
+    const alerts = [{ title: 'Winter Storm Warning', severity: 'Severe', description: 'Heavy snow.', expiration_time: 'Wednesday, December 23, 2026 at 6:00 AM MST' }];
+    state.current = viewState({ output: { forecasts: [{ ...forecast, alerts }] } });
+    const html = render(WeatherView);
+    expect(html).toContain('data-tone="critical"');
+    expect(html).toContain('Until 6:00 AM, Dec 23');
+    expect(html).toContain('Heavy snow.');
+  });
+
+  it('survives an empty result, a bare forecast and a day with one hour left', () => {
+    state.current = viewState({ output: { forecasts: [] } });
+    expect(render(WeatherView)).toContain('No forecast came back');
+    state.current = viewState({ output: { forecasts: [{ current_conditions: null, hourly_forecast: [{}, {}] }] } });
+    expect(render(WeatherView)).toContain('Weather forecast');
+    state.current = viewState({ output: { forecasts: [{ ...forecast, hourly_forecast: [hour('11:00 PM')] }] } });
+    expect(render(WeatherView)).not.toContain('aria-roledescription="chart"');
+  });
+
+  it('places the sun on the hourly axis, or nowhere when it is outside it', () => {
+    expect(positionOf(at('7:53 AM'), forecast.hourly_forecast)).toBeCloseTo(53 / 60);
+    expect(positionOf(at('4:49 PM'), forecast.hourly_forecast)).toBeNull();
+  });
+
+  it('names the precipitation the hours agree on', () => {
+    expect(precipitationLabel([hour('7:00 AM', { precipitation_type: 'Light rain' })])).toBe('Chance of rain');
+    expect(precipitationLabel([hour('7:00 AM'), hour('8:00 AM', { precipitation_type: 'Rain' })])).toBe('Chance of precipitation');
+    expect(precipitationLabel([hour('7:00 AM', { precipitation_type: undefined })])).toBe('Chance of rain');
+  });
+
+  it('says when thunderstorms are possible, ignoring the 10% any unsettled hour gets', () => {
+    const day = (...chances: number[]) => chances.map((c, i) => hour(`${i + 1}:00 PM`, { thunderstorm_probability: `${c}%` }));
+    expect(thunderstorms(day(10, 10, 0))).toBeNull();
+    expect(thunderstorms(day(10, 20, 40, 10))).toBe('2 PM to 4 PM, up to 40%');
+    expect(thunderstorms(day(10, 30, 30))).toBe('From 2 PM on, up to 30%');
+    expect(thunderstorms(day(30, 30))).toBe('Through the end of the day, up to 30%');
+    state.current = viewState({ output: { forecasts: [{ ...forecast, hourly_forecast: day(10, 40, 10) }] } });
+    expect(render(WeatherView)).toContain('Thunderstorms possible');
+  });
+
+  it('charts air quality only on a day when some hour is worse than good', () => {
+    const air = (aqi: number, category: string) => ({ air_quality: { aqi, category, index_display_name: 'AQI (US)' } });
+    const show = (second: ReturnType<typeof air>) => {
+      const hourly_forecast = [hour('7:00 AM', air(40, 'Good air quality')), hour('8:00 AM', second)];
+      state.current = viewState({ output: { forecasts: [{ ...forecast, hourly_forecast }] } });
+      return render(WeatherView);
+    };
+    const clean = show(air(45, 'Good air quality'));
+    expect(clean).not.toContain('Air quality by hour');
+    expect(clean).toContain('US AQI 45 at its worst.');
+    const smoky = show(air(155, 'Unhealthy air quality'));
+    expect(smoky).toContain('Air quality by hour, US AQI from 40 to 155. Above 100 is unhealthy for sensitive groups.');
+    expect(smoky).not.toContain('at its worst.');
+    expect(smoky).toContain('155, Unhealthy air quality');
+  });
+
+  it('scales the US index to whole bands, never fewer than two', () => {
+    expect([40, 62, 100, 101, 162, 240, 480, 520].map(usAqiTop)).toEqual([100, 100, 100, 150, 200, 300, 500, 600]);
+  });
+
+  it('gives the worst air quality on a future day, whichever way its scale runs', () => {
+    const line = (index_display_name: string) =>
+      airQualityLine({ hourly_forecast: [{ air_quality: { aqi: 40, index_display_name } }, { air_quality: { aqi: 80, index_display_name } }] });
+    expect(line('AQI (US)')).toContain('80');
+    expect(line('Universal AQI')).toContain('40');
+  });
+});
+
 describe('error boundary', () => {
   it('shows a notice with a way to try again when a view throws', () => {
     expect(ViewErrorBoundary.getDerivedStateFromError()).toEqual({ failed: true });
@@ -148,6 +271,22 @@ describe('chart', () => {
     expect(html).toContain('role="group"');
     expect(html).toContain('aria-label="Power over time. Use the arrow keys to read the values."');
     expect(html).toContain('aria-live="polite"');
+  });
+});
+
+describe('series path', () => {
+  const path = (comparison: boolean) =>
+    render(SeriesPath, {
+      series: { id: 'a', label: 'Power', color: 'red', values: [1, 2], comparison },
+      x: [0, 1],
+      scales: { x: scaleLinear(), y: scaleLinear(), width: 1, height: 1, left: 0, top: 0 },
+      animate: true,
+    });
+
+  it('keeps a comparison dashed: a path length of 1 would stretch its dashes into a solid line', () => {
+    expect(path(true)).toContain('stroke-dasharray="4 4"');
+    expect(path(true)).not.toContain('pathLength');
+    expect(path(false)).toContain('pathLength="1"');
   });
 });
 

@@ -11,7 +11,7 @@ import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
-const VIEWS = ['workout', 'training-load', 'curve', 'today'];
+const VIEWS = ['workout', 'training-load', 'curve', 'today', 'weather'];
 const root = dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
 // `node build.mjs curve today` builds only those views.
