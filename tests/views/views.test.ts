@@ -214,7 +214,11 @@ describe('weather view', () => {
     expect(thunderstorms(day(10, 30, 30))).toBe('From 2 PM on, up to 30%');
     expect(thunderstorms(day(30, 30))).toBe('Through the end of the day, up to 30%');
     state.current = viewState({ output: { forecasts: [{ ...forecast, hourly_forecast: day(10, 40, 10) }] } });
-    expect(render(WeatherView)).toContain('Thunderstorms possible');
+    const html = render(WeatherView);
+    expect(html).toContain('Thunderstorms possible');
+    expect(html).toContain('with the chance of thunderstorms');
+    state.current = viewState({ output: { forecasts: [{ ...forecast, hourly_forecast: day(10, 10) }] } });
+    expect(render(WeatherView)).not.toContain('with the chance of thunderstorms');
   });
 
   it('charts air quality only on a day when some hour is worse than good', () => {

@@ -294,13 +294,14 @@ function HourlyPanels({ hours, sun }: { hours: Hour[]; sun?: { sunrise?: string;
   const [hover, setHover] = useState<number | null>(null);
   const [ref, width] = useWidth<HTMLElement>();
   const data = useMemo(() => {
-    const read = (key: 'temperature' | 'temperature_apparent' | 'precipitation_chance' | 'wind_speed' | 'wind_gust') =>
+    const read = (key: 'temperature' | 'temperature_apparent' | 'precipitation_chance' | 'thunderstorm_probability' | 'wind_speed' | 'wind_gust') =>
       hours.map((h) => parseNumber(h[key]));
     return {
       x: hours.map((_, i) => i),
       temperature: read('temperature'),
       apparent: read('temperature_apparent'),
       chance: read('precipitation_chance'),
+      storms: read('thunderstorm_probability'),
       wind: read('wind_speed'),
       gust: read('wind_gust'),
       aqi: hours.map((h) => h.air_quality?.aqi ?? null),
@@ -313,6 +314,8 @@ function HourlyPanels({ hours, sun }: { hours: Hour[]; sun?: { sunrise?: string;
   const temperatureUnit = parseUnit(hours.find((h) => h.temperature)?.temperature);
   const windUnit = parseUnit(hours.find((h) => h.wind_speed)?.wind_speed);
   const rainLabel = precipitationLabel(hours);
+  // Drawn on the same days as the line of text about them.
+  const stormy = thunderstorms(hours) != null;
   const aqiScale = scaleName(hours.find((h) => h.air_quality)?.air_quality);
   const usAqi = /\bUS\b/.test(aqiScale);
   const aqiMax = Math.max(1, ...data.aqi.map((v) => v ?? 0));
@@ -377,24 +380,22 @@ function HourlyPanels({ hours, sun }: { hours: Hour[]; sun?: { sunrise?: string;
       heading: (
         <PanelLabel
           color={METRICS.precipitation.color}
-          label={rainLabel}
+          // Short enough that a phone fits it beside the thunderstorms without wrapping.
+          label={rainLabel.replace('Chance of precipitation', 'Precipitation')}
           value={at?.precipitation_chance}
           unit="%"
-          after={
-            at
-              ? [
-                  (parseNumber(at.precipitation_amount) ?? 0) > 0 ? at.precipitation_amount : null,
-                  stormChance(at) >= STORM_CHANCE ? `thunderstorms ${round(stormChance(at), 0)}%` : null,
-                ]
-                  .filter(Boolean)
-                  .join(', ')
-              : undefined
-          }
+          after={at && (parseNumber(at.precipitation_amount) ?? 0) > 0 ? at.precipitation_amount : undefined}
+          second={stormy ? { label: 'Thunderstorms', value: at?.thunderstorm_probability } : undefined}
         />
       ),
       chart: {
-        label: `${rainLabel} by hour, ${spread(data.chance, (v) => `${round(v, 0)}%`)}.`,
-        series: [{ id: 'chance', label: rainLabel, color: METRICS.precipitation.color, values: data.chance, fill: true, unit: '%' }],
+        label: `${rainLabel} by hour, ${spread(data.chance, (v) => `${round(v, 0)}%`)}${stormy ? ', with the chance of thunderstorms' : ''}.`,
+        series: [
+          ...(stormy
+            ? [{ id: 'storms', label: 'Thunderstorms', color: 'var(--ink-3)', values: data.storms, comparison: true, unit: '%' }]
+            : []),
+          { id: 'chance', label: rainLabel, color: METRICS.precipitation.color, values: data.chance, fill: true, unit: '%' },
+        ],
         height: 72,
         yDomain: [0, 100] as [number, number],
         yTickValues: () => [0, 50, 100],
