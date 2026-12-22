@@ -168,6 +168,30 @@ export class ToolInputError extends ApiError {
 }
 
 /**
+ * Error thrown when the coach's Intervals.icu account can't be used: its key
+ * is wrong, or the athlete no longer has it as a coach. Signing in again
+ * doesn't help, and posting as the athlete instead is never the answer.
+ */
+export class CoachAccessError extends ApiError {
+  public override readonly name = 'CoachAccessError';
+
+  constructor(message: string, statusCode?: number) {
+    super(message, 'authorization', false, { operation: 'coach account' }, 'intervals', statusCode);
+    if (Error.captureStackTrace) {
+      Error.captureStackTrace(this, CoachAccessError);
+    }
+  }
+
+  override getWhatHappened(): string {
+    return "The coach's Intervals.icu account couldn't be used.";
+  }
+
+  override getHowToFix(): string {
+    return "Tell the user to check that the coach account is still their coach in Intervals.icu, and that INTERVALS_COACH_API_KEY on the server is that account's current key. Don't post it with another tool instead: it would appear as the athlete's own words.";
+  }
+}
+
+/**
  * Error thrown when Intervals.icu API calls fail.
  */
 export class IntervalsApiError extends ApiError {

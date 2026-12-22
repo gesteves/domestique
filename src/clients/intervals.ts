@@ -759,6 +759,16 @@ interface IntervalsEvent {
   workout_doc?: IntervalsParsedWorkoutDoc | null;
 }
 
+/** A calendar note as written, with inclusive local dates (YYYY-MM-DD). */
+export interface IntervalsNote {
+  id: string;
+  external_id?: string;
+  name: string;
+  description?: string;
+  start_date: string;
+  end_date: string;
+}
+
 /**
  * A planned workout's syntax as Intervals.icu parsed it: the prose prefix,
  * the steps (a repeat is a step with `reps` and its own `steps`), and the
@@ -2634,6 +2644,27 @@ export class IntervalsClient {
     };
   }
 
+  /** The calendar notes one account created that overlap a date range, in full. */
+  async getNotesBy(authorId: string, rangeStart: string, rangeEnd: string): Promise<IntervalsNote[]> {
+    const events = await this.fetch<IntervalsEvent[]>('/events', {
+      // A note for the week is dated its Monday alone.
+      oldest: addDaysToYMD(rangeStart, -6),
+      newest: rangeEnd,
+      category: 'NOTE',
+    });
+    return events
+      .filter((e) => e.created_by_id != null && normalizeAthleteId(e.created_by_id) === authorId)
+      .map((e) => ({
+        id: String(e.id),
+        external_id: e.external_id ?? undefined,
+        name: e.name,
+        description: e.description ?? undefined,
+        start_date: e.start_date_local.slice(0, 10),
+        end_date: this.lastDayOfAnnotation(e),
+      }))
+      .filter((note) => note.start_date <= rangeEnd && note.end_date >= rangeStart);
+  }
+
   /**
    * The last day an annotation covers. Intervals.icu gives a note for the
    * whole week the dates of its first day alone, so it runs to that Sunday.
@@ -3850,6 +3881,21 @@ export class IntervalsClient {
       { operation: 'create event', resource: input.name }
     );
     return response;
+  }
+
+  /**
+   * Create an event, or update the one this account created with the same
+   * `external_id`, so a repeated call can't leave a duplicate.
+   * POST /api/v1/athlete/{id}/events/bulk
+   */
+  async upsertEvent(input: CreateEventInput & { external_id: string }): Promise<CreateEventResponse> {
+    const [event] = await this.postJson<CreateEventResponse[]>(
+      '/events/bulk?upsert=true&upsertOnUid=false&updatePlanApplied=false',
+      [input],
+      { operation: 'create or update event', resource: input.name }
+    );
+    if (!event) throw new Error("Intervals.icu didn't return the saved event");
+    return event;
   }
 
   /**

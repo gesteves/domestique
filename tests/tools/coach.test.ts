@@ -1,0 +1,269 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IntervalsClient } from '../../src/clients/intervals.js';
+import { CoachAccessError } from '../../src/errors/index.js';
+import { CoachTools } from '../../src/tools/coach.js';
+
+const ATHLETE = 'i1';
+const COACH = 'i999';
+const basic = (key: string) => `Basic ${Buffer.from(`API_KEY:${key}`).toString('base64')}`;
+const ATHLETE_AUTH = basic('athlete-key');
+const COACH_AUTH = basic('coach-key');
+
+interface StoredEvent {
+  id: number;
+  created_by_id: string;
+  category: string;
+  name: string;
+  description?: string;
+  start_date_local: string;
+  end_date_local: string;
+  external_id?: string;
+  for_week?: boolean;
+  tags?: string[];
+}
+
+/** An Intervals.icu that behaves as docs/intervals-icu-coach-account.md says. */
+function fakeIntervals() {
+  const state = {
+    events: [] as StoredEvent[],
+    messages: [] as Array<{ id: number; athlete_id: string; name: string; content: string; created: string; type: string; deleted: string | null }>,
+    coachKeyOwner: COACH,
+    activityOwner: ATHLETE,
+    /** Status every request with the coach's key gets, except the ID lookup. */
+    refuseCoach: 0,
+    /** Status the coach's ID lookup gets. */
+    refuseLookup: 0,
+    requests: [] as Array<{ method: string; path: string; auth: string; query: URLSearchParams }>,
+  };
+  let nextId = 100;
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+  const fetch = vi.fn(async (input: string | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    const path = url.pathname.replace('/api/v1', '');
+    const method = init.method ?? 'GET';
+    const auth = new Headers(init.headers).get('Authorization')!;
+    const author = auth === COACH_AUTH ? state.coachKeyOwner : ATHLETE;
+    state.requests.push({ method, path, auth, query: url.searchParams });
+
+    if (path === '/athlete/0') return state.refuseLookup ? reply({ error: 'no' }, state.refuseLookup) : reply({ id: author });
+    if (auth === COACH_AUTH && state.refuseCoach) return reply({ error: 'no' }, state.refuseCoach);
+    if (path === `/athlete/${ATHLETE}/profile`) return reply({ athlete: { timezone: 'UTC' } });
+    if (path === `/athlete/${ATHLETE}/events` && method === 'GET') {
+      const [oldest, newest] = [url.searchParams.get('oldest')!, url.searchParams.get('newest')!];
+      return reply(state.events.filter((e) => e.start_date_local.slice(0, 10) >= oldest && e.start_date_local.slice(0, 10) <= newest));
+    }
+    if (path === `/athlete/${ATHLETE}/events/bulk`) {
+      const [event] = JSON.parse(String(init.body)) as StoredEvent[];
+      const day = event.start_date_local.slice(0, 10);
+      const existing = state.events.find((e) => e.external_id === event.external_id && e.created_by_id === author);
+      if (existing) Object.assign(existing, event);
+      else state.events.push({ ...event, id: nextId++, created_by_id: author, end_date_local: `${nextDay(day)}T00:00:00` });
+      return reply([existing ?? state.events.at(-1)]);
+    }
+    const put = path.match(/\/events\/(\d+)$/);
+    if (put && method === 'PUT') {
+      const event = state.events.find((e) => e.id === Number(put[1]))!;
+      Object.assign(event, JSON.parse(String(init.body)));
+      return reply(event);
+    }
+    if (path.endsWith('/messages')) {
+      if (method === 'GET') return reply(state.messages);
+      const id = nextId++;
+      state.messages.push({
+        id, athlete_id: author, name: 'x', content: JSON.parse(String(init.body)).content, created: `2026-12-22T00:00:${String(id % 60).padStart(2, '0')}Z`, type: 'TEXT', deleted: null,
+      });
+      return reply({ id });
+    }
+    if (path.startsWith('/activity/')) return reply({ icu_athlete_id: state.activityOwner });
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+  return { state, fetch };
+}
+
+describe('CoachTools', () => {
+  let state: ReturnType<typeof fakeIntervals>['state'];
+  let tools: CoachTools;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-22T12:00:00Z'));
+    const fake = fakeIntervals();
+    state = fake.state;
+    vi.stubGlobal('fetch', fake.fetch);
+    tools = new CoachTools(
+      new IntervalsClient({ athleteId: ATHLETE, apiKey: 'athlete-key' }),
+      new IntervalsClient({ athleteId: ATHLETE, apiKey: 'coach-key' }),
+      ATHLETE
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const writes = () => state.requests.filter((r) => r.method !== 'GET');
+  const review = { type: 'review' as const, date: 'today', title: 'Week 2', body: 'Still true: legs are good.' };
+
+  describe('postCoachComment', () => {
+    it('posts with the coach key and reads with the athlete’s', async () => {
+      expect(await tools.postCoachComment({ activity_id: 'i5', comment: ' Well paced. ' })).toEqual({
+        status: 'posted',
+        activity_id: 'i5',
+        comment_id: '100',
+        comment: 'Well paced.',
+        intervals_icu_url: 'https://intervals.icu/activities/i5',
+      });
+      expect(writes().map((r) => r.auth)).toEqual([COACH_AUTH]);
+      expect(state.requests.filter((r) => r.method === 'GET' && r.path !== '/athlete/0').every((r) => r.auth === ATHLETE_AUTH)).toBe(true);
+    });
+
+    it('returns the comment a previous run posted, unless told to post another', async () => {
+      await tools.postCoachComment({ activity_id: 'i5', comment: 'First' });
+      expect(await tools.postCoachComment({ activity_id: 'i5', comment: 'Second' })).toMatchObject({ status: 'already_existed', comment: 'First' });
+      expect(state.messages).toHaveLength(1);
+
+      expect(await tools.postCoachComment({ activity_id: 'i5', comment: 'Second', post_another: true })).toMatchObject({ status: 'posted' });
+      expect(state.messages).toHaveLength(2);
+    });
+
+    it("doesn't take the athlete's comment for the coach's", async () => {
+      state.messages.push({ id: 1, athlete_id: ATHLETE, name: 'A', content: 'Felt good', created: '2026-12-22T00:00:00Z', type: 'TEXT', deleted: null });
+      expect((await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' })).status).toBe('posted');
+    });
+
+    it("refuses another athlete's activity", async () => {
+      state.activityOwner = 'i2';
+      await expect(tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' })).rejects.toThrow('belongs to another athlete');
+      expect(writes()).toEqual([]);
+    });
+  });
+
+  describe('createCoachNote', () => {
+    it('creates a tagged note as the coach, with its type in the external ID', async () => {
+      expect(await tools.createCoachNote(review)).toEqual({
+        status: 'created',
+        id: '100',
+        type: 'review',
+        title: 'Week 2',
+        date: '2026-12-22',
+        end_date: undefined,
+        body: review.body,
+        intervals_icu_url: 'https://intervals.icu/calendar/2026-12-22',
+      });
+      expect(state.events).toMatchObject([
+        { created_by_id: COACH, category: 'NOTE', external_id: 'domestique-coach:i1:review:2026-12-22', tags: ['domestique'] },
+      ]);
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0].auth).toBe(COACH_AUTH);
+      expect(Object.fromEntries(writes()[0].query)).toEqual({ upsert: 'true', upsertOnUid: 'false', updatePlanApplied: 'false' });
+    });
+
+    it('moves a week note to its Monday and shows it all week', async () => {
+      expect(await tools.createCoachNote({ ...review, type: 'week', date: '2026-12-24' })).toMatchObject({ date: '2026-12-21', end_date: '2026-12-27' });
+      expect(state.events[0]).toMatchObject({ start_date_local: '2026-12-21T00:00:00', for_week: true });
+    });
+
+    it('returns an existing note with the athlete’s edits, and replaces it only when told', async () => {
+      await tools.createCoachNote(review);
+      state.events[0].description = 'Legs are tired, actually.';
+
+      expect(await tools.createCoachNote(review)).toMatchObject({ status: 'already_existed', body: 'Legs are tired, actually.' });
+      expect(writes()).toHaveLength(1);
+
+      expect(await tools.createCoachNote({ ...review, body: 'New', replace: true })).toMatchObject({ status: 'replaced', body: 'New' });
+      expect(state.events).toHaveLength(1);
+      expect(state.events[0].description).toBe('New');
+      expect(writes()[1]).toMatchObject({ method: 'PUT', auth: COACH_AUTH });
+    });
+
+    it('finds a note the athlete moved, and leaves it where they put it', async () => {
+      await tools.createCoachNote(review);
+      state.events[0].start_date_local = '2026-11-01T00:00:00';
+      state.events[0].end_date_local = '2026-11-02T00:00:00';
+
+      expect(await tools.createCoachNote({ ...review, body: 'New', replace: true })).toMatchObject({ status: 'replaced', date: '2026-11-01' });
+      expect(state.events).toHaveLength(1);
+      expect(state.events[0].start_date_local).toBe('2026-11-01T00:00:00');
+    });
+
+    it("ignores someone else's note with the same external ID", async () => {
+      await tools.createCoachNote(review);
+      state.events[0].created_by_id = ATHLETE;
+      expect((await tools.createCoachNote(review)).status).toBe('created');
+    });
+
+    it('keeps plan changes on one day apart by their key', async () => {
+      const change = { ...review, type: 'plan_change' as const };
+      await tools.createCoachNote({ ...change, key: 'swap-ride' });
+      await tools.createCoachNote({ ...change, key: 'skip-swim' });
+      expect(state.events.map((e) => e.external_id)).toEqual([
+        'domestique-coach:i1:plan_change:2026-12-22:swap-ride',
+        'domestique-coach:i1:plan_change:2026-12-22:skip-swim',
+      ]);
+      await expect(tools.createCoachNote(change)).rejects.toThrow('needs a key');
+      await expect(tools.createCoachNote({ ...review, key: 'x' })).rejects.toThrow('Only plan_change');
+    });
+  });
+
+  describe('getCoachNotes', () => {
+    beforeEach(async () => {
+      await tools.createCoachNote({ ...review, date: '2026-12-13', title: 'Week 1', body: 'Knee was sore.' });
+      await tools.createCoachNote({ ...review, date: '2026-12-20' });
+      await tools.createCoachNote({ ...review, type: 'week', date: '2026-12-21', title: 'Build' });
+      state.events.push({ ...state.events[0], id: 1, created_by_id: ATHLETE, external_id: undefined, name: 'My own' });
+    });
+
+    it("returns only the coach's notes in full, newest first", async () => {
+      const result = await tools.getCoachNotes({});
+      expect(result.total_matches).toBe(3);
+      expect(result.notes.map((n) => [n.title, n.type])).toEqual([['Build', 'week'], ['Week 2', 'review'], ['Week 1', 'review']]);
+      expect(result.notes[2].body).toBe('Knee was sore.');
+    });
+
+    it('gets the latest review in one call', async () => {
+      const result = await tools.getCoachNotes({ type: 'review', limit: 1 });
+      expect(result.notes.map((n) => n.title)).toEqual(['Week 2']);
+      expect(result.total_matches).toBe(2);
+    });
+
+    it('filters by text and by dates, finding a week note from midweek', async () => {
+      expect((await tools.getCoachNotes({ query: 'KNEE' })).notes.map((n) => n.title)).toEqual(['Week 1']);
+      expect((await tools.getCoachNotes({ start_date: '2026-12-23', end_date: '2026-12-23' })).notes.map((n) => n.title)).toEqual(['Build']);
+      expect((await tools.getCoachNotes({ end_date: '2026-12-15' })).notes.map((n) => n.title)).toEqual(['Week 1']);
+      await expect(tools.getCoachNotes({ start_date: '2026-12-20', end_date: '2026-12-01' })).rejects.toThrow('on or before');
+    });
+
+    it("lists a coach's note without one of our IDs, with no type", async () => {
+      state.events[1].external_id = undefined;
+      const { notes } = await tools.getCoachNotes({ query: 'Week 2' });
+      expect(notes).toHaveLength(1);
+      expect(notes[0].type).toBeUndefined();
+    });
+  });
+
+  describe('without access', () => {
+    it.each([401, 403, 404])('fails on a %i, and never writes as the athlete', async (status) => {
+      state.refuseCoach = status;
+      await expect(tools.createCoachNote(review)).rejects.toThrow(CoachAccessError);
+      await expect(tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' })).rejects.toThrow('nothing was posted');
+      expect(writes().every((r) => r.auth === COACH_AUTH)).toBe(true);
+      expect(state.events).toEqual([]);
+      expect(state.messages).toEqual([]);
+    });
+
+    it('gives an error, not an empty list, when the coach can’t be identified', async () => {
+      state.refuseLookup = 401;
+      await expect(tools.getCoachNotes({})).rejects.toThrow(CoachAccessError);
+    });
+
+    it("refuses a key that is the athlete's own", async () => {
+      state.coachKeyOwner = ATHLETE;
+      await expect(tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' })).rejects.toThrow("belongs to the athlete's own account");
+      await expect(tools.createCoachNote(review)).rejects.toThrow(CoachAccessError);
+      expect(writes()).toEqual([]);
+    });
+  });
+});

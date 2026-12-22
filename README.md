@@ -52,10 +52,13 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `set_workout_intervals` - Set intervals on a completed activity.
 - `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
 - `add_activity_comment` - Add a comment to a completed activity.
+- `post_coach_comment` - Comment on a completed activity from the coach's own account (needs a coach account).
 - `log_activity` - Log a completed workout that wasn't recorded, such as a gym session.
 - `log_wellness` - Log how you feel, sleep, nutrition, comments, custom wellness fields, or a CORE heat adaptation score for today or the past week, without overwriting device data.
 
 ### Calendar Events
+- `create_coach_note` - Keep the coach's week and block purposes, plan changes and reviews on the calendar, from its own account (needs a coach account).
+- `get_coach_notes` - Read the coach's notes in full, by type, date or text (needs a coach account).
 - `create_calendar_event` - Add a sick, injured, holiday, note, season start, weekly target, or race entry to the Intervals.icu calendar.
 - `update_calendar_event` - Update a calendar entry such as a sick day, holiday or note.
 - `delete_calendar_event` - Delete a calendar entry such as a sick day, holiday or note.
@@ -146,7 +149,7 @@ For the Intervals.icu webhook (sign-in mode only; needs Redis):
 - `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's tasks for uploads (those that wait for Whoop Strain, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access.
 
 For an AI coach with its own Intervals.icu account (optional, for the owner only):
-- `INTERVALS_COACH_API_KEY` - The API key of a separate Intervals.icu account that you've accepted as your coach. Tools then label the notes and comments it wrote as the coach's, so they aren't mistaken for yours.
+- `INTERVALS_COACH_API_KEY` - The API key of a separate Intervals.icu account that you've accepted as your coach. Turns on the coach tools, which write from that account, and labels its notes and comments as the coach's, so they aren't mistaken for yours.
 
 For weather forecasts (optional):
 - `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.

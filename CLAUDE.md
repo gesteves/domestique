@@ -30,7 +30,7 @@ Tests run on the host (or the test Docker target), not in the dev container: it 
 
 ### Adding a tool
 
-1. Implement in `src/tools/{current,historical,planning,settings}.ts` (`settings.ts` holds the sign-in-only routine and TrainerRoad tools)
+1. Implement in `src/tools/{current,historical,planning,settings,coach}.ts` (`settings.ts` holds the sign-in-only routine and TrainerRoad tools; `coach.ts` the ones that write as the coach)
 2. Define the response shape as a Zod schema in `src/schemas/index.ts` and pass it as `outputSchema` when registering
 3. Register in `src/tools/index.ts` (`registerTools`)
 4. Add any new API methods to the relevant `src/clients/*.ts`
@@ -61,6 +61,7 @@ Tests run on the host (or the test Docker target), not in the dev container: it 
 - **HTTP layout.** Route files in `src/app/**/route.ts` are one-line delegates to the handlers in `src/http/app.ts` (`createApp`/`getApp`), which hold all the behavior and are what the tests exercise (`tests/helpers/app-fetch.ts`). Keep logic out of `src/app/`. `getApp()` is a `globalThis` singleton, so every route bundle shares one registry and queue. Startup runs from `src/instrumentation.ts` → `src/http/startup.ts`. Don't put files in `src/pages/`: Next.js treats that folder as Pages Router routes.
 - **Database.** After changing `src/db/schema.ts` or Better Auth plugins, run `npm run db:generate` and commit the generated `src/db/auth-schema.ts` and migration. Migrations run at startup.
 - **Redis keys are per athlete.** Per-athlete keys (e.g. `whoopTokenKeys`, `markersKey`) take a scope from `redisScope(principal)`, which is undefined for the owner so their original un-namespaced keys keep working; never add a per-athlete Redis key without a scope. Routine keys (`routine:last:<id>`, `routine:fired:<id>:…`) are the exception: the UUID belongs to one athlete already.
+- **The coach writes from its own account.** `CoachTools` (`src/tools/coach.ts`) holds a second `IntervalsClient` with `INTERVALS_COACH_API_KEY`, for the owner only. Use it only for what the coach itself writes, read with the athlete's client, and never fall back to the athlete's credentials when it's refused: the text would pass as their words. Authorship comes from `created_by_id`, not the `domestique` tag, which is only there for people. API behavior: `docs/intervals-icu-coach-account.md`.
 - **Next imports under NodeNext.** Import Next subpaths with `.js` (`next/navigation.js`, `next/headers.js`), except `next/font/google`, which Next only transforms by that exact specifier (types in `src/types/next-font.d.ts`).
 - **Routine tools never take or return a trigger URL or token** (Claude can't see them, and they'd pass through the chat). `create_routine` saves a draft and links to `/settings/tasks/<id>`, where the athlete pastes them.
 - **Private npm tokens.** `WEBAWESOME_NPM_TOKEN` and `FONTAWESOME_NPM_AUTH_TOKEN` come from the environment (`.npmrc`); never write a token into a file.
