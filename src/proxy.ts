@@ -25,8 +25,29 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
   ].join('; ');
 }
 
-/** Gives each page request its nonce and policy. */
+/**
+ * Where a page requested on another host of this server (a previous domain,
+ * `{app}.fly.dev`) lives on the `BETTER_AUTH_URL` host, or null when it's
+ * already there. Sign-in only works on that host: the session cookie and the
+ * OAuth redirect belong to it. Single-user mode has no canonical host.
+ */
+export function canonicalPageUrl(request: NextRequest): URL | null {
+  const { INTERVALS_CLIENT_ID, BETTER_AUTH_URL } = process.env;
+  if (!INTERVALS_CLIENT_ID || !BETTER_AUTH_URL) return null;
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+  const canonical = new URL(BETTER_AUTH_URL);
+  // Behind a proxy (Fly), the forwarded header carries the host the client used.
+  const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || request.headers.get('host');
+  if (!host || host.toLowerCase() === canonical.host) return null;
+  return new URL(`${request.nextUrl.pathname}${request.nextUrl.search}`, canonical.origin);
+}
+
+/** Sends page requests to the canonical host, and gives each one its nonce and policy. */
 export function proxy(request: NextRequest): NextResponse {
+  // Temporary, so browsers don't remember it if the domain changes again.
+  const canonical = canonicalPageUrl(request);
+  if (canonical) return NextResponse.redirect(canonical, 307);
+
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const policy = contentSecurityPolicy(nonce);
 

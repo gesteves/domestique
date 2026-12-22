@@ -269,7 +269,9 @@ For sign-in mode, set `INTERVALS_CLIENT_ID`, `INTERVALS_CLIENT_SECRET`, `BETTER_
 1. `fly certs add {HOST}` and `fly ips list` for the app's addresses.
 2. Point the domain at Fly with `A` and `AAAA` records to those addresses. On Cloudflare, make them DNS-only (grey cloud) so Fly issues the certificate and long MCP responses aren't cut off by Cloudflare's proxy timeout.
 3. `fly certs check {HOST}` until the certificate is issued.
-4. Move the Whoop and Intervals.icu app URLs and your connectors to the new host, and in sign-in mode set `BETTER_AUTH_URL=https://{HOST}`. `{FLY_APP_NAME}.fly.dev` keeps working.
+4. Add the new host's redirect URLs to the Whoop and Intervals.icu apps, then in sign-in mode set `BETTER_AUTH_URL=https://{HOST}`. Move the webhook URLs, and reconnect your connectors at the new host.
+
+The server's other hosts (a previous domain, `{FLY_APP_NAME}.fly.dev`) keep receiving webhooks. In sign-in mode their web pages redirect to `BETTER_AUTH_URL`, and connectors have to use that host.
 
 ## Connecting to Claude
 
