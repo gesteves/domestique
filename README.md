@@ -294,5 +294,5 @@ Tested with Claude and ChatGPT. Notes:
 
 - **Protocol version**: Implements the [2026-07-28 MCP spec](https://modelcontextprotocol.io/specification/2026-07-28) with the stateless Streamable HTTP transport (no sessions). Clients still on 2025-11-25 are served statelessly by the same endpoint.
 - **Tool responses**: Every tool declares an `outputSchema` per the [2026-07-28 MCP spec](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). The payload is returned as `structuredContent` and also serialized into `content` for older clients. Field descriptions are delivered via `tools/list`, not embedded per response.
-- **Interactive views**: Six tools name an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) view, which hosts that support MCP Apps render inline. Other clients ignore it and get the same JSON.
+- **Interactive views**: Seven tools name an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) view, which hosts that support MCP Apps render inline. Other clients ignore it and get the same JSON.
 - **`_meta` fields**: ChatGPT [provides](https://developers.openai.com/apps-sdk/reference#_meta-fields-the-client-provides) `_meta` (location, locale, etc.) on tool inputs; Claude doesn't.

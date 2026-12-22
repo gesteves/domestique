@@ -18,6 +18,10 @@ export const METRICS = {
   fitness: { label: 'Fitness', color: 'var(--fitness)' },
   fatigue: { label: 'Fatigue', color: 'var(--fatigue)' },
   form: { label: 'Form', color: 'var(--ink)' },
+  temperature: { label: 'Temperature', color: 'var(--temperature)' },
+  precipitation: { label: 'Precipitation', color: 'var(--precipitation)' },
+  wind: { label: 'Wind', color: 'var(--wind)' },
+  air_quality: { label: 'Air quality', color: 'var(--ink)' },
 } satisfies Record<string, MetricStyle>;
 
 export type MetricName = keyof typeof METRICS;

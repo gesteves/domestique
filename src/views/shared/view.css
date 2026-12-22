@@ -5,8 +5,8 @@
  * transparent page, the host's text, border and radius tokens, and its font.
  * Every host variable has a light-dark() fallback for hosts that send none.
  * The one thing that's ours is the metric colors: power is always violet,
- * heart rate red, speed and pace aqua, cadence amber, fitness blue and
- * fatigue magenta, in every view (validated with the dataviz palette checks
+ * heart rate red, speed and pace aqua, cadence amber, fitness blue, fatigue
+ * magenta, temperature orange, precipitation sky blue and wind olive, in every view (validated with the dataviz palette checks
  * on #ffffff and #30302e; see .claude/rules/views.md).
  */
 
@@ -40,7 +40,18 @@
   --cadence: light-dark(#f2a600, #d28e05);
   --fitness: light-dark(#257de0, #338ced);
   --fatigue: light-dark(#ee7fac, #e24d8b);
+  --temperature: light-dark(#dd6a1f, #d9702b);
+  --precipitation: light-dark(#1493c9, #2193c4);
+  --wind: light-dark(#6f8f1c, #7d9c2e);
   --terrain: light-dark(rgb(31 30 29 / 0.07), rgb(222 220 209 / 0.08));
+
+  /* The US air quality index's own band colors, softened to sit behind a line. */
+  --aqi-good: light-dark(rgb(46 158 79 / 0.2), rgb(70 190 105 / 0.24));
+  --aqi-moderate: light-dark(rgb(240 205 0 / 0.26), rgb(235 205 40 / 0.26));
+  --aqi-sensitive: light-dark(rgb(245 130 20 / 0.28), rgb(245 140 40 / 0.32));
+  --aqi-unhealthy: light-dark(rgb(220 45 40 / 0.24), rgb(235 70 65 / 0.34));
+  --aqi-very-unhealthy: light-dark(rgb(143 63 151 / 0.26), rgb(175 95 185 / 0.38));
+  --aqi-hazardous: light-dark(rgb(126 0 35 / 0.32), rgb(160 30 65 / 0.5));
 
   /* Status, for words that come with an icon: never a series color. */
   --good: light-dark(#0a7d1d, #53c556);
@@ -656,6 +667,72 @@ thead th {
   }
 }
 
+/* Weather: alerts that open to their full text, and panels on one time axis. */
+.weather-alert {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--wash);
+  font-size: var(--text-xs);
+}
+
+.weather-alert summary {
+  cursor: pointer;
+}
+
+.weather-alert .status,
+.weather-alert .until {
+  vertical-align: middle;
+}
+
+.weather-alert .until {
+  margin-left: 8px;
+  color: var(--ink-2);
+}
+
+.weather-alert p {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.storms {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+}
+
+.storms .status,
+.storms span {
+  vertical-align: middle;
+}
+
+.forecast-panels {
+  position: relative;
+  display: grid;
+  gap: 12px;
+}
+
+.forecast-hour {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.forecast-hour strong {
+  font-weight: var(--strong);
+}
+
+.forecast-hour span {
+  color: var(--ink-2);
+}
+
+.forecast-panels .panel-label {
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Phone width: the switcher spans the card in equal columns, one row. The
    chart shows one metric at a time in its own color, so the swatch can go. */
 @container (max-width: 420px) {
@@ -683,4 +760,10 @@ thead th {
   .segmented .short {
     display: inline;
   }
+}
+
+/* Place names don't fit equal columns: let them wrap. */
+.places .segmented {
+  display: inline-flex;
+  width: auto;
 }

@@ -19,6 +19,7 @@ export const VIEWS = {
   'training-load': { title: 'Training load chart' },
   curve: { title: 'Best efforts curve' },
   today: { title: "Today's summary card" },
+  weather: { title: 'Weather forecast' },
 } as const;
 
 export type ViewName = keyof typeof VIEWS;

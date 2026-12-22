@@ -23,7 +23,7 @@ export interface Series {
   values: Array<number | null>;
   /** Points from this index on are drawn dashed (planned, projected). */
   dashedFrom?: number;
-  /** Dashed and neutral: a comparison period, not a second metric. */
+  /** Dashed and neutral: a comparison period or a variant (feels like, gusts), not a second metric. */
   comparison?: boolean;
   /** Fill down to the baseline, faintly, under the line. */
   fill?: boolean;
@@ -316,7 +316,7 @@ function Tooltip({ anchor, width, children }: { anchor: number; width: number; c
   );
 }
 
-function SeriesPath({ series, x, scales, animate }: { series: Series; x: number[]; scales: Scales; animate: boolean }) {
+export function SeriesPath({ series, x, scales, animate }: { series: Series; x: number[]; scales: Scales; animate: boolean }) {
   const defined = (i: number) => series.values[i] != null && Number.isFinite(series.values[i]!);
   const path = (from: number, to: number) =>
     d3line<number>()
@@ -345,7 +345,8 @@ function SeriesPath({ series, x, scales, animate }: { series: Series; x: number[
       <path
         className={`series${animate && !series.comparison ? ' draw-in' : ''}`}
         d={path(0, split ?? last)}
-        pathLength={1}
+        // Only for the draw-in: it rescales dashes too, which would turn a comparison's into a solid line.
+        pathLength={series.comparison ? undefined : 1}
         stroke={color}
         strokeDasharray={series.comparison ? '4 4' : undefined}
         style={series.comparison ? { strokeDashoffset: 0, animation: 'none' } : undefined}

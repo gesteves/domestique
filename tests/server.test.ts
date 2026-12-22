@@ -178,6 +178,7 @@ describe('Server', () => {
         'ui://domestique/training-load.html',
         'ui://domestique/curve.html',
         'ui://domestique/today.html',
+        'ui://domestique/weather.html',
       ]);
     });
 
