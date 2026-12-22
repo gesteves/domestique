@@ -930,13 +930,13 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
 - \`block\`: the purpose of a training block, on its first day.
 - \`plan_change\`: what changed in the plan and why, on the day affected. Needs a \`key\`. If you didn't make the change (TrainerRoad did, say), label the reason as a guess.
 - \`review\`: conclusions from a check-in or a finished week or block. End it with a "Still true" list of what the next session should rely on, each item with its source (the athlete said so, or the data and its date).
-Write without asking first; the workout changes a note describes still need the athlete's yes. Date any numbers and treat them as evidence, not current values: read FTP, zones and fitness from their own tools. There is one note per type and date (per \`key\` for plan_change). If it exists already, it comes back unchanged with status already_existed: read it, since the athlete may have edited it, and call again with \`replace: true\` only to overwrite its title and text, keeping their corrections.`,
+Write without asking first; the workout changes a note describes still need the athlete's yes. Date any numbers and treat them as evidence, not current values: read FTP, zones and fitness from their own tools. There is one note per type and date (per \`key\` for plan_change). If it exists already, it comes back unchanged with status already_existed: read it, since the athlete may have edited it, and call again with \`replace: true\` only to overwrite its title and text, keeping their corrections. To update a note from an earlier session, find it with get_coach_notes and pass back its \`type\`, its \`key\` if it has one, and its \`original_date\` (or \`date\`, when there is no \`original_date\`) with \`replace: true\`; a new key or date makes a second note. A note that was moved stays where it is.`,
         inputSchema: {
           type: z.enum(COACH_NOTE_TYPES).describe('Kind of note'),
-          date: z.string().max(MAX_SHORT).describe('Day the note belongs to (YYYY-MM-DD or relative like "today"); any day of the week for a week note'),
+          date: z.string().max(MAX_SHORT).describe('Day the note belongs to (YYYY-MM-DD or relative like "today"); any day of the week for a week note. To update a note that was moved, its original_date'),
           title: z.string().max(MAX_COACH_NOTE_TITLE).min(1).describe('Short title that says the conclusion: about 30 characters, one idea, no list or date. The calendar cell is narrow, and other tools show only the title'),
           body: z.string().max(MAX_TEXT).min(1).describe('Full text of the note'),
-          key: z.string().max(50).regex(/^[a-z0-9-]+$/, 'Use lowercase letters, digits and "-"').optional().describe('Short name for a plan change, such as "swap-tuesday-ride". Reuse it for the same change (plan_change only, required)'),
+          key: z.string().max(50).regex(/^[a-z0-9-]+$/, 'Use lowercase letters, digits and "-"').optional().describe('Short name for a plan change, such as "swap-tuesday-ride". To update a note, pass the key get_coach_notes returned for it (plan_change only, required)'),
           replace: z.boolean().optional().describe('Overwrite the title and text of the note that already exists'),
         },
         outputSchema: schemas.createCoachNoteOutputSchema,
@@ -947,7 +947,7 @@ Write without asking first; the workout changes a note describes still need the 
       register({
         name: 'get_coach_notes',
         title: 'Get Coach Notes',
-        description: `The full text of the notes the coach (you, in earlier sessions) left on the calendar with create_coach_note: week and block purposes, plan changes and their reasons, and reviews. Read them before coaching, to pick up where the last session left off; \`type: 'review', limit: 1\` gets the latest review. They're the coach's conclusions, not the athlete's words, and their numbers were true on the note's date only: check current values with the other tools. Newest first. Covers the past year through the next 14 days by default. Comments on activities aren't included; get_workout_details has those.`,
+        description: `The full text of the notes the coach (you, in earlier sessions) left on the calendar with create_coach_note: week and block purposes, plan changes and their reasons, and reviews. Read them before coaching, to pick up where the last session left off; \`type: 'review', limit: 1\` gets the latest review. They're the coach's conclusions, not the athlete's words, and their numbers were true on the note's date only: check current values with the other tools. To update one, call create_coach_note with \`replace: true\` and the same \`type\`, \`key\` and \`original_date\` (\`date\` if there is none). Newest first. Covers the past year through the next 14 days by default. Comments on activities aren't included; get_workout_details has those.`,
         inputSchema: {
           type: z.enum(COACH_NOTE_TYPES).optional().describe('Only this kind of note'),
           start_date: z.string().max(MAX_SHORT).optional().describe('Earliest date (YYYY-MM-DD or relative, e.g. "3 months ago"). Defaults to a year back'),

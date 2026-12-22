@@ -3,7 +3,7 @@ import type { IntervalsClient, IntervalsNote } from '../clients/intervals.js';
 import { ApiError, CoachAccessError, ToolInputError } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
 import { mondayOf, type CALENDAR_COLORS } from '../utils/calendar-events.js';
-import { coachNoteId, coachNoteType, type CoachNoteType } from '../utils/coach-notes.js';
+import { coachNoteId, parseCoachNoteId, type CoachNoteType } from '../utils/coach-notes.js';
 import { addDaysToYMD, assertRangeWithin, getTodayInTimezone, parseDateStringInTimezone, RANGE_LIMITS } from '../utils/tz.js';
 import { DOMESTIQUE_TAG } from '../utils/workout-utils.js';
 import { assertOwnActivity } from './planning.js';
@@ -46,8 +46,10 @@ export interface GetCoachNotesInput {
 export interface CoachNote {
   id: string;
   type?: CoachNoteType;
+  key?: string;
   title: string;
   date: string;
+  original_date?: string;
   end_date?: string;
   body?: string;
   intervals_icu_url: string;
@@ -196,12 +198,16 @@ export class CoachTools {
     return { notes: matches.slice(0, input.limit ?? DEFAULT_LIMIT), total_matches: matches.length };
   }
 
+  /** A note with what createCoachNote needs to find it again: its type, key and original date. */
   private toCoachNote(note: IntervalsNote): CoachNote {
+    const written = parseCoachNoteId(note.external_id, this.athleteId);
     return {
       id: note.id,
-      type: coachNoteType(note.external_id, this.athleteId),
+      type: written?.type,
+      key: written?.key,
       title: note.name,
       date: note.start_date,
+      original_date: written?.date !== note.start_date ? written?.date : undefined,
       end_date: note.end_date !== note.start_date ? note.end_date : undefined,
       body: note.description,
       intervals_icu_url: `https://intervals.icu/calendar/${note.start_date}`,

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import { IntervalsClient } from '../../src/clients/intervals.js';
 import { CoachAccessError } from '../../src/errors/index.js';
-import { CoachTools } from '../../src/tools/coach.js';
+import { CoachTools, type CoachNote } from '../../src/tools/coach.js';
 import { ToolRegistry } from '../../src/tools/index.js';
 
 const ATHLETE = 'i1';
@@ -277,6 +277,52 @@ describe('CoachTools', () => {
       const { notes } = await tools.getCoachNotes({ query: 'Week 2' });
       expect(notes).toHaveLength(1);
       expect(notes[0].type).toBeUndefined();
+    });
+  });
+
+  describe('updating a note from an earlier session', () => {
+    const change = { type: 'plan_change' as const, date: '2026-12-15', key: 'swap-tuesday-ride', title: 'Easier Tuesday', body: 'Legs were heavy.' };
+    /** Replace a note knowing only what a tool returned for it. */
+    const replace = (note: CoachNote) =>
+      tools.createCoachNote({ type: note.type!, key: note.key, date: note.original_date ?? note.date, title: 'Revised', body: 'New reason.', replace: true });
+
+    it('replaces a plan change using only what get_coach_notes returned', async () => {
+      await tools.createCoachNote(change);
+      const { notes: [note] } = await tools.getCoachNotes({ type: 'plan_change' });
+      expect(note).toMatchObject({ key: 'swap-tuesday-ride', date: '2026-12-15' });
+      expect(note.original_date).toBeUndefined();
+
+      expect(await replace(note)).toMatchObject({ status: 'replaced', id: note.id, key: 'swap-tuesday-ride' });
+      expect(state.events).toHaveLength(1);
+      expect(state.events[0]).toMatchObject({ name: 'Revised', description: 'New reason.' });
+    });
+
+    it.each([
+      ['plan change', change],
+      ['review', { ...review, date: '2026-12-15' }],
+      ['week note', { ...review, type: 'week' as const, date: '2026-12-14' }],
+    ])('replaces a %s the athlete moved, leaving it where they put it', async (_kind, input) => {
+      const { date: written } = await tools.createCoachNote(input);
+      state.events[0].start_date_local = '2026-12-21T00:00:00';
+      state.events[0].end_date_local = '2026-12-22T00:00:00';
+
+      const { notes: [note] } = await tools.getCoachNotes({});
+      expect(note).toMatchObject({ date: '2026-12-21', original_date: written });
+
+      expect(await replace(note)).toMatchObject({ status: 'replaced', id: note.id, date: '2026-12-21', original_date: written });
+      expect(state.events).toHaveLength(1);
+      expect(state.events[0]).toMatchObject({ description: 'New reason.', start_date_local: '2026-12-21T00:00:00' });
+    });
+
+    it('returns the key and original date from create_coach_note too', async () => {
+      expect(await tools.createCoachNote(change)).toMatchObject({ status: 'created', key: 'swap-tuesday-ride', original_date: undefined });
+      state.events[0].start_date_local = '2026-12-17T00:00:00';
+      state.events[0].end_date_local = '2026-12-18T00:00:00';
+
+      const existing = await tools.createCoachNote(change);
+      expect(existing).toMatchObject({ status: 'already_existed', key: 'swap-tuesday-ride', date: '2026-12-17', original_date: '2026-12-15' });
+      expect((await replace(existing)).status).toBe('replaced');
+      expect(state.events).toHaveLength(1);
     });
   });
 
