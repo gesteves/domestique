@@ -6,7 +6,8 @@ import { NextResponse, type NextRequest } from 'next/server.js';
  * nonce on its own scripts, so only those run: an injected script has no
  * nonce. Everything the pages load is self-hosted (Web Awesome and its
  * icons are bundled, the font comes from next/font), so nothing else is
- * allowed. Styles stay inline-friendly: Web Awesome and React set style
+ * allowed. Web Awesome's icons are data URIs that it loads with `fetch`, so
+ * `connect-src` needs `data:`. Styles stay inline-friendly: Web Awesome and React set style
  * attributes, and a nonce would make browsers ignore `'unsafe-inline'`.
  */
 export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV === 'development'): string {
@@ -17,7 +18,7 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' data:",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

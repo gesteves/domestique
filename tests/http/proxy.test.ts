@@ -56,6 +56,10 @@ describe('proxy', () => {
     expect(second.headers.get('content-security-policy')).not.toBe(policy);
   });
 
+  it('lets Web Awesome fetch its data URI icons, and nothing else off this origin', () => {
+    expect(contentSecurityPolicy('abc', false).split('; ')).toContain("connect-src 'self' data:");
+  });
+
   it('allows only nonce-bearing scripts and nothing from other origins', () => {
     const policy = contentSecurityPolicy('abc', false);
     expect(policy).toContain("script-src 'self' 'nonce-abc' 'strict-dynamic'");
