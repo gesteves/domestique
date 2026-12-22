@@ -1441,6 +1441,81 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('authors', () => {
+    const respond = (body: unknown) => mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(body) });
+    const note = (id: number, created_by_id?: string, extra: object = {}) => ({
+      id,
+      category: 'NOTE',
+      name: `Note ${id}`,
+      description: `Text ${id}`,
+      start_date_local: '2025-05-10T00:00:00',
+      end_date_local: '2025-05-11T00:00:00',
+      created_by_id,
+      ...extra,
+    });
+    const day = '2025-05-10';
+
+    it("tells the coach's notes from the athlete's and anyone else's", async () => {
+      client.setCoachIdGetter(async () => 'i999');
+      respond([note(1, 'i12345'), note(2, 'i999'), note(3, 'i777'), note(4)]);
+
+      const result = await client.getAnnotations(day, day);
+
+      expect(result.map((a) => a.written_by)).toEqual(['athlete', 'coach', 'other', undefined]);
+      // The coach's come with their title only.
+      expect(result.map((a) => a.description)).toEqual(['Text 1', undefined, 'Text 3', 'Text 4']);
+      expect(result[1].name).toBe('Note 2');
+    });
+
+    it("never labels a coach's note as the athlete's when the coach can't be looked up", async () => {
+      client.setCoachIdGetter(async () => {
+        throw new Error('revoked');
+      });
+      respond([note(1, 'i999')]);
+
+      expect((await client.getAnnotations(day, day))[0].written_by).toBe('other');
+    });
+
+    it("doesn't look up the coach when every note is the athlete's", async () => {
+      const getter = vi.fn(async () => 'i999');
+      client.setCoachIdGetter(getter);
+      respond([note(1, 'i12345')]);
+
+      await client.getAnnotations(day, day);
+      expect(getter).not.toHaveBeenCalled();
+    });
+
+    it('shows a note for the week on every day of it', async () => {
+      // Monday, May 5: Intervals.icu dates it that day alone.
+      const week = note(1, 'i12345', { for_week: true, start_date_local: '2025-05-05T00:00:00', end_date_local: '2025-05-06T00:00:00' });
+      respond([week]);
+      expect(await client.getAnnotations('2025-05-11', '2025-05-11')).toMatchObject([{ start_date: '2025-05-05', end_date: '2025-05-11' }]);
+      respond([week]);
+      expect(await client.getAnnotations('2025-05-12', '2025-05-12')).toEqual([]);
+    });
+
+    it('labels activity comments, with their text whoever wrote them', async () => {
+      client.setCoachIdGetter(async () => 'i999');
+      const comment = (id: number, athlete_id: string, name: string) => ({
+        id, athlete_id, name, created: `2025-05-10T0${id}:00:00Z`, type: 'TEXT', content: `Comment ${id}`, deleted: null,
+      });
+      respond([comment(1, 'i12345', 'Athlete'), { ...comment(2, 'i999', 'Coach'), deleted: '2025-05-10T03:00:00Z' }, comment(3, 'i999', 'Coach')]);
+
+      expect((await client.getActivityNotes('i1')).notes).toMatchObject([
+        { id: '1', author: 'Athlete', athlete_id: 'i12345', written_by: 'athlete', content: 'Comment 1' },
+        { id: '3', author: 'Coach', athlete_id: 'i999', written_by: 'coach', content: 'Comment 3' },
+      ]);
+    });
+
+    it('looks up whose key it has once', async () => {
+      respond({ id: 'i999', name: 'Coach' });
+      expect(await client.getKeyOwnerId()).toBe('i999');
+      expect(await client.getKeyOwnerId()).toBe('i999');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0][0]).toBe('https://intervals.icu/api/v1/athlete/0');
+    });
+  });
+
   describe('getAnnotations', () => {
     const rangeStart = '2025-05-10';
     const rangeEnd = '2025-05-10';

@@ -568,6 +568,8 @@ function signInMode(
         whoop: whoopLinked && config.whoop ? { ...config.whoop, tokenScope: scope } : null,
         trainerroad: saved.trainerroadCalendarUrl ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope } : null,
         garmin: saved.garminApiKey ? { apiKey: saved.garminApiKey, tokenScope: scope } : null,
+        // The coach account coaches the owner alone.
+        coach: principal.isOwner && config.intervalsCoachApiKey ? { apiKey: config.intervalsCoachApiKey } : null,
         settings: {
           routines: new RoutineManager({
             routines,
@@ -655,6 +657,7 @@ function singleUserMode(config: Config, single: NonNullable<Config['single']>): 
         trainerroad: single.trainerRoad ? { calendarUrl: single.trainerRoad.calendarUrl } : null,
         // The owner's cached Garmin token lives under the original, unscoped key.
         garmin: single.garmin ? { apiKey: single.garmin.apiKey } : null,
+        coach: config.intervalsCoachApiKey ? { apiKey: config.intervalsCoachApiKey } : null,
       };
     },
 

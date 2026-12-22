@@ -4,6 +4,7 @@ import type {
   PlannedWorkout,
   Annotation,
   AnnotationCategory,
+  NoteAuthor,
   TrainingAvailability,
   IntervalsConfig,
   DailyTrainingLoad,
@@ -114,6 +115,7 @@ import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js
 import { formatRecordedCadence } from '../utils/recorded-cadence.js';
 import { formatAveragePace, intervalProgression } from '../utils/interval-progression.js';
 import { lastDayOfEvent } from '../utils/event-dates.js';
+import { mondayOf } from '../utils/calendar-events.js';
 import { subDays, format, parseISO } from 'date-fns';
 import { fromZonedTime } from 'date-fns-tz';
 
@@ -733,6 +735,9 @@ function customFieldValues(
 interface IntervalsEvent {
   id: number;
   uid?: string;
+  /** The athlete ID of whoever created it, kept when someone else edits it. */
+  created_by_id?: string | number | null;
+  for_week?: boolean | null;
   load_target?: number | null;
   time_target?: number | null;
   distance_target?: number | null;
@@ -1129,6 +1134,9 @@ export class IntervalsClient {
   // athlete's ToolRegistry is cached), so values expire after ATHLETE_SETTINGS_TTL_MS
   // so edits in Intervals.icu (new FTP, zones, timezone, units, weather
   // locations) are picked up without a restart.
+  /** The coach account's athlete ID, when Domestique has one for this athlete. */
+  private coachIdGetter: (() => Promise<string>) | null = null;
+
   private fetchTimezone = this.buildTimezoneCache();
   private buildTimezoneCache() {
     return memoize(async () => {
@@ -1200,6 +1208,51 @@ export class IntervalsClient {
       const credentials = Buffer.from(`API_KEY:${config.apiKey}`).toString('base64');
       this.authHeader = `Basic ${credentials}`;
     }
+  }
+
+  /**
+   * The athlete ID of the account the credentials belong to, which isn't
+   * `config.athleteId` for a coach's key. Cached for good: a key never changes
+   * accounts.
+   */
+  getKeyOwnerId = memoize(async (): Promise<string> => {
+    logApiCall('Intervals', '/athlete/0');
+    const owner = await httpRequestJson<{ id?: string | number }>({
+      url: `${INTERVALS_API_BASE}/athlete/0`,
+      headers: { Authorization: this.authHeader, Accept: 'application/json' },
+      context: { operation: 'look up the account of an API key' },
+      ...intervalsHttpErrorBuilders,
+    });
+    if (!owner?.id) throw new Error("Intervals.icu didn't say whose API key this is");
+    return normalizeAthleteId(owner.id);
+  });
+
+  /** Tell the client how to recognize the notes and comments Domestique's coach account wrote. */
+  setCoachIdGetter(getter: () => Promise<string>): void {
+    this.coachIdGetter = getter;
+  }
+
+  /**
+   * Who wrote each of these entries, by their author's athlete ID. When the
+   * coach's ID can't be read, the coach's entries come back as `other`: never
+   * as the athlete's.
+   */
+  private async resolveAuthors(ids: Array<string | number | null | undefined>): Promise<Array<NoteAuthor | undefined>> {
+    const athleteId = normalizeAthleteId(this.config.athleteId);
+    const authors = ids.map((id) => (id === undefined || id === null ? undefined : normalizeAthleteId(id)));
+    let coachId: string | null = null;
+    if (this.coachIdGetter && authors.some((id) => id !== undefined && id !== athleteId)) {
+      try {
+        coachId = await this.coachIdGetter();
+      } catch (error) {
+        logWarn('Intervals', "Couldn't look up the coach account, so its notes are labeled as someone else's", error);
+      }
+    }
+    return authors.map((id) => {
+      if (id === undefined) return undefined;
+      if (id === athleteId) return 'athlete';
+      return id === coachId ? 'coach' : 'other';
+    });
   }
 
   /**
@@ -2131,10 +2184,14 @@ export class IntervalsClient {
     );
 
     // Filter out deleted messages, normalize, and sort chronologically (oldest first)
-    const notes: WorkoutNote[] = (messages || [])
-      .filter((m) => m.deleted === null)
-      .map((m) => ({
+    const kept = (messages || []).filter((m) => m.deleted === null);
+    const authors = await this.resolveAuthors(kept.map((m) => m.athlete_id));
+    const notes: WorkoutNote[] = kept
+      .map((m, i) => ({
+        id: String(m.id),
         author: m.name,
+        athlete_id: m.athlete_id,
+        written_by: authors[i],
         created: m.created,
         type: m.type,
         content: m.content,
@@ -2494,14 +2551,14 @@ export class IntervalsClient {
       category: ANNOTATION_API_CATEGORIES.join(','),
     });
 
-    return events
-      .filter((e) => {
-        const start = e.start_date_local?.slice(0, 10);
-        if (!start) return false;
-        const end = lastDayOfEvent(e.start_date_local, e.end_date_local);
-        return start <= rangeEnd && end >= rangeStart;
-      })
-      .map((e) => this.normalizeAnnotation(e))
+    const overlapping = events.filter((e) => {
+      const start = e.start_date_local?.slice(0, 10);
+      if (!start) return false;
+      return start <= rangeEnd && this.lastDayOfAnnotation(e) >= rangeStart;
+    });
+    const authors = await this.resolveAuthors(overlapping.map((e) => e.created_by_id));
+    return overlapping
+      .map((e, i) => this.normalizeAnnotation(e, authors[i]))
       .filter((a): a is Annotation => a !== null);
   }
 
@@ -2577,13 +2634,24 @@ export class IntervalsClient {
     };
   }
 
-  private normalizeAnnotation(event: IntervalsEvent): Annotation | null {
+  /**
+   * The last day an annotation covers. Intervals.icu gives a note for the
+   * whole week the dates of its first day alone, so it runs to that Sunday.
+   */
+  private lastDayOfAnnotation(event: IntervalsEvent): string {
+    const lastDay = lastDayOfEvent(event.start_date_local, event.end_date_local);
+    if (!event.for_week) return lastDay;
+    const sunday = addDaysToYMD(mondayOf(event.start_date_local.slice(0, 10)), 6);
+    return sunday > lastDay ? sunday : lastDay;
+  }
+
+  private normalizeAnnotation(event: IntervalsEvent, writtenBy: NoteAuthor | undefined): Annotation | null {
     const apiCategory = event.category as AnnotationApiCategory | undefined;
     if (!apiCategory || !ANNOTATION_CATEGORY_MAP[apiCategory]) {
       return null;
     }
     const start = event.start_date_local.slice(0, 10);
-    const lastDay = lastDayOfEvent(event.start_date_local, event.end_date_local);
+    const lastDay = this.lastDayOfAnnotation(event);
     const availability = event.training_availability
       ? TRAINING_AVAILABILITY_MAP[event.training_availability]
       : undefined;
@@ -2593,10 +2661,13 @@ export class IntervalsClient {
       id: String(event.id),
       category: ANNOTATION_CATEGORY_MAP[apiCategory],
       name: event.name,
-      description: event.description,
+      // The coach's notes are long and many: a year's review would carry
+      // dozens, so these come with their title only.
+      description: writtenBy === 'coach' ? undefined : event.description,
       start_date: start,
       end_date: lastDay !== start ? lastDay : undefined,
       training_availability: availability,
+      written_by: writtenBy,
     };
   }
 

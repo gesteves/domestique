@@ -89,6 +89,7 @@ const ENV = {
   INTERVALS_WEBHOOK_SECRET: 'hook-secret',
   WHOOP_CLIENT_ID: 'whoop-client',
   WHOOP_CLIENT_SECRET: 'whoop-secret',
+  INTERVALS_COACH_API_KEY: 'coach-key',
 };
 /** Retired variables: set, to show nothing reads them any more. */
 const RETIRED_ENV = {
@@ -178,13 +179,13 @@ describe('per-athlete integrations', () => {
       expect(registryConfigs.at(-1)!.whoop).toMatchObject({ clientId: 'whoop-client', tokenScope: userId });
     });
 
-    it("gives a friend none of the owner's TrainerRoad or Whoop", async () => {
+    it("gives a friend none of the owner's TrainerRoad, Whoop or coach", async () => {
       const { userId } = await signInFriend();
       await app.web.routines.create(userId, { name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: true, url: FRIEND_ROUTINE, token: 'friend-token' });
 
       await resolveTarget(userId);
 
-      expect(registryConfigs.at(-1)).toMatchObject({ trainerroad: null, garmin: null, whoop: null });
+      expect(registryConfigs.at(-1)).toMatchObject({ trainerroad: null, garmin: null, whoop: null, coach: null });
     });
 
     it('has no tools for the owner before they sign in, whatever the environment says', async () => {
@@ -202,6 +203,7 @@ describe('per-athlete integrations', () => {
         intervals: { athleteId: 'i1', accessToken: 'icu-i1' },
         trainerroad: null,
         whoop: null,
+        coach: { apiKey: 'coach-key' },
       });
 
       await app.web.settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/saved');

@@ -84,6 +84,7 @@ describe('auth/middleware', () => {
     'GARMIN_PERSONAL_API_KEY',
     'WORKOUT_ANALYSIS_ROUTINE_URL',
     'WORKOUT_ANALYSIS_ROUTINE_TOKEN',
+    'INTERVALS_COACH_API_KEY',
     'PORT',
   ];
 
