@@ -12,6 +12,8 @@ export function CopyField({ value, label, copyLabel = 'Copy' }: { value: string;
   const ref = useWaEvents<HTMLElement>({
     'wa-copy': () => toast('Copied.'),
     'wa-error': (event) => {
+      // The button's own icons send this event too, when they can't load.
+      if (event.composedPath()[0] !== event.currentTarget) return;
       const input = (event.currentTarget as HTMLElement).closest('wa-input') as (HTMLElement & { select(): void }) | null;
       input?.select();
       toast('Selected. Press Command-C or Control-C to copy.', 'neutral');
