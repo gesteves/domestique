@@ -2,7 +2,7 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { IntervalsClient, IntervalsNote } from '../clients/intervals.js';
 import { ApiError, CoachAccessError, ToolInputError } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
-import { mondayOf } from '../utils/calendar-events.js';
+import { mondayOf, type CALENDAR_COLORS } from '../utils/calendar-events.js';
 import { coachNoteId, coachNoteType, type CoachNoteType } from '../utils/coach-notes.js';
 import { addDaysToYMD, assertRangeWithin, getTodayInTimezone, parseDateStringInTimezone, RANGE_LIMITS } from '../utils/tz.js';
 import { DOMESTIQUE_TAG } from '../utils/workout-utils.js';
@@ -17,6 +17,8 @@ const NOTE_SEARCH_MARGIN_DAYS = 365;
 const DEFAULT_LOOKBACK_DAYS = 365;
 const DEFAULT_LOOKAHEAD_DAYS = 14;
 const DEFAULT_LIMIT = 20;
+/** Sets the coach's notes apart on the calendar, since the web app doesn't say who wrote a note. */
+const NOTE_COLOR: (typeof CALENDAR_COLORS)[number] = 'blue';
 
 export interface PostCoachCommentInput {
   activity_id: string;
@@ -135,7 +137,7 @@ export class CoachTools {
     if (existing && !input.replace) return { status: 'already_existed', ...this.toCoachNote(existing) };
 
     if (existing) {
-      // Only the text, so a note the athlete moved stays where they put it.
+      // Only the text, so a note the athlete moved or recolored stays that way.
       await this.asCoach('the note was not changed', () => this.coach.updateEvent(existing.id, { name: title, description: body }));
       return { status: 'replaced', ...this.toCoachNote({ ...existing, name: title, description: body }) };
     }
@@ -149,6 +151,7 @@ export class CoachTools {
         external_id: externalId,
         // For people: the web app doesn't say who wrote a note.
         tags: [DOMESTIQUE_TAG],
+        color: NOTE_COLOR,
         ...(input.type === 'week' ? { for_week: true } : {}),
       })
     );
