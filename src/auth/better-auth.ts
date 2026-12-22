@@ -27,7 +27,7 @@ export const AUTH_BASE_PATH = '/api/auth';
 export const INTERVALS_SCOPES = 'ACTIVITY:WRITE,WELLNESS:WRITE,CALENDAR:WRITE,SETTINGS:WRITE,CHATS:WRITE';
 
 export interface AuthOptions {
-  /** Public origin of the app, e.g. `https://domestiquemcp.com`. */
+  /** Public origin of the app, e.g. `https://domestiqueai.com`. */
   baseUrl: string;
   /** Signs sessions and encrypts stored tokens and signing keys. */
   secret: string;

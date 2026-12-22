@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PRODUCTION_URL: ${{ secrets.PRODUCTION_URL || 'https://domestiquemcp.com' }}
+  PRODUCTION_URL: ${{ secrets.PRODUCTION_URL || 'https://domestiqueai.com' }}
   # FLY_API_TOKEN is deliberately NOT set at workflow level: it would be
   # visible to the test job, where `npm ci` runs third-party install scripts.
   # Only the deploy step receives it.
