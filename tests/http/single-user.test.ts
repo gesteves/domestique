@@ -79,7 +79,7 @@ describe('single-user mode', () => {
     for (const key of ['INTERVALS_CLIENT_ID', 'INTERVALS_CLIENT_SECRET', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'DATABASE_PATH', 'INTERVALS_WEBHOOK_SECRET']) {
       delete process.env[key];
     }
-    Object.assign(process.env, SINGLE_USER_ENV);
+    Object.assign(process.env, SINGLE_USER_ENV, { INTERVALS_COACH_API_KEY: 'coach-key' });
     app = createApp();
     appFetch = createAppFetch(app);
   });
@@ -136,6 +136,7 @@ describe('single-user mode', () => {
           trainerroad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
           // The owner's Garmin token lives under the original, unscoped key.
           garmin: { apiKey: 'garmin-key' },
+          coach: { apiKey: 'coach-key' },
         })
       );
       // No database, so no routine or settings tools.

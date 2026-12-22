@@ -129,6 +129,9 @@ export function getConfig() {
       .filter((h) => h.length > 0),
     /** The owner's Intervals.icu athlete ID: always allowed to sign in, and the admin. */
     ownerAthleteId: process.env.INTERVALS_ATHLETE_ID!,
+    // The coach's own Intervals.icu account (both modes, the owner only). Its
+    // key says which notes and comments the coach wrote.
+    intervalsCoachApiKey: process.env.INTERVALS_COACH_API_KEY || null,
     // Whoop's OAuth app. In sign-in mode each athlete links their own account
     // on /settings; in single-user mode the owner runs `npm run whoop:auth`.
     // The tokens live in Redis.

@@ -145,6 +145,9 @@ For the workout analysis routine (single-user mode; needs Whoop and Redis; in si
 For the Intervals.icu webhook (sign-in mode only; needs Redis):
 - `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's tasks for uploads (those that wait for Whoop Strain, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access.
 
+For an AI coach with its own Intervals.icu account (optional, for the owner only):
+- `INTERVALS_COACH_API_KEY` - The API key of a separate Intervals.icu account that you've accepted as your coach. Tools then label the notes and comments it wrote as the coach's, so they aren't mistaken for yours.
+
 For weather forecasts (optional):
 - `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.
 

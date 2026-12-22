@@ -482,6 +482,12 @@ export interface PlannedWorkoutCopy {
   description?: string;
 }
 
+/**
+ * Who wrote a calendar note or activity comment: the athlete, Domestique's
+ * coach account, or someone else (another coach, a follower).
+ */
+export type NoteAuthor = 'athlete' | 'coach' | 'other';
+
 export type AnnotationCategory =
   | 'Sick'
   | 'Injured'
@@ -507,6 +513,8 @@ export interface Annotation {
   end_date?: string;
   /** Training availability flag set on the annotation (Normal / Limited / Unavailable) */
   training_availability?: TrainingAvailability;
+  /** Who created it, for Intervals.icu entries. The coach's come without their description. */
+  written_by?: NoteAuthor;
 }
 
 export type TrainingPhaseName =
@@ -1356,7 +1364,12 @@ export interface WorkoutIntervalsResponse {
 
 // Workout note/message from the athlete
 export interface WorkoutNote {
+  id: string;
+  /** The author's name */
   author: string;
+  /** The author's Intervals.icu athlete ID */
+  athlete_id?: string;
+  written_by?: NoteAuthor;
   created: string;
   type: string;
   content: string;

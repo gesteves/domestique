@@ -81,13 +81,16 @@ const HeatZoneZ = z.object({
 // Workout intervals & notes (used inside workouts)
 // ============================================
 
+const writtenByField = z.enum(['athlete', 'coach', 'other']).optional().describe("Who wrote it. athlete is the user's own words; coach is Domestique's AI coach, whose conclusions are not the athlete's words; other is anyone else, such as a human coach. Absent when unknown");
+
 const WorkoutNoteZ = z.object({
   id: z.string().optional().describe('Unique identifier of the note'),
-  athlete_id: z.string().optional().describe('Intervals.icu athlete ID who wrote the note'),
-  name: z.string().optional().describe('Name of the athlete who wrote the note'),
+  athlete_id: z.string().optional().describe('Intervals.icu athlete ID of whoever wrote the note'),
+  author: z.string().optional().describe('Name of whoever wrote the note'),
+  written_by: writtenByField,
   created: z.string().optional().describe('Timestamp when the note was created'),
   type: z.string().optional().describe('Note type (typically TEXT)'),
-  content: z.string().optional().describe('The actual note content written by the athlete'),
+  content: z.string().optional().describe('The text of the note; see written_by for whose words they are'),
   attachment_url: z.string().optional().describe('URL to an attached file (if any)'),
   attachment_mime_type: z.string().optional().describe('MIME type of the attachment (e.g., image/jpeg)'),
 }).passthrough();
@@ -638,10 +641,11 @@ const AnnotationZ = z.object({
   id: z.string().optional().describe('Unique annotation identifier. For Intervals.icu annotations this is the event ID that update_calendar_event / delete_calendar_event accept, whoever created it. TrainerRoad annotations can only be changed in TrainerRoad'),
   category: z.enum(['Sick', 'Injured', 'Holiday', 'Note', 'SeasonStart', 'TrainingPhaseStart']).describe('Annotation category, from Intervals.icu or TrainerRoad. Sick and Injured explain training gaps; Holiday marks vacation; Note is a freeform calendar note; SeasonStart anchors the start of a training season; TrainingPhaseStart marks the day a TrainerRoad training phase (Base, Build, Specialty, Recovery Week) begins'),
   name: z.string().optional().describe('Annotation title'),
-  description: z.string().optional().describe('Annotation body / details'),
+  description: z.string().optional().describe("Annotation body / details. Left out of the coach's notes, which only show their title here"),
   start_date: z.string().describe('Local start date'),
   end_date: z.string().optional().describe('Local end date (inclusive); absent for single-day annotations'),
   training_availability: z.enum(['Normal', 'Limited', 'Unavailable']).optional().describe('Training availability set on the annotation. Limited means the athlete can train in a reduced capacity; Unavailable means no training is possible'),
+  written_by: writtenByField,
 }).passthrough();
 
 const annotationsField = z.array(AnnotationZ).optional().describe('Non-workout calendar annotations (sickness, injury, holiday, freeform note, season start, training-phase boundary) whose date span overlaps the queried range. Use these to interpret training-volume changes, to know when the athlete is unavailable to train, to anchor the current training season, and to spot when a new TrainerRoad training phase begins');

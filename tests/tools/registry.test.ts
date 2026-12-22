@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolRegistry } from '../../src/tools/index.js';
+import { IntervalsClient } from '../../src/clients/intervals.js';
 
 // Mock all clients
 vi.mock('../../src/clients/intervals.js', () => ({
@@ -14,6 +15,8 @@ vi.mock('../../src/clients/intervals.js', () => ({
       getActivityIntervals: vi.fn().mockResolvedValue({ activity_id: 'test', intervals: [], groups: [] }),
       getSportSettingsForSport: vi.fn().mockResolvedValue({ sport: 'cycling', settings: {} }),
       getUnitPreferences: vi.fn().mockResolvedValue({ system: 'metric', weight: 'kg', temperature: 'celsius' }),
+      setCoachIdGetter: vi.fn(),
+      getKeyOwnerId: vi.fn().mockResolvedValue('i999'),
     };
   }),
 }));
@@ -98,6 +101,16 @@ describe('ToolRegistry', () => {
 
       expect(registryWithoutTr).toBeDefined();
     });
+  });
+
+  it("recognizes the coach by its own key's account", async () => {
+    vi.mocked(IntervalsClient).mockClear();
+    new ToolRegistry({ ...fullConfig, coach: { apiKey: 'coach-key' } });
+
+    const [athlete, coach] = vi.mocked(IntervalsClient).mock.results.map((r) => r.value);
+    expect(vi.mocked(IntervalsClient).mock.calls[1][0]).toEqual({ athleteId: 'test', apiKey: 'coach-key' });
+    expect(await athlete.setCoachIdGetter.mock.calls[0][0]()).toBe('i999');
+    expect(coach.getKeyOwnerId).toHaveBeenCalledOnce();
   });
 
   describe('registerTools', () => {
