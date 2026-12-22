@@ -1495,6 +1495,34 @@ export const addActivityCommentOutputSchema = {
   intervals_icu_url: z.string().describe('URL to view the activity in Intervals.icu'),
 } as const;
 
+const CoachNoteFields = {
+  id: z.string().describe('Intervals.icu event ID'),
+  type: z.enum(['week', 'block', 'plan_change', 'review']).optional().describe("Kind of note; absent for one the coach's account wrote outside these tools"),
+  title: z.string().describe('Title'),
+  date: z.string().describe('Day the note is on; the Monday for a week note'),
+  end_date: z.string().optional().describe('Last day, inclusive; absent for single-day notes'),
+  body: z.string().optional().describe('Full text of the note, as it stands on the calendar. The athlete may have edited it'),
+  intervals_icu_url: z.string().describe('URL to view the note on the Intervals.icu calendar'),
+};
+
+export const postCoachCommentOutputSchema = {
+  status: z.enum(['posted', 'already_existed']).describe('already_existed: the coach had commented on this activity before, and nothing was posted'),
+  activity_id: z.string().describe('Intervals.icu activity ID'),
+  comment_id: z.string().optional().describe('ID of the comment'),
+  comment: z.string().describe("Text of the comment on the activity: the existing one's when status is already_existed"),
+  intervals_icu_url: z.string().describe('URL to view the activity in Intervals.icu'),
+} as const;
+
+export const createCoachNoteOutputSchema = {
+  status: z.enum(['created', 'already_existed', 'replaced']).describe('already_existed: the note was there from an earlier run, and is returned unchanged'),
+  ...CoachNoteFields,
+} as const;
+
+export const getCoachNotesOutputSchema = {
+  notes: z.array(z.object(CoachNoteFields)).describe("The coach's notes, newest first"),
+  total_matches: z.number().describe('How many notes matched, including any past the limit'),
+} as const;
+
 export const logActivityOutputSchema = {
   activity_id: z.string().describe('Intervals.icu ID of the new activity'),
   start_time: z.string().describe('Start date and time of the activity'),

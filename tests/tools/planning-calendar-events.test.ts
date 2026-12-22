@@ -146,6 +146,25 @@ describe('PlanningTools calendar event lifecycle', () => {
   });
 
   describe('updateCalendarEvent', () => {
+    it("keeps the tag on the coach's notes, which marks them as the coach's", async () => {
+      const event = {
+        id: 301,
+        uid: 'uid-301',
+        name: 'Review',
+        start_date_local: '2024-12-16T00:00:00',
+        type: 'Note',
+        category: 'NOTE',
+        tags: ['domestique'],
+        external_id: 'domestique-coach:i1:review:2024-12-16',
+      };
+      vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue(event);
+      vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(event);
+
+      await tools.updateCalendarEvent({ event_id: '301', description: 'Corrected' });
+
+      expect(vi.mocked(mockIntervalsClient.updateEvent).mock.calls[0][1]).toEqual({ description: 'Corrected' });
+    });
+
     it('updates name and description on a Domestique-tagged annotation', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 300,

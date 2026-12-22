@@ -113,6 +113,24 @@ describe('ToolRegistry', () => {
     expect(coach.getKeyOwnerId).toHaveBeenCalledOnce();
   });
 
+  it('registers the coach tools, and names them in other tools, only with a coach', () => {
+    const describeAll = (registry: ToolRegistry) => {
+      const tools = new Map<string, string>();
+      registry.registerTools({ registerTool: vi.fn((name: string, config: { description: string }) => tools.set(name, config.description)) } as any);
+      return tools;
+    };
+    const coachTools = ['post_coach_comment', 'create_coach_note', 'get_coach_notes'];
+
+    const withCoach = describeAll(new ToolRegistry({ ...fullConfig, coach: { apiKey: 'coach-key' } }));
+    expect([...withCoach.keys()]).toEqual(expect.arrayContaining(coachTools));
+    expect(withCoach.size).toBe(32);
+    expect(withCoach.get('create_calendar_event')).toContain('create_coach_note');
+
+    const without = describeAll(new ToolRegistry({ ...fullConfig, coach: null }));
+    expect(without.size).toBe(29);
+    for (const description of without.values()) expect(description).not.toMatch(/coach_note|coach_comment/);
+  });
+
   describe('registerTools', () => {
     it('should register tools with mock server', () => {
       const registeredTools: string[] = [];

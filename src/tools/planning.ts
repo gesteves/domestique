@@ -14,6 +14,7 @@ import {
   type LogActivitySport,
 } from '../utils/activity-input.js';
 import { DOMESTIQUE_TAG, fetchAndMergePlannedWorkouts, mirroredTrainerRoadUid, sportToActivityType } from '../utils/workout-utils.js';
+import { isCoachNoteId } from '../utils/coach-notes.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { eventEndForLastDay, lastDayOfEvent } from '../utils/event-dates.js';
 import { mergeRaces } from '../utils/race-utils.js';
@@ -178,7 +179,7 @@ function resolveScheduledFor(scheduledFor: string, startTime: string | undefined
  * Refuse to change an activity that isn't the athlete's own: their token
  * can also reach activities other athletes share with them.
  */
-async function assertOwnActivity(intervals: IntervalsClient, activityId: string): Promise<void> {
+export async function assertOwnActivity(intervals: IntervalsClient, activityId: string): Promise<void> {
   if (!(await intervals.isOwnActivity(activityId))) {
     throw new ToolInputError(`Activity ${activityId} belongs to another athlete, so it can't be changed. Use one of the user's own activities.`);
   }
@@ -820,8 +821,11 @@ export class PlanningTools {
       throw new ToolInputError('No fields provided to update. Specify at least one field to change.');
     }
 
-    // Calendar entries used to be tagged 'domestique'; drop it, and keep the rest.
-    updatePayload.tags = existingEvent.tags?.filter((tag) => tag !== DOMESTIQUE_TAG);
+    // Calendar entries used to be tagged 'domestique'; drop it, and keep the
+    // rest. The coach's notes keep it: it's how people tell they're the coach's.
+    if (!isCoachNoteId(existingEvent.external_id)) {
+      updatePayload.tags = existingEvent.tags?.filter((tag) => tag !== DOMESTIQUE_TAG);
+    }
     const response = await this.intervals.updateEvent(event_id, updatePayload);
 
     const finalCategory = ((updatePayload.category as string | undefined) ?? existingEvent.category) as CalendarApiCategory;

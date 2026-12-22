@@ -13,6 +13,8 @@ import {
   GoogleTimezoneClient,
 } from '../clients/index.js';
 import { CurrentTools } from './current.js';
+import { COACH_NOTE_TYPES } from '../utils/coach-notes.js';
+import { CoachTools, type CreateCoachNoteInput, type GetCoachNotesInput, type PostCoachCommentInput } from './coach.js';
 import { SettingsTools, type CreateRoutineArgs, type SettingsToolsConfig, type UpdateRoutineArgs } from './settings.js';
 import { ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routine-fields.js';
 import { INTERVALS_SPORTS } from '../users/activity-types.js';
@@ -312,6 +314,7 @@ export class ToolRegistry {
   private historicalTools: HistoricalTools;
   private planningTools: PlanningTools;
   private settingsTools: SettingsTools | null;
+  private coachTools: CoachTools | null = null;
   private intervalsClient: IntervalsClient;
   private whoopClient: WhoopClient | null;
   private trainerroadClient: TrainerRoadClient | null;
@@ -328,6 +331,7 @@ export class ToolRegistry {
     if (config.coach) {
       const coachClient = new IntervalsClient({ athleteId: config.intervals.athleteId, apiKey: config.coach.apiKey });
       intervalsClient.setCoachIdGetter(() => coachClient.getKeyOwnerId());
+      this.coachTools = new CoachTools(intervalsClient, coachClient, config.intervals.athleteId);
     }
     const whoopClient = config.whoop ? new WhoopClient(config.whoop) : null;
     this.whoopClient = whoopClient;
@@ -443,6 +447,14 @@ export class ToolRegistry {
    * name are registered separately, with registerViewResources (views.ts).
    */
   registerTools(server: McpServer): void {
+    // Only name the coach tools where they're registered.
+    const noteAuthorNote = this.coachTools
+      ? `${NOTE_AUTHOR_NOTE} Coach notes on the calendar show only their title here; get_coach_notes has their text.`
+      : NOTE_AUTHOR_NOTE;
+    const notForCoach = this.coachTools
+      ? " Not for your own coaching conclusions: entries made here appear as the athlete's, so use create_coach_note for those."
+      : '';
+
     const getTimezone = () => this.intervalsClient.getAthleteTimezone();
     const getUnitPreferences = () => this.intervalsClient.getUnitPreferences();
     const register = <TArgs, TResult>(def: ToolDef<TArgs, TResult>): void =>
@@ -451,7 +463,7 @@ export class ToolRegistry {
     register({
       name: 'get_todays_summary',
       title: "Today's Summary",
-      description: `One-shot snapshot of the user's status today, grouped by question: \`overview\` (training phase, races, calendar annotations, planned vs. completed workout counts and TSS), \`readiness\` (Whoop recovery and sleep alongside Intervals.icu wellness, with a 42-day \`baseline\` of HRV, resting HR and sleep to judge today against), \`load\` (CTL/ATL/TSB and Whoop day strain), \`workouts\` (planned and completed, with matched Whoop strain and Garmin Training Effect), and a compact \`weather\` forecast for the user's configured locations. \`data_status\` explains any missing section (not configured, fetch failed, or no data yet). Always prefer this for any "today's" data question — recovery, sleep, strain, workouts, or readiness — over assembling the same picture from individual tools. Completed workouts come in the list shape; call \`get_workout_details\` (or the today's-activities tool) for intervals, notes, and weather. State changes throughout the day, so re-call rather than relying on a previous response. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE} ${NOTE_AUTHOR_NOTE}`,
+      description: `One-shot snapshot of the user's status today, grouped by question: \`overview\` (training phase, races, calendar annotations, planned vs. completed workout counts and TSS), \`readiness\` (Whoop recovery and sleep alongside Intervals.icu wellness, with a 42-day \`baseline\` of HRV, resting HR and sleep to judge today against), \`load\` (CTL/ATL/TSB and Whoop day strain), \`workouts\` (planned and completed, with matched Whoop strain and Garmin Training Effect), and a compact \`weather\` forecast for the user's configured locations. \`data_status\` explains any missing section (not configured, fetch failed, or no data yet). Always prefer this for any "today's" data question — recovery, sleep, strain, workouts, or readiness — over assembling the same picture from individual tools. Completed workouts come in the list shape; call \`get_workout_details\` (or the today's-activities tool) for intervals, notes, and weather. State changes throughout the day, so re-call rather than relying on a previous response. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
       inputSchema: {},
       outputSchema: schemas.todaysSummaryOutputSchema,
       annotations: READ_ONLY,
@@ -476,7 +488,7 @@ export class ToolRegistry {
     register({
       name: 'get_todays_activities',
       title: "Today's Activities",
-      description: `Today's activity-and-event data only: the same \`overview\` and \`workouts\` blocks as the today's-snapshot tool, but with full per-activity detail on completed workouts (intervals, notes, weather, zones, heat zones), matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected. Races are single-discipline races from Intervals.icu and triathlons from the TrainerRoad calendar; annotations are sickness, injury, holiday, and freeform notes from Intervals.icu and TrainerRoad overlapping today. Use this when the user asks specifically about today's training and you need that per-workout depth but not recovery, sleep, wellness, fitness, or weather. Pass \`type\` to narrow to a single event category ('workouts' or 'races'). Re-call as the day progresses; cached results go stale. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE} ${NOTE_AUTHOR_NOTE}`,
+      description: `Today's activity-and-event data only: the same \`overview\` and \`workouts\` blocks as the today's-snapshot tool, but with full per-activity detail on completed workouts (intervals, notes, weather, zones, heat zones), matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected. Races are single-discipline races from Intervals.icu and triathlons from the TrainerRoad calendar; annotations are sickness, injury, holiday, and freeform notes from Intervals.icu and TrainerRoad overlapping today. Use this when the user asks specifically about today's training and you need that per-workout depth but not recovery, sleep, wellness, fitness, or weather. Pass \`type\` to narrow to a single event category ('workouts' or 'races'). Re-call as the day progresses; cached results go stale. ${SCHEDULED_ORDERING_NOTE} ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         type: z.enum(['workouts', 'races']).optional().describe("Filter to a single event type. Omit to return all event types."),
       },
@@ -533,7 +545,7 @@ export class ToolRegistry {
     register({
       name: 'get_activity_history',
       title: 'Activity History',
-      description: `Completed workouts and fitness activities in a past date range, with comprehensive summary metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. **Never** pass today's date — past dates only — and at most ${RANGE_LIMITS.activityHistory.maxDays} days per call; for longer ranges, use \`get_activity_totals\`. ${STRAVA_LIMITATION_NOTE} ${NOTE_AUTHOR_NOTE}`,
+      description: `Completed workouts and fitness activities in a past date range, with comprehensive summary metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. **Never** pass today's date — past dates only — and at most ${RANGE_LIMITS.activityHistory.maxDays} days per call; for longer ranges, use \`get_activity_totals\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago"). Cannot be today.'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to yesterday). Cannot be today.'),
@@ -550,7 +562,7 @@ export class ToolRegistry {
     register({
       name: 'get_workout_details',
       title: 'Workout Details',
-      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/pace/HR/cadence, each with its averages by thirds (to see a fade or a cadence drop inside a rep), interval groups, athlete and coach notes, weather, power/pace/HR/heat zones, CORE core and skin temperature, respiration rate, running dynamics and pedaling averages when the sensors recorded them, matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected — all in one call. Activity IDs are surfaced anywhere completed workouts are listed (past-range history queries, today's-snapshot tools, etc.). Returns substantially more data than a history list entry, so call only when the user wants depth on a specific workout. For a stretch that isn't an interval (a climb, the last 20 minutes), pass \`from_minute\`/\`to_minute\` or \`last_minutes\` to get \`segment\` stats for it; set \`include_power_hr\` for the power-to-HR ratio per half and decoupling. For second-by-second data, use \`get_activity_streams\`. ${STRAVA_LIMITATION_NOTE} ${NOTE_AUTHOR_NOTE}`,
+      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/pace/HR/cadence, each with its averages by thirds (to see a fade or a cadence drop inside a rep), interval groups, athlete and coach notes, weather, power/pace/HR/heat zones, CORE core and skin temperature, respiration rate, running dynamics and pedaling averages when the sensors recorded them, matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected — all in one call. Activity IDs are surfaced anywhere completed workouts are listed (past-range history queries, today's-snapshot tools, etc.). Returns substantially more data than a history list entry, so call only when the user wants depth on a specific workout. For a stretch that isn't an interval (a climb, the last 20 minutes), pass \`from_minute\`/\`to_minute\` or \`last_minutes\` to get \`segment\` stats for it; set \`include_power_hr\` for the power-to-HR ratio per half and decoupling. For second-by-second data, use \`get_activity_streams\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID (e.g., "i111325719")'),
         from_minute: z.number().min(0).optional().describe('Also return stats for a section of the workout starting at this minute'),
@@ -632,7 +644,7 @@ export class ToolRegistry {
     register({
       name: 'get_upcoming_activities',
       title: 'Upcoming Activities',
-      description: `Planned workouts and races in a future date range. Workouts are merged from TrainerRoad and Intervals.icu (a workout in both is listed once, from TrainerRoad, because it carries more detail, with its Intervals.icu copy in \`also_planned_in\`); races come from Intervals.icu (single-discipline races) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — \`priority\` gives a race's A/B/C priority when it's known, and \`description\` often carries course notes, so read both before recommending training adjustments. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE} ${NOTE_AUTHOR_NOTE}`,
+      description: `Planned workouts and races in a future date range. Workouts are merged from TrainerRoad and Intervals.icu (a workout in both is listed once, from TrainerRoad, because it carries more detail, with its Intervals.icu copy in \`also_planned_in\`); races come from Intervals.icu (single-discipline races) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — \`priority\` gives a race's A/B/C priority when it's known, and \`description\` often carries course notes, so read both before recommending training adjustments. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         oldest: z.string().max(MAX_SHORT).optional().describe('Start date (defaults to today; e.g., "2024-01-01", "tomorrow")'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to 7 days from start)'),
@@ -728,7 +740,7 @@ export class ToolRegistry {
 - \`season_start\`: anchors a new training season.
 - \`weekly_target\`: a load, time and/or distance target for the week containing \`start_date\` (moved to its Monday), optionally for one \`sport\`.
 - \`race\`: a single-day race with \`priority\` (A, B, C) and \`sport\`, plus optional \`distance\`, \`duration_minutes\`, \`load\` and \`carbs_per_hour\`.
-Options for other categories are refused. Only enter values the athlete gave. Plan workouts with create_workout instead.`,
+Options for other categories are refused. Only enter values the athlete gave. Plan workouts with create_workout instead.${notForCoach}`,
       inputSchema: {
         category: z.enum(CALENDAR_EVENT_KINDS).describe('Kind of calendar entry'),
         start_date: z.string().max(MAX_SHORT).describe('Start date (YYYY-MM-DD or relative like "today", "next Saturday")'),
@@ -757,7 +769,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
     register({
       name: 'update_calendar_event',
       title: 'Update Calendar Event',
-      description: `Updates a calendar entry (sick, injured, holiday, note, season start, weekly target or race) on the user's Intervals.icu calendar, whoever created it. Never works on planned workouts. Pass only the fields to change; omitted fields are left intact. The category-specific options are the same as create_calendar_event's and must fit the entry's category (or the new \`category\`, if you change it). To clear an \`end_date\`, pass an empty string. Event IDs are listed wherever calendar annotations and races appear (today's snapshot, upcoming activities, history).`,
+      description: `Updates a calendar entry (sick, injured, holiday, note, season start, weekly target or race) on the user's Intervals.icu calendar, whoever created it. Never works on planned workouts. Pass only the fields to change; omitted fields are left intact. The category-specific options are the same as create_calendar_event's and must fit the entry's category (or the new \`category\`, if you change it). To clear an \`end_date\`, pass an empty string. Event IDs are listed wherever calendar annotations and races appear (today's snapshot, upcoming activities, history).${notForCoach}`,
       inputSchema: {
         event_id: EVENT_ID.describe('Intervals.icu event ID to update'),
         category: z.enum(CALENDAR_EVENT_KINDS).optional().describe('New category'),
@@ -892,6 +904,61 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       handler: async (args: { activity_id: string; comment: string }) => this.planningTools.addActivityComment(args),
     });
 
+    const coachTools = this.coachTools;
+    if (coachTools) {
+      register({
+        name: 'post_coach_comment',
+        title: 'Post Coach Comment',
+        description: `Posts your own coaching feedback on a completed activity (how it went against the plan, what it means for what's next) as a comment from the coach's Intervals.icu account, not the athlete's. Post without asking first; changing a workout still needs the athlete's yes. Never put words in the athlete's mouth: what they said about the session goes through add_activity_comment. If the coach has already commented on the activity, that comment comes back and nothing is posted; set \`post_another\` only to add something new to it, such as an answer to the athlete.`,
+        inputSchema: {
+          activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID'),
+          comment: z.string().max(MAX_TEXT).min(1).describe('Comment text, written to the athlete'),
+          post_another: z.boolean().optional().describe('Post even though the coach has already commented on this activity'),
+        },
+        outputSchema: schemas.postCoachCommentOutputSchema,
+        annotations: CREATES_EXTERNAL,
+        handler: async (args: PostCoachCommentInput) => coachTools.postCoachComment(args),
+      });
+
+      register({
+        name: 'create_coach_note',
+        title: 'Create Coach Note',
+        description: `Writes a note on the Intervals.icu calendar from the coach's own account: your memory between sessions, which the athlete can read and correct. \`type\` is one of:
+- \`week\`: the purpose of a training week, shown for the whole week containing \`date\`.
+- \`block\`: the purpose of a training block, on its first day.
+- \`plan_change\`: what changed in the plan and why, on the day affected. Needs a \`key\`. If you didn't make the change (TrainerRoad did, say), label the reason as a guess.
+- \`review\`: conclusions from a check-in or a finished week or block. End it with a "Still true" list of what the next session should rely on, each item with its source (the athlete said so, or the data and its date).
+Write without asking first; the workout changes a note describes still need the athlete's yes. Date any numbers and treat them as evidence, not current values: read FTP, zones and fitness from their own tools. There is one note per type and date (per \`key\` for plan_change). If it exists already, it comes back unchanged with status already_existed: read it, since the athlete may have edited it, and call again with \`replace: true\` only to overwrite its title and text, keeping their corrections.`,
+        inputSchema: {
+          type: z.enum(COACH_NOTE_TYPES).describe('Kind of note'),
+          date: z.string().max(MAX_SHORT).describe('Day the note belongs to (YYYY-MM-DD or relative like "today"); any day of the week for a week note'),
+          title: z.string().max(MAX_NAME).min(1).describe('Title. Other tools show only this, so make it say the conclusion'),
+          body: z.string().max(MAX_TEXT).min(1).describe('Full text of the note'),
+          key: z.string().max(50).regex(/^[a-z0-9-]+$/, 'Use lowercase letters, digits and "-"').optional().describe('Short name for a plan change, such as "swap-tuesday-ride". Reuse it for the same change (plan_change only, required)'),
+          replace: z.boolean().optional().describe('Overwrite the title and text of the note that already exists'),
+        },
+        outputSchema: schemas.createCoachNoteOutputSchema,
+        annotations: MODIFIES_EXTERNAL,
+        handler: async (args: CreateCoachNoteInput) => coachTools.createCoachNote(args),
+      });
+
+      register({
+        name: 'get_coach_notes',
+        title: 'Get Coach Notes',
+        description: `The full text of the notes the coach (you, in earlier sessions) left on the calendar with create_coach_note: week and block purposes, plan changes and their reasons, and reviews. Read them before coaching, to pick up where the last session left off; \`type: 'review', limit: 1\` gets the latest review. They're the coach's conclusions, not the athlete's words, and their numbers were true on the note's date only: check current values with the other tools. Newest first. Covers the past year through the next 14 days by default. Comments on activities aren't included; get_workout_details has those.`,
+        inputSchema: {
+          type: z.enum(COACH_NOTE_TYPES).optional().describe('Only this kind of note'),
+          start_date: z.string().max(MAX_SHORT).optional().describe('Earliest date (YYYY-MM-DD or relative, e.g. "3 months ago"). Defaults to a year back'),
+          end_date: z.string().max(MAX_SHORT).optional().describe('Latest date (YYYY-MM-DD or relative). Defaults to 14 days ahead'),
+          query: z.string().max(MAX_SHORT).optional().describe('Only notes with this text in the title or body, ignoring case'),
+          limit: z.number().int().min(1).max(MAX_LIST).optional().describe('Most notes to return (default 20)'),
+        },
+        outputSchema: schemas.getCoachNotesOutputSchema,
+        annotations: READ_ONLY,
+        handler: async (args: GetCoachNotesInput) => coachTools.getCoachNotes(args),
+      });
+    }
+
     register({
       name: 'log_activity',
       title: 'Log Activity',
@@ -950,7 +1017,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
     register({
       name: 'get_period_review',
       title: 'Period Review',
-      description: `Review of a calendar week (Monday to Sunday), month or year in one call: totals by sport (time, distance, load, zones), wellness averages, CTL/ATL/TSB change, races, TrainerRoad training phase and calendar annotations, and headline totals compared with the previous period and the same period a year earlier. Months and years add weekly rows. A week adds each day's planned workouts (TrainerRoad and Intervals.icu) paired with the completed ones, marked completed, missed, today or upcoming. \`date\` is any day in the period (defaults to today, so \`period: 'week'\` reviews this week so far); use "last week", "last month" and the like for the previous one. A period in progress is compared with the same number of days of the others. ${NOTE_AUTHOR_NOTE}`,
+      description: `Review of a calendar week (Monday to Sunday), month or year in one call: totals by sport (time, distance, load, zones), wellness averages, CTL/ATL/TSB change, races, TrainerRoad training phase and calendar annotations, and headline totals compared with the previous period and the same period a year earlier. Months and years add weekly rows. A week adds each day's planned workouts (TrainerRoad and Intervals.icu) paired with the completed ones, marked completed, missed, today or upcoming. \`date\` is any day in the period (defaults to today, so \`period: 'week'\` reviews this week so far); use "last week", "last month" and the like for the previous one. A period in progress is compared with the same number of days of the others. ${noteAuthorNote}`,
       inputSchema: {
         period: z.enum(['week', 'month', 'year']).describe('Kind of period to review'),
         date: z.string().max(MAX_SHORT).optional().describe('Any date in the period (e.g., "2024-11-15", "last week", "last month"). Defaults to today'),
