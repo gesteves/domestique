@@ -1498,8 +1498,10 @@ export const addActivityCommentOutputSchema = {
 const CoachNoteFields = {
   id: z.string().describe('Intervals.icu event ID'),
   type: z.enum(['week', 'block', 'plan_change', 'review']).optional().describe("Kind of note; absent for one the coach's account wrote outside these tools"),
+  key: z.string().optional().describe('Key of a plan_change note. Pass it back to create_coach_note to correct this note'),
   title: z.string().describe('Title'),
   date: z.string().describe('Day the note is on; the Monday for a week note'),
+  original_date: z.string().optional().describe('Day the note was written for, when it has since been moved to `date`. To replace its text, pass this to create_coach_note as its date'),
   end_date: z.string().optional().describe('Last day, inclusive; absent for single-day notes'),
   body: z.string().optional().describe('Full text of the note, as it stands on the calendar. The athlete may have edited it'),
   intervals_icu_url: z.string().describe('URL to view the note on the Intervals.icu calendar'),

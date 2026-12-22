@@ -15,11 +15,15 @@ export function coachNoteId(athleteId: string, type: CoachNoteType, date: string
   return [PREFIX, normalizeAthleteId(athleteId), type, date, ...(key ? [key] : [])].join(':');
 }
 
-/** The type in a coach note's `external_id`; undefined for any other event. */
-export function coachNoteType(externalId: string | null | undefined, athleteId: string): CoachNoteType | undefined {
-  const [prefix, athlete, type] = externalId?.split(':') ?? [];
+/** What `coachNoteId` put in a coach note's `external_id`; undefined for any other event. */
+export function parseCoachNoteId(
+  externalId: string | null | undefined,
+  athleteId: string
+): { type: CoachNoteType; date: string; key?: string } | undefined {
+  const [prefix, athlete, typeName, date, key] = externalId?.split(':') ?? [];
   if (prefix !== PREFIX || athlete !== normalizeAthleteId(athleteId)) return undefined;
-  return COACH_NOTE_TYPES.find((t) => t === type);
+  const type = COACH_NOTE_TYPES.find((t) => t === typeName);
+  return type && date ? { type, date, key } : undefined;
 }
 
 /** Whether an event is a note one of the coach tools created. */
