@@ -6,7 +6,7 @@ import { ConfirmButton, FormDialog } from '../../components/confirm-button.js';
 import { CopyField } from '../../components/copy-field.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { AddWhoopFieldsForm, GarminForm, TrainerRoadForm, TrainerRoadSportsForm } from '../../components/settings-forms.js';
+import { AddWhoopFieldsForm, GarminForm, TrainerRoadForm, TrainerRoadSettingsForm } from '../../components/settings-forms.js';
 import { RoutineList } from '../../components/routine-list.js';
 import { Actions, Button, EmptyState, Nav, Notice, PageHeading, Section, ServiceList, ServiceRow } from '../../components/ui.js';
 import { FlashToast } from '../../components/wa.js';
@@ -246,11 +246,11 @@ function WhoopRow({
 
 const PLANNED: Record<TrainerRoadSport, string> = { cycling: 'rides', running: 'runs', swimming: 'swims' };
 
-/** Which TrainerRoad workouts are left out, when some are. */
-function LeftOutSports({ sports }: { sports: TrainerRoadSport[] | null }) {
-  if (!sports) return null;
-  const leftOut = TRAINERROAD_SPORTS.filter((s) => !sports.includes(s)).map((s) => PLANNED[s]);
-  return <p className="text-muted">Leaving out TrainerRoad's {leftOut.join(' and ')}.</p>;
+/** Which TrainerRoad workouts are synced. */
+function SyncedSports({ sports }: { sports: TrainerRoadSport[] | null }) {
+  const names = (sports ?? TRAINERROAD_SPORTS).map((s) => PLANNED[s]);
+  const last = names.pop();
+  return <p className="text-muted">Syncing {names.length > 0 ? `${names.join(', ')} and ${last}` : last}.</p>;
 }
 
 interface TrainerRoadProps {
@@ -265,7 +265,7 @@ async function TrainerRoadRow({ calendarUrl, sports, scope }: TrainerRoadProps) 
   return (
     <ServiceRow id="svc-trainerroad" name="TrainerRoad" status={check.ok ? 'connected' : 'attention'}>
       {!check.ok ? (
-        <p>Couldn't read your calendar just now. If you reset your calendar link on TrainerRoad's Connections page, paste the new one.</p>
+        <p>Couldn't read your calendar just now. If you reset your calendar link on TrainerRoad's Connections page, paste the new one in Settings.</p>
       ) : check.next ? (
         <p>
           Next workout: <strong>{check.next.name}</strong>,{' '}
@@ -274,7 +274,7 @@ async function TrainerRoadRow({ calendarUrl, sports, scope }: TrainerRoadProps) 
       ) : (
         <p>Your calendar is connected. It has no workouts in the next {LOOKAHEAD_DAYS} days.</p>
       )}
-      <LeftOutSports sports={sports} />
+      <SyncedSports sports={sports} />
       <TrainerRoadActions sports={sports} broken={!check.ok} />
     </ServiceRow>
   );
@@ -283,12 +283,9 @@ async function TrainerRoadRow({ calendarUrl, sports, scope }: TrainerRoadProps) 
 function TrainerRoadActions({ sports, broken }: { sports: TrainerRoadSport[] | null; broken?: boolean }) {
   return (
     <Actions>
-      {/* A link that stopped working is fixed by replacing it, so it's the button to press. */}
-      <FormDialog trigger={{ label: 'Replace link', icon: 'link', variant: broken ? 'brand' : 'neutral' }} label="Replace your TrainerRoad link">
-        <TrainerRoadForm configured />
-      </FormDialog>
-      <FormDialog trigger={{ label: 'Choose sports', icon: 'pen', variant: 'neutral' }} label="Choose TrainerRoad sports">
-        <TrainerRoadSportsForm sports={sports} />
+      {/* A link that stopped working is replaced in here, so it's the button to press. */}
+      <FormDialog trigger={{ label: 'Settings', icon: 'gear', variant: broken ? 'brand' : 'neutral' }} label="TrainerRoad settings">
+        <TrainerRoadSettingsForm sports={sports} />
       </FormDialog>
       <ConfirmButton
         action={removeTrainerRoadCalendar}
@@ -306,7 +303,7 @@ function TrainerRoad({ calendarUrl, sports, scope }: Omit<TrainerRoadProps, 'cal
     return (
       <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="off">
         <p className="text-muted">Adds your planned workouts, training phases and races.</p>
-        <TrainerRoadForm configured={false} />
+        <TrainerRoadForm />
       </ServiceRow>
     );
   }
@@ -315,7 +312,7 @@ function TrainerRoad({ calendarUrl, sports, scope }: Omit<TrainerRoadProps, 'cal
       fallback={
         <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="checking">
           <p className="text-muted">Reading your calendar…</p>
-          <LeftOutSports sports={sports} />
+          <SyncedSports sports={sports} />
           <TrainerRoadActions sports={sports} />
         </ServiceRow>
       }

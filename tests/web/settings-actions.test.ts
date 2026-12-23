@@ -21,7 +21,10 @@ vi.mock('../../src/web/session.js', () => ({
 const garmin = vi.hoisted(() => ({ forgetGarminToken: vi.fn() }));
 vi.mock('../../src/web/garmin-check.js', () => garmin);
 
-import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, saveTrainerRoadSports, setRoutinePaused } from '../../src/web/settings-actions.js';
+const trainerroad = vi.hoisted(() => ({ isCalendarFeed: vi.fn() }));
+vi.mock('../../src/web/trainerroad-check.js', () => trainerroad);
+
+import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, saveTrainerRoadSettings, setRoutinePaused } from '../../src/web/settings-actions.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -47,7 +50,7 @@ function form(fields: Record<string, string | string[]>): FormData {
 }
 
 const routines = { get: vi.fn(), update: vi.fn(), create: vi.fn(), setPaused: vi.fn() };
-const settings = { setGarminApiKey: vi.fn(), setTrainerRoadSports: vi.fn() };
+const settings = { setGarminApiKey: vi.fn(), setTrainerRoadSports: vi.fn(), setTrainerRoadCalendarUrl: vi.fn() };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -96,24 +99,33 @@ describe('settings actions', () => {
   });
 });
 
-describe('TrainerRoad sports', () => {
+describe('TrainerRoad settings', () => {
   const initial = { saved: false, error: null };
+  const LINK = 'https://www.trainerroad.com/app/calendar/ical/new';
 
-  it("saves the picked sports and rebuilds the athlete's tools", async () => {
-    expect(await saveTrainerRoadSports(initial, form({ sports: ['cycling', 'bogus'] }))).toEqual({ saved: true, error: null });
+  it("saves the sports, keeping the saved link when the field is blank, and rebuilds the athlete's tools", async () => {
+    expect(await saveTrainerRoadSettings(initial, form({ calendarUrl: ' ', sports: ['cycling', 'bogus'] }))).toEqual({ saved: true, error: null });
     expect(settings.setTrainerRoadSports).toHaveBeenCalledWith('u1', ['cycling']);
+    expect(settings.setTrainerRoadCalendarUrl).not.toHaveBeenCalled();
     expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
   });
 
-  it('saves all of them as no choice', async () => {
-    await saveTrainerRoadSports(initial, form({ sports: ['swimming', 'running', 'cycling'] }));
+  it('saves a new link along with the sports; all of them is no choice', async () => {
+    trainerroad.isCalendarFeed.mockResolvedValue(true);
+    await saveTrainerRoadSettings(initial, form({ calendarUrl: LINK, sports: ['swimming', 'running', 'cycling'] }));
+    expect(settings.setTrainerRoadCalendarUrl).toHaveBeenCalledWith('u1', LINK);
     expect(settings.setTrainerRoadSports).toHaveBeenCalledWith('u1', null);
   });
 
-  it('needs at least one', async () => {
-    const result = await saveTrainerRoadSports(initial, form({}));
-    expect(result.error).toMatch(/Pick at least one sport/);
+  it.each([
+    ['no sports', { calendarUrl: LINK }, /Pick at least one/],
+    ['a link from elsewhere', { calendarUrl: 'https://example.com/ical', sports: ['cycling'] }, /isn't a TrainerRoad calendar link/],
+    ["a link that isn't a calendar", { calendarUrl: LINK, sports: ['cycling'] }, /didn't return a calendar/],
+  ])('saves nothing with %s', async (_what, fields, error) => {
+    trainerroad.isCalendarFeed.mockResolvedValue(false);
+    expect((await saveTrainerRoadSettings(initial, form(fields as Record<string, string | string[]>))).error).toMatch(error);
     expect(settings.setTrainerRoadSports).not.toHaveBeenCalled();
+    expect(settings.setTrainerRoadCalendarUrl).not.toHaveBeenCalled();
   });
 });
 

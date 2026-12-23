@@ -15,17 +15,20 @@ export function FormButtons({
   label,
   icon,
   pending,
+  disabled,
   variant = 'brand',
 }: {
   formId: string;
   label: string;
   icon?: IconName;
   pending: boolean;
+  /** While the form can't be saved as it is. */
+  disabled?: boolean;
   variant?: 'brand' | 'neutral';
 }) {
   const close = useCloseDialog();
   const submit = (
-    <Button slot={close ? 'footer' : undefined} variant={variant} type="submit" form={formId} icon={icon} loading={pending}>
+    <Button slot={close ? 'footer' : undefined} variant={variant} type="submit" form={formId} icon={icon} loading={pending} disabled={disabled}>
       {label}
     </Button>
   );
