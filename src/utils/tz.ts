@@ -240,6 +240,11 @@ export const RANGE_LIMITS = {
     maxDays: 186,
     instead: 'Split it into shorter ranges, or use get_activity_totals (with group_by) for long-range volume.',
   },
+  /** With comments, which take a request per activity. Fits an eight-week block. */
+  activityComments: {
+    maxDays: 56,
+    instead: 'With include_comments, split it into shorter ranges, or leave include_comments out.',
+  },
   dailyWhoop: { maxDays: 366, instead: 'Split it into ranges of a year or less.' },
   dailyIntervals: { maxDays: 731, instead: 'Split it into ranges of two years or less.' },
   totals: { maxDays: 1827, instead: 'Split it into ranges of five years or less.' },

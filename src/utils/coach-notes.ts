@@ -1,7 +1,7 @@
 import { normalizeAthleteId } from './athlete-id.js';
 
 /** Kinds of note the coach keeps on the calendar. */
-export const COACH_NOTE_TYPES = ['week', 'block', 'plan_change', 'review'] as const;
+export const COACH_NOTE_TYPES = ['season', 'week', 'block', 'plan_change', 'review'] as const;
 export type CoachNoteType = (typeof COACH_NOTE_TYPES)[number];
 
 const PREFIX = 'domestique-coach';

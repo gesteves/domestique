@@ -184,6 +184,78 @@ describe('HistoricalTools', () => {
       );
     });
 
+    describe('include_comments', () => {
+      const comment = (id: string, written_by: 'athlete' | 'coach') => ({
+        id, author: 'A', written_by, created: '2024-12-10T12:00:00Z', type: 'TEXT', content: `Comment ${id}`,
+      });
+      const range = { oldest: '2024-12-01', newest: '2024-12-14' };
+
+      beforeEach(() => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockWorkouts);
+        vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);
+      });
+
+      it('is off by default', async () => {
+        const result = await tools.getActivityHistory(range);
+        expect(mockIntervalsClient.getActivityNotes).not.toHaveBeenCalled();
+        expect(result.workouts[0]).not.toHaveProperty('notes');
+      });
+
+      it("adds each activity's comments with who wrote them", async () => {
+        vi.mocked(mockIntervalsClient.getActivityNotes).mockImplementation(async (activity_id) => ({
+          activity_id,
+          notes: activity_id === '1' ? [comment('a', 'athlete'), comment('b', 'coach')] : [],
+        }));
+
+        const { workouts } = await tools.getActivityHistory({ ...range, include_comments: true });
+        expect(workouts[0].notes).toMatchObject([
+          { content: 'Comment a', written_by: 'athlete' },
+          { content: 'Comment b', written_by: 'coach' },
+        ]);
+        expect(workouts[1]).not.toHaveProperty('notes');
+        expect(workouts[1]).not.toHaveProperty('notes_unavailable');
+      });
+
+      it("says when an activity's comments couldn't be read, and keeps the rest", async () => {
+        vi.mocked(mockIntervalsClient.getActivityNotes).mockImplementation(async (activity_id) => {
+          if (activity_id === '1') throw new Error('rate limited');
+          return { activity_id, notes: [comment('b', 'coach')] };
+        });
+
+        const { workouts } = await tools.getActivityHistory({ ...range, include_comments: true });
+        expect(workouts[0]).toMatchObject({ id: '1', notes_unavailable: true });
+        expect(workouts[1].notes).toHaveLength(1);
+      });
+
+      it('fetches a few at a time', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(
+          Array.from({ length: 12 }, (_, i) => ({ ...mockWorkouts[0], id: String(i) }))
+        );
+        let running = 0;
+        let most = 0;
+        vi.mocked(mockIntervalsClient.getActivityNotes).mockImplementation(async (activity_id) => {
+          most = Math.max(most, ++running);
+          await Promise.resolve();
+          running--;
+          return { activity_id, notes: [] };
+        });
+
+        await tools.getActivityHistory({ ...range, include_comments: true });
+        expect(mockIntervalsClient.getActivityNotes).toHaveBeenCalledTimes(12);
+        expect(most).toBe(4);
+      });
+
+      it('takes at most 56 days, and longer without comments', async () => {
+        vi.mocked(mockIntervalsClient.getActivityNotes).mockResolvedValue({ activity_id: '1', notes: [] });
+        await tools.getActivityHistory({ oldest: '2024-10-20', newest: '2024-12-14', include_comments: true });
+        await expect(
+          tools.getActivityHistory({ oldest: '2024-10-19', newest: '2024-12-14', include_comments: true })
+        ).rejects.toThrow('at most 56 per call');
+        await tools.getActivityHistory({ oldest: '2024-10-19', newest: '2024-12-14' });
+        expect(mockIntervalsClient.getActivities).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it('should parse natural language start date', async () => {
       vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockWorkouts);
       vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);

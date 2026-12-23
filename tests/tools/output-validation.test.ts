@@ -46,6 +46,11 @@ vi.mock('../../src/clients/intervals.js', () => ({
       getPlannedEvents: vi.fn().mockResolvedValue([]),
       getAnnotations: vi.fn().mockResolvedValue([]),
       getRaces: vi.fn().mockResolvedValue([]),
+      getActivityNotes: vi.fn().mockResolvedValue({
+        activity_id: 'i1',
+        notes: [{ id: '1', author: 'Coach', written_by: 'coach', created: `${today}T16:00:00Z`, type: 'TEXT', content: 'Cut short.' }],
+      }),
+      getTotals: vi.fn().mockResolvedValue(null),
       getTodayFitness: vi.fn().mockResolvedValue({ date: today, ctl: 65.8, atl: 63.3, tsb: 2.5, ramp_rate: 0, ctl_load: 0, atl_load: 0 }),
       getTodayWellness: vi.fn().mockResolvedValue({ resting_hr: '51 bpm', sleep_quality: '2 - Good', sources: { resting_hr: 'garmin' } }),
       getEnabledWeatherLocations: vi.fn().mockResolvedValue([]),
@@ -183,6 +188,16 @@ describe('tool output validates against its outputSchema', () => {
 
   it('get_activity_history', async () => {
     await call('get_activity_history', { oldest: '2024-12-01', newest: '2024-12-14' });
+  });
+
+  it('get_activity_history with comments', async () => {
+    const out = await call('get_activity_history', { oldest: '2024-12-01', newest: '2024-12-14', include_comments: true });
+    expect((out.workouts as Array<{ notes: unknown[] }>)[0].notes).toMatchObject([{ written_by: 'coach', content: 'Cut short.' }]);
+  });
+
+  it('get_period_review', async () => {
+    const out = await call('get_period_review', { period: 'week' });
+    expect(out.days).toHaveLength(7);
   });
 
   it('get_upcoming_activities', async () => {

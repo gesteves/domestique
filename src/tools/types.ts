@@ -28,6 +28,7 @@ export const GetActivityHistoryParams = z.object({
   newest: DateParamSchema.optional().describe('End date (defaults to yesterday). Cannot be today.'),
   sport: SportFilterSchema,
   type: ActivityTypeFilterSchema,
+  include_comments: z.boolean().optional().describe("Also return each activity's comments"),
 });
 
 export const GetRecoveryTrendsParams = z.object({

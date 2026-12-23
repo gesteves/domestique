@@ -244,6 +244,28 @@ describe('CoachTools', () => {
     });
   });
 
+  describe('season notes', () => {
+    const season = { type: 'season' as const, date: '2026-11-01', title: 'Sub-5 70.3', body: 'The spring half builds to the 70.3.' };
+
+    it('dates a note the day it was agreed, and gives a changed goal its own', async () => {
+      expect(await tools.createCoachNote(season)).toMatchObject({ status: 'created', type: 'season', date: '2026-11-01', end_date: undefined });
+      expect(await tools.createCoachNote({ ...season, date: 'today', title: 'Finish the 70.3' })).toMatchObject({ status: 'created' });
+      expect(state.events.map((e) => [e.external_id, e.name])).toEqual([
+        ['domestique-coach:i1:season:2026-11-01', 'Sub-5 70.3'],
+        ['domestique-coach:i1:season:2026-12-22', 'Finish the 70.3'],
+      ]);
+
+      await tools.createCoachNote(review);
+      const { notes, total_matches } = await tools.getCoachNotes({ type: 'season', limit: 1 });
+      expect(notes).toMatchObject([{ type: 'season', title: 'Finish the 70.3' }]);
+      expect(total_matches).toBe(2);
+    });
+
+    it("doesn't take a key", async () => {
+      await expect(tools.createCoachNote({ ...season, key: 'x' })).rejects.toThrow('one season note per day');
+    });
+  });
+
   describe('getCoachNotes', () => {
     beforeEach(async () => {
       await tools.createCoachNote({ ...review, date: '2026-12-13', title: 'Week 1', body: 'Knee was sore.' });
