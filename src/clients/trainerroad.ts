@@ -838,7 +838,7 @@ export class TrainerRoadClient {
   }
 
   /**
-   * Detect sport from workout name and description
+   * Detect sport from the workout's name, then from how its description starts.
    * Uses normalizeActivityType for consistent mapping, defaults to Cycling
    */
   private detectSport(name: string, description?: string): ActivityType {
@@ -868,9 +868,11 @@ export class TrainerRoadClient {
       }
     }
 
-    // If description starts with "TSS", it's a cycling workout
-    if (description?.startsWith('TSS')) {
-      return 'Cycling';
+    // Many swims don't say so in their name ("Base Intervals", "Time Trial"),
+    // but only swims are described by distance ("400m Easy Warm-Up"): rides
+    // start with their TSS, and runs with a time ("10min Easy").
+    if (/^\d+\s?(?:m|yd)\b/i.test(this.cleanDescription(description) ?? '')) {
+      return 'Swimming';
     }
 
     // Default to Cycling for TrainerRoad (most workouts are cycling)

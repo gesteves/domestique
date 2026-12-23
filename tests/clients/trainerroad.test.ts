@@ -331,6 +331,31 @@ END:VCALENDAR`;
       expect(result[0].sport).toBe('Cycling');
     });
 
+    // Names and descriptions as TrainerRoad's feed has them.
+    it.each([
+      ['1:02 - Base + VO2max Intervals', '400m Easy Warm-Up (RPE 4) 12x25m Bilateral Breathing Drills w/ 10s rest', 'Swimming'],
+      ['1:00 - Continuous Base', '300m Easy Warm-Up (RPE 4) 2400m Easy-Moderate (RPE5) 300m Easy Cool-Down (RPE 4)', 'Swimming'],
+      ['0:50 - Time Trial', '250m Easy Warm-Up (RPE 4) 1931m (1.2 mile) Hard (RPE8) 250m Easy Cool-Down (RPE 4)', 'Swimming'],
+      ['1:00 - Base Intervals', 'Description: 350m Easy Warm-Up (RPE 4) 7x200m Easy-Moderate (RPE5) w/ 10s rest', 'Swimming'],
+      ['1:00 - Time Trial', 'TSS 75. 400m of climbing', 'Cycling'],
+      ['1:00 - TrainerRoad Workout', 'TSS 75. TrainerRoad Workout', 'Cycling'],
+      ['1:00 - Tempo Intervals', '10min Easy RPE4 (Endurance) pace to warm up', 'Cycling'],
+      ['1:00 - Mystery', undefined, 'Cycling'],
+      ['0:50 - Brick Run', '50min at an Easy RPE4 (Endurance) pace. Familiarize yourself with running off the bike.', 'Running'],
+      ['0:45 - Track Run', '400m Easy Warm-Up 8x400m Hard', 'Running'],
+    ])('detects the sport of "%s" described as "%s"', async (summary, description, sport) => {
+      const ics = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:w1@trainerroad.com',
+        'DTSTART;VALUE=DATE:20241216', 'DTEND;VALUE=DATE:20241217', `SUMMARY:${summary}`,
+        ...(description ? [`DESCRIPTION:${description}`] : []),
+        'END:VEVENT', 'END:VCALENDAR',
+      ].join('\r\n');
+      mockFetch.mockResolvedValueOnce(new Response(ics));
+
+      const result = await client.getPlannedWorkouts('2024-12-16', '2024-12-16');
+      expect(result.map((w) => w.sport)).toEqual([sport]);
+    });
+
     it('should detect Swim sport for "Endless Pool" workouts', async () => {
       const endlessPoolIcs = `BEGIN:VCALENDAR
 VERSION:2.0
