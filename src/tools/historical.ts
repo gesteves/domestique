@@ -522,7 +522,7 @@ export class HistoricalTools {
       const seed = actualData[actualData.length - 1];
       result = { ...actual, period: buildPeriod(startDate, endDate) };
       if (seed) {
-        const { load, unknown } = plannedLoadByDay(planned);
+        const { load, unknown, ends } = plannedLoadByDay(planned);
         const projected = projectTrainingLoad(seed, load, endDate);
         const last = projected[projected.length - 1];
         result.data = [...actualData, ...projected].filter((d) => d.date >= startDate);
@@ -533,6 +533,7 @@ export class HistoricalTools {
             planned_workouts: planned.length,
             planned_load: Math.round([...load.values()].reduce((a, b) => a + b, 0)),
             workouts_without_load: unknown,
+            planned_load_ends: ends,
             end_ctl: last.ctl,
             end_atl: last.atl,
             end_tsb: last.tsb,

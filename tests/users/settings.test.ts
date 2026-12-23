@@ -21,7 +21,7 @@ describe('UserSettingsStore', () => {
   });
 
   it('is empty for an athlete with no settings', async () => {
-    expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: null, garminApiKey: null });
+    expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: null, trainerroadSports: null, garminApiKey: null });
   });
 
   it('saves, reads and removes the TrainerRoad feed, encrypted at rest', async () => {
@@ -35,6 +35,16 @@ describe('UserSettingsStore', () => {
     expect((await store.get('u1')).trainerroadCalendarUrl).toBeNull();
   });
 
+  it('saves the sports TrainerRoad plans, and keeps them when the calendar link changes', async () => {
+    await store.setTrainerRoadSports('u1', ['cycling']);
+    await store.setTrainerRoadCalendarUrl('u1', FEED);
+    expect((await store.get('u1')).trainerroadSports).toEqual(['cycling']);
+    expect((await store.get('u2')).trainerroadSports).toBeNull();
+
+    await store.setTrainerRoadSports('u1', null);
+    expect((await store.get('u1')).trainerroadSports).toBeNull();
+  });
+
   it("keeps athletes' settings apart", async () => {
     await store.setTrainerRoadCalendarUrl('u1', FEED);
     expect((await store.get('u2')).trainerroadCalendarUrl).toBeNull();
@@ -44,6 +54,7 @@ describe('UserSettingsStore', () => {
     await store.setTrainerRoadCalendarUrl('u1', FEED);
     expect(await new UserSettingsStore(db, 'another-secret-0123456789abcdefghij').get('u1')).toEqual({
       trainerroadCalendarUrl: null,
+      trainerroadSports: null,
       garminApiKey: null,
     });
   });
@@ -52,13 +63,13 @@ describe('UserSettingsStore', () => {
     await store.setTrainerRoadCalendarUrl('u1', FEED);
     await store.setGarminApiKey('u1', 'garmin-secret-key');
 
-    expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: FEED, garminApiKey: 'garmin-secret-key' });
+    expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: FEED, trainerroadSports: null, garminApiKey: 'garmin-secret-key' });
     const [row] = await db.select().from(userSettings);
     expect(row.garminApiKey).not.toContain('garmin-secret-key');
     expect((await store.get('u2')).garminApiKey).toBeNull();
 
     await store.setGarminApiKey('u1', null);
-    expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: FEED, garminApiKey: null });
+    expect(await store.get('u1')).toEqual({ trainerroadCalendarUrl: FEED, trainerroadSports: null, garminApiKey: null });
   });
 
   it('links each Whoop account to one athlete', async () => {

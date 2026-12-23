@@ -6,7 +6,7 @@ import { ConfirmButton, FormDialog } from '../../components/confirm-button.js';
 import { CopyField } from '../../components/copy-field.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { AddWhoopFieldsForm, GarminForm, TrainerRoadForm } from '../../components/settings-forms.js';
+import { AddWhoopFieldsForm, GarminForm, TrainerRoadForm, TrainerRoadSportsForm } from '../../components/settings-forms.js';
 import { RoutineList } from '../../components/routine-list.js';
 import { Actions, Button, EmptyState, Nav, Notice, PageHeading, Section, ServiceList, ServiceRow } from '../../components/ui.js';
 import { FlashToast } from '../../components/wa.js';
@@ -27,6 +27,7 @@ import { checkGarmin, GARMIN_LOOKBACK_DAYS } from '../../web/garmin-check.js';
 import { missingWhoopFields } from '../../web/whoop-fields.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
 import { mcpConnectorUrl, messageFor, type SearchParams } from '../../web/urls.js';
+import { TRAINERROAD_SPORTS, type TrainerRoadSport } from '../../utils/trainerroad-sports.js';
 import { taskAvailability } from '../../web/task-availability.js';
 
 export const dynamic = 'force-dynamic';
@@ -243,9 +244,24 @@ function WhoopRow({
   );
 }
 
+const PLANNED: Record<TrainerRoadSport, string> = { cycling: 'rides', running: 'runs', swimming: 'swims' };
+
+/** Which TrainerRoad workouts are left out, when some are. */
+function LeftOutSports({ sports }: { sports: TrainerRoadSport[] | null }) {
+  if (!sports) return null;
+  const leftOut = TRAINERROAD_SPORTS.filter((s) => !sports.includes(s)).map((s) => PLANNED[s]);
+  return <p className="text-muted">Leaving out TrainerRoad's {leftOut.join(' and ')}.</p>;
+}
+
+interface TrainerRoadProps {
+  calendarUrl: string;
+  sports: TrainerRoadSport[] | null;
+  scope: string | undefined;
+}
+
 /** TrainerRoad, once its calendar has been read. */
-async function TrainerRoadRow({ calendarUrl, scope }: { calendarUrl: string; scope: string | undefined }) {
-  const check = await checkTrainerRoad(calendarUrl, scope);
+async function TrainerRoadRow({ calendarUrl, sports, scope }: TrainerRoadProps) {
+  const check = await checkTrainerRoad(calendarUrl, scope, sports);
   return (
     <ServiceRow id="svc-trainerroad" name="TrainerRoad" status={check.ok ? 'connected' : 'attention'}>
       {!check.ok ? (
@@ -258,17 +274,21 @@ async function TrainerRoadRow({ calendarUrl, scope }: { calendarUrl: string; sco
       ) : (
         <p>Your calendar is connected. It has no workouts in the next {LOOKAHEAD_DAYS} days.</p>
       )}
-      <TrainerRoadActions configured broken={!check.ok} />
+      <LeftOutSports sports={sports} />
+      <TrainerRoadActions sports={sports} broken={!check.ok} />
     </ServiceRow>
   );
 }
 
-function TrainerRoadActions({ configured, broken }: { configured: boolean; broken?: boolean }) {
+function TrainerRoadActions({ sports, broken }: { sports: TrainerRoadSport[] | null; broken?: boolean }) {
   return (
     <Actions>
       {/* A link that stopped working is fixed by replacing it, so it's the button to press. */}
       <FormDialog trigger={{ label: 'Replace link', icon: 'link', variant: broken ? 'brand' : 'neutral' }} label="Replace your TrainerRoad link">
-        <TrainerRoadForm configured={configured} />
+        <TrainerRoadForm configured />
+      </FormDialog>
+      <FormDialog trigger={{ label: 'Choose sports', icon: 'pen', variant: 'neutral' }} label="Choose TrainerRoad sports">
+        <TrainerRoadSportsForm sports={sports} />
       </FormDialog>
       <ConfirmButton
         action={removeTrainerRoadCalendar}
@@ -281,7 +301,7 @@ function TrainerRoadActions({ configured, broken }: { configured: boolean; broke
   );
 }
 
-function TrainerRoad({ calendarUrl, scope }: { calendarUrl: string | null; scope: string | undefined }) {
+function TrainerRoad({ calendarUrl, sports, scope }: Omit<TrainerRoadProps, 'calendarUrl'> & { calendarUrl: string | null }) {
   if (!calendarUrl) {
     return (
       <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="off">
@@ -295,11 +315,12 @@ function TrainerRoad({ calendarUrl, scope }: { calendarUrl: string | null; scope
       fallback={
         <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="checking">
           <p className="text-muted">Reading your calendar…</p>
-          <TrainerRoadActions configured />
+          <LeftOutSports sports={sports} />
+          <TrainerRoadActions sports={sports} />
         </ServiceRow>
       }
     >
-      <TrainerRoadRow calendarUrl={calendarUrl} scope={scope} />
+      <TrainerRoadRow calendarUrl={calendarUrl} sports={sports} scope={scope} />
     </Suspense>
   );
 }
@@ -441,7 +462,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               directory={web.directory}
               athleteId={principal.athleteId}
             />
-            <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} scope={scope} />
+            <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} sports={settings.trainerroadSports} scope={scope} />
             <Garmin apiKey={settings.garminApiKey} scope={scope} />
           </ServiceList>
         </Section>

@@ -137,6 +137,7 @@ For Whoop integration:
 
 For TrainerRoad (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
 - `TRAINERROAD_CALENDAR_URL` - Private iCal feed URL.
+- `TRAINERROAD_SPORTS` - Optional. The sports you follow in TrainerRoad, comma-separated: `cycling`, `running`, `swimming`. Planned workouts in the others are left out. Defaults to all of them.
 
 For Garmin (single-user mode; in sign-in mode, each athlete saves theirs on `/settings`):
 - `GARMIN_PERSONAL_API_KEY` - A Garmin Connect [personal API key](https://connect.garmin.com/app/settings/personalApiToken). Adds Garmin's Training Effect to completed workouts (Zwift and other uploads included), stamina and running impact on Garmin recordings, and running and cycling VO2max. Keys expire after the period chosen when creating them.
@@ -173,7 +174,7 @@ Everyone signs in with Intervals.icu, the owner included, and MCP connectors aut
 
 The owner can always sign in. Anyone else needs an invite: add their Intervals.icu athlete ID at `/admin`. Withdrawing an invite cuts off access at once.
 
-On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL and Garmin personal API key, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
+On `/settings`, each athlete copies the connector URL, sees and disconnects the apps they've connected, connects their own Whoop, pastes their TrainerRoad calendar feed URL and Garmin personal API key, chooses which sports they follow in TrainerRoad, and sets up their Claude Code tasks. Each task is a routine (its name, fire URL and token) with a trigger:
 
 | Trigger | Runs |
 |---|---|

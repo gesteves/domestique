@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupTrainingLoadByWeek, projectTrainingLoad } from '../../src/utils/training-load.js';
+import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../../src/utils/training-load.js';
 import type { DailyTrainingLoad } from '../../src/types/index.js';
 
 describe('groupTrainingLoadByWeek', () => {
@@ -25,5 +25,26 @@ describe('groupTrainingLoadByWeek', () => {
     expect(weeks).toHaveLength(1);
     expect(weeks[0]).not.toHaveProperty('eftp');
     expect(projected.every((d) => d.eftp === undefined)).toBe(true);
+  });
+});
+
+describe('plannedLoadByDay', () => {
+  it("gives the last day each sport has load, ignoring workouts without any", () => {
+    const workout = (scheduled_for: string, sport: 'Cycling' | 'Running' | 'Swimming', expected_tss?: number) =>
+      ({ id: scheduled_for + sport, name: sport, scheduled_for, sport, expected_tss, source: 'trainerroad' as const });
+
+    const { ends, unknown } = plannedLoadByDay([
+      workout('2027-01-17', 'Running', 70),
+      workout('2027-01-14', 'Running', 50),
+      workout('2027-02-10', 'Running'),
+      workout('2027-02-20', 'Cycling', 90),
+      workout('2027-02-20', 'Swimming'),
+    ]);
+
+    expect(ends).toEqual([
+      { sport: 'cycling', date: '2027-02-20' },
+      { sport: 'running', date: '2027-01-17' },
+    ]);
+    expect(unknown).toBe(2);
   });
 });

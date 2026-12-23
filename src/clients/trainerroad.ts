@@ -3,6 +3,7 @@ import { format, subDays } from 'date-fns';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import type { PlannedWorkout, TrainerRoadConfig, ActivityType, Race, Annotation, TrainingPhase, TrainingPhaseName } from '../types/index.js';
 import { formatDuration } from '../utils/format-units.js';
+import { trainerRoadPlans } from '../utils/trainerroad-sports.js';
 import { addDaysToYMD } from '../utils/tz.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { TrainerRoadApiError } from '../errors/index.js';
@@ -241,7 +242,8 @@ export class TrainerRoadClient {
   }
 
   /**
-   * Get planned workouts within a date range
+   * Get planned workouts within a date range, in the sports TrainerRoad
+   * plans for the athlete. Races aren't affected by that choice.
    * @param startDate - Start date in YYYY-MM-DD format
    * @param endDate - End date in YYYY-MM-DD format
    * @param timezone - IANA timezone to use for date comparison (e.g., 'America/Los_Angeles')
@@ -279,7 +281,9 @@ export class TrainerRoadClient {
     // Filter out annotations (non-workout events) and race legs
     const workouts = eventsInRange.filter((event) => this.isWorkout(event, raceEventNames));
 
-    return workouts.map((event) => this.normalizeEvent(event, timezone));
+    return workouts
+      .map((event) => this.normalizeEvent(event, timezone))
+      .filter((workout) => trainerRoadPlans(this.config.sports, workout.sport));
   }
 
   /**
@@ -293,11 +297,13 @@ export class TrainerRoadClient {
 
   /**
    * A workout's current name, as {@link getPlannedWorkouts} gives it, whatever
-   * its date. Undefined when it's no longer in the feed.
+   * its date. Undefined when it's no longer in the feed, or is in a sport
+   * TrainerRoad doesn't plan for the athlete.
    */
   async getWorkoutName(uid: string): Promise<string | undefined> {
     const event = (await this.fetchCalendar()).find((e) => e.uid === uid);
-    return event && this.normalizeEvent(event).name;
+    const workout = event && this.normalizeEvent(event);
+    return workout && trainerRoadPlans(this.config.sports, workout.sport) ? workout.name : undefined;
   }
 
   /**

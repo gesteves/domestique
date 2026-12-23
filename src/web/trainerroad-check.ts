@@ -1,6 +1,7 @@
 import { TrainerRoadClient, TRAINERROAD_REDIRECTS } from '../clients/trainerroad.js';
 import { fetchWithRedirectPolicy } from '../clients/http.js';
 import { logWarn } from '../utils/logger.js';
+import type { TrainerRoadSport } from '../utils/trainerroad-sports.js';
 
 /** What the settings page shows about a saved TrainerRoad calendar. */
 export type TrainerRoadCheck =
@@ -13,11 +14,15 @@ const TIMEOUT_MS = 8_000;
 
 /**
  * Read the athlete's TrainerRoad calendar now, to show it works: the next
- * planned workout in the coming two weeks, or that there's none. A feed that
- * fails or takes too long comes back as `{ ok: false }`.
+ * planned workout in the coming two weeks, in the sports TrainerRoad plans, or
+ * that there's none. A feed that fails or takes too long comes back as `{ ok: false }`.
  */
-export async function checkTrainerRoad(calendarUrl: string, cacheScope: string | undefined): Promise<TrainerRoadCheck> {
-  const client = new TrainerRoadClient({ calendarUrl, cacheScope });
+export async function checkTrainerRoad(
+  calendarUrl: string,
+  cacheScope: string | undefined,
+  sports: TrainerRoadSport[] | null
+): Promise<TrainerRoadCheck> {
+  const client = new TrainerRoadClient({ calendarUrl, cacheScope, sports });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const workouts = await Promise.race([

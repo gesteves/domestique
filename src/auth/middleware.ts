@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'crypto';
 import { localhostAllowedOrigins, originValidationResponse } from '@modelcontextprotocol/server';
 import { logError } from '../utils/logger.js';
+import { parseTrainerRoadSports, TRAINERROAD_SPORTS, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
 
 /**
  * Validate the `Origin` header, as the 2026-07-28 Streamable HTTP transport
@@ -72,6 +73,15 @@ export function secureCompare(a: string, b: string): boolean {
   return timingSafeEqual(digest(a), digest(b));
 }
 
+/** Single-user mode: the sports TrainerRoad plans, from `TRAINERROAD_SPORTS`. Null for all of them. */
+function trainerRoadSportsFromEnv(): TrainerRoadSport[] | null {
+  const sports = parseTrainerRoadSports(process.env.TRAINERROAD_SPORTS);
+  if (sports === 'invalid') {
+    throw new Error(`TRAINERROAD_SPORTS must be a comma-separated list of: ${TRAINERROAD_SPORTS.join(', ')}`);
+  }
+  return sports;
+}
+
 /**
  * Load and validate all required environment variables.
  * Throws if any required variable is missing.
@@ -108,6 +118,8 @@ export function validateEnvironment(): void {
       `Missing required environment variables: ${missing.join(', ')}`
     );
   }
+
+  if (!isSignInMode()) trainerRoadSportsFromEnv();
 }
 
 /**
@@ -160,7 +172,7 @@ export function getConfig() {
           mcpAuthToken: process.env.MCP_AUTH_TOKEN!,
           intervalsApiKey: process.env.INTERVALS_API_KEY!,
           trainerRoad: process.env.TRAINERROAD_CALENDAR_URL
-            ? { calendarUrl: process.env.TRAINERROAD_CALENDAR_URL }
+            ? { calendarUrl: process.env.TRAINERROAD_CALENDAR_URL, sports: trainerRoadSportsFromEnv() }
             : null,
           // Garmin Connect personal API key, for Training Effect and VO2max.
           garmin: process.env.GARMIN_PERSONAL_API_KEY

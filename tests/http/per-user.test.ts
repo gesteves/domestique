@@ -207,13 +207,14 @@ describe('per-athlete integrations', () => {
       });
 
       await app.web.settings.setTrainerRoadCalendarUrl(userId, 'https://www.trainerroad.com/app/calendar/ical/saved');
+      await app.web.settings.setTrainerRoadSports(userId, ['cycling']);
       await app.web.settings.setGarminApiKey(userId, 'owner-garmin-key');
       await app.web.settings.saveWhoopConnection(userId, 100);
       app.web.invalidate('owner');
       const target = await resolveTarget('owner');
 
       expect(registryConfigs.at(-1)).toMatchObject({
-        trainerroad: { calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/saved', cacheScope: undefined },
+        trainerroad: { calendarUrl: 'https://www.trainerroad.com/app/calendar/ical/saved', cacheScope: undefined, sports: ['cycling'] },
         garmin: { apiKey: 'owner-garmin-key', tokenScope: undefined },
         whoop: { clientId: 'whoop-client', tokenScope: undefined },
       });

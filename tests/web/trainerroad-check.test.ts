@@ -29,26 +29,26 @@ describe('checkTrainerRoad', () => {
       workout('Tomorrow', '2026-12-12T00:00:00.000Z'),
     ]);
 
-    expect(await checkTrainerRoad('https://www.trainerroad.com/feed', 'user-2')).toEqual({
+    expect(await checkTrainerRoad('https://www.trainerroad.com/feed', 'user-2', ['cycling'])).toEqual({
       ok: true,
       next: { name: 'Tomorrow', scheduledFor: '2026-12-12T00:00:00.000Z', allDay: true },
     });
-    expect(TrainerRoadClient).toHaveBeenCalledWith({ calendarUrl: 'https://www.trainerroad.com/feed', cacheScope: 'user-2' });
+    expect(TrainerRoadClient).toHaveBeenCalledWith({ calendarUrl: 'https://www.trainerroad.com/feed', cacheScope: 'user-2', sports: ['cycling'] });
     expect(getUpcomingWorkouts).toHaveBeenCalledWith(14);
   });
 
   it("keeps today's all-day workout", async () => {
     getUpcomingWorkouts.mockResolvedValue([workout('Today', '2026-12-11T00:00:00.000Z')]);
-    expect(await checkTrainerRoad('u', undefined)).toMatchObject({ ok: true, next: { name: 'Today', allDay: true } });
+    expect(await checkTrainerRoad('u', undefined, null)).toMatchObject({ ok: true, next: { name: 'Today', allDay: true } });
   });
 
   it('says so when nothing is planned', async () => {
     getUpcomingWorkouts.mockResolvedValue([]);
-    expect(await checkTrainerRoad('u', undefined)).toEqual({ ok: true, next: null });
+    expect(await checkTrainerRoad('u', undefined, null)).toEqual({ ok: true, next: null });
   });
 
   it('reports a feed that fails', async () => {
     getUpcomingWorkouts.mockRejectedValue(new Error('HTTP 404'));
-    expect(await checkTrainerRoad('u', undefined)).toEqual({ ok: false });
+    expect(await checkTrainerRoad('u', undefined, null)).toEqual({ ok: false });
   });
 });

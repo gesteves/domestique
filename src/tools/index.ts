@@ -126,6 +126,7 @@ import { viewUri, type ViewName } from './views.js';
 import { formatResponseDates } from '../utils/date-formatting.js';
 import { type HintGenerator, generateHints } from '../utils/hints.js';
 import { RANGE_LIMITS } from '../utils/tz.js';
+import { trainerRoadPlans, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
 import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.js';
 import type { CreateWorkoutInput, GarminConfig, IntervalsConfig, TrainerRoadConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput, WhoopConfig } from '../types/index.js';
 import {
@@ -324,7 +325,10 @@ export class ToolRegistry {
   // source isn't connected — better to hide a tool than register one that
   // returns empty results without explanation.
   private readonly hasWhoop: boolean;
-  private readonly hasTrainerRoad: boolean;
+  /** Whether TrainerRoad plans the athlete's runs, so there are runs to sync. */
+  private readonly syncsTrainerRoadRuns: boolean;
+  /** The only sports TrainerRoad plans, or null for all of them (or no TrainerRoad). */
+  private readonly trainerRoadSports: TrainerRoadSport[] | null;
   private readonly hasGoogleWeather: boolean;
 
   constructor(config: ToolsConfig) {
@@ -361,7 +365,8 @@ export class ToolRegistry {
       : null;
     this.hasWhoop = whoopClient !== null;
     this.trainerroadClient = trainerroadClient;
-    this.hasTrainerRoad = trainerroadClient !== null;
+    this.trainerRoadSports = config.trainerroad?.sports ?? null;
+    this.syncsTrainerRoadRuns = trainerroadClient !== null && trainerRoadPlans(this.trainerRoadSports, 'Running');
     this.hasGoogleWeather = googleWeatherClient !== null;
 
     // Connect Whoop client to Intervals.icu timezone for proper date filtering
@@ -647,7 +652,7 @@ export class ToolRegistry {
     register({
       name: 'get_upcoming_activities',
       title: 'Upcoming Activities',
-      description: `Planned workouts and races in a future date range. Workouts are merged from TrainerRoad and Intervals.icu (a workout in both is listed once, from TrainerRoad, because it carries more detail, with its Intervals.icu copy in \`also_planned_in\`); races come from Intervals.icu (single-discipline races) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — \`priority\` gives a race's A/B/C priority when it's known, and \`description\` often carries course notes, so read both before recommending training adjustments. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE} ${noteAuthorNote}`,
+      description: `Planned workouts and races in a future date range. Workouts are merged from TrainerRoad and Intervals.icu (a workout in both is listed once, from TrainerRoad, because it carries more detail, with its Intervals.icu copy in \`also_planned_in\`).${this.trainerRoadSports ? ` The athlete follows only TrainerRoad's ${this.trainerRoadSports.join(' and ')} workouts, so its others are left out on purpose.` : ''} Races come from Intervals.icu (single-discipline races) and the TrainerRoad calendar (triathlons: an all-day event paired with workout legs of the same name) — \`priority\` gives a race's A/B/C priority when it's known, and \`description\` often carries course notes, so read both before recommending training adjustments. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so the schedule can be interpreted in light of upcoming vacations or ongoing injuries, plus any weekly targets (load, time, distance) set in Intervals.icu. When weather is configured, \`weather\` gives the daytime forecast at the athlete's weather locations for each day in the next 9 with a planned workout or race. Use for weekly/monthly schedule views, expected-load summaries, race-schedule context, periodization or taper conversations, or to surface untriaged TrainerRoad runs that should sync to Intervals.icu. Defaults to today through 7 days out; \`oldest\` and \`newest\` accept ISO YYYY-MM-DD or natural language; optional \`sport\` filter narrows workouts by discipline; optional \`type\` filter narrows to a single event category ('workouts' or 'races'). ${SCHEDULED_ORDERING_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         oldest: z.string().max(MAX_SHORT).optional().describe('Start date (defaults to today; e.g., "2024-01-01", "tomorrow")'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to 7 days from start)'),
@@ -811,7 +816,7 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       handler: async (args: { event_id: string }) => this.planningTools.deleteCalendarEvent(args.event_id),
     });
 
-    if (this.hasTrainerRoad) {
+    if (this.syncsTrainerRoadRuns) {
       register({
         name: 'sync_trainerroad_runs',
         title: 'Sync TrainerRoad Runs',
@@ -1035,7 +1040,7 @@ Write without asking first; the workout changes a note describes still need the 
     register({
       name: 'get_training_load_trends',
       title: 'Training Load Trends',
-      description: `Daily CTL (fitness), ATL (fatigue), and TSB (form) over a date range, plus ramp rate, ACWR (acute:chronic workload ratio) for injury-risk assessment, and Intervals.icu's estimated FTP per sport. Use this to spot fitness/form/fatigue trends, gate training progression on safe ramp rates, or correlate load against recovery or completed work. Pass \`granularity: 'week'\` for weekly rows (end-of-week values and CTL change) instead of daily ones. When \`newest\` is in the future, days after today are projected from the planned TrainerRoad and Intervals.icu workouts and flagged \`projected\`, and \`projection\` gives the end-of-range CTL/ATL/TSB. Projections are Domestique's estimate, assuming every planned workout is done as planned. Date parameters accept ISO YYYY-MM-DD or natural language ("42 days ago", "last quarter"); newest defaults to today.`,
+      description: `Daily CTL (fitness), ATL (fatigue), and TSB (form) over a date range, plus ramp rate, ACWR (acute:chronic workload ratio) for injury-risk assessment, and Intervals.icu's estimated FTP per sport. Use this to spot fitness/form/fatigue trends, gate training progression on safe ramp rates, or correlate load against recovery or completed work. Pass \`granularity: 'week'\` for weekly rows (end-of-week values and CTL change) instead of daily ones. When \`newest\` is in the future, days after today are projected from the planned TrainerRoad and Intervals.icu workouts and flagged \`projected\`, and \`projection\` gives the end-of-range CTL/ATL/TSB and, in \`planned_load_ends\`, where each sport's plan runs out. Projections are Domestique's estimate, assuming every planned workout is done as planned. Date parameters accept ISO YYYY-MM-DD or natural language ("42 days ago", "last quarter"); newest defaults to today.`,
       inputSchema: {
         oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "42 days ago")'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today). A future date adds projected days'),

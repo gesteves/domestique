@@ -5,9 +5,11 @@ import {
   addWhoopFields,
   saveGarminApiKey,
   saveTrainerRoadCalendar,
+  saveTrainerRoadSports,
   type SettingsFormState,
   type WhoopFieldsFormState,
 } from '../web/settings-actions.js';
+import { TRAINERROAD_SPORTS, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
 import { FormButtons, useDone } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
 import { Button, Notice } from './ui.js';
@@ -36,6 +38,42 @@ export function TrainerRoadForm({ configured }: { configured: boolean }) {
         ></wa-input>
       </form>
       <FormButtons formId={formId} label={configured ? 'Replace link' : 'Connect TrainerRoad'} icon={configured ? undefined : 'plug'} pending={pending} />
+    </>
+  );
+}
+
+const SPORT_LABELS: Record<TrainerRoadSport, string> = { cycling: 'Rides', running: 'Runs', swimming: 'Swims' };
+
+/** Pick which sports TrainerRoad plans; null for all of them. */
+export function TrainerRoadSportsForm({ sports }: { sports: TrainerRoadSport[] | null }) {
+  const [state, action, pending] = useActionState(saveTrainerRoadSports, INITIAL);
+  useDone(state, state.saved, 'Sports updated.');
+  const formId = useId();
+  const hintId = useId();
+  return (
+    <>
+      <form id={formId} action={action} className="space-y-4">
+        {state.error && <Notice tone="error">{state.error}</Notice>}
+        <fieldset aria-describedby={hintId} className="space-y-3">
+          <legend className="font-semibold">Which workouts do you follow in TrainerRoad?</legend>
+          <p id={hintId} className="text-sm text-muted">
+            Domestique leaves out the rest, so they don't count as planned or missed. Races always show.
+          </p>
+          {TRAINERROAD_SPORTS.map((sport) => (
+            <wa-checkbox
+              suppressHydrationWarning
+              key={sport}
+              name="sports"
+              value={sport}
+              checked={!sports || sports.includes(sport)}
+              className="block"
+            >
+              {SPORT_LABELS[sport]}
+            </wa-checkbox>
+          ))}
+        </fieldset>
+      </form>
+      <FormButtons formId={formId} label="Save sports" pending={pending} />
     </>
   );
 }

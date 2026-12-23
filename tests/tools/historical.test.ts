@@ -719,7 +719,7 @@ describe('HistoricalTools', () => {
     it('projects days after today from planned workouts', async () => {
       vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue(mockTrainingLoadTrends);
       vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue([
-        { id: 'e1', scheduled_for: '2024-12-16T09:00:00Z', name: 'Threshold', expected_tss: 100, source: 'intervals.icu' },
+        { id: 'e1', scheduled_for: '2024-12-16T09:00:00Z', name: 'Threshold', sport: 'Running', expected_tss: 100, source: 'intervals.icu' },
         { id: 'e2', scheduled_for: '2024-12-17T09:00:00Z', name: 'Easy', source: 'intervals.icu' },
       ]);
 
@@ -744,6 +744,7 @@ describe('HistoricalTools', () => {
         planned_workouts: 2,
         planned_load: 100,
         workouts_without_load: 1,
+        planned_load_ends: [{ sport: 'running', date: '2024-12-16' }],
         end_ctl: Math.round(ctl2 * 10) / 10,
         end_atl: Math.round(atl2 * 10) / 10,
         end_tsb: Math.round((ctl2 - atl2) * 10) / 10,

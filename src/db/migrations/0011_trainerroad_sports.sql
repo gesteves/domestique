@@ -1,0 +1,1 @@
+ALTER TABLE `user_settings` ADD `trainerroad_sports` text;

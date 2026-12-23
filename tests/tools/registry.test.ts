@@ -223,6 +223,14 @@ describe('ToolRegistry', () => {
       expect(names.length).toBe(28);
     });
 
+    it("doesn't offer to sync TrainerRoad runs when TrainerRoad doesn't plan them", () => {
+      const names = (sports: ('cycling' | 'running')[]) =>
+        collectRegisteredTools(new ToolRegistry({ ...fullConfig, trainerroad: { calendarUrl: 'https://test.com', sports } }));
+
+      expect(names(['cycling'])).not.toContain('sync_trainerroad_runs');
+      expect(names(['cycling', 'running'])).toContain('sync_trainerroad_runs');
+    });
+
     it('registers only Intervals-only tools when all optional clients are missing', () => {
       const registryMinimal = new ToolRegistry({
         intervals: fullConfig.intervals,

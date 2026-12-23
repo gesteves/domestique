@@ -566,7 +566,9 @@ function signInMode(
       return {
         intervals: { athleteId: principal.athleteId, accessToken: token },
         whoop: whoopLinked && config.whoop ? { ...config.whoop, tokenScope: scope } : null,
-        trainerroad: saved.trainerroadCalendarUrl ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope } : null,
+        trainerroad: saved.trainerroadCalendarUrl
+          ? { calendarUrl: saved.trainerroadCalendarUrl, cacheScope: scope, sports: saved.trainerroadSports }
+          : null,
         garmin: saved.garminApiKey ? { apiKey: saved.garminApiKey, tokenScope: scope } : null,
         // The coach account coaches the owner alone.
         coach: principal.isOwner && config.intervalsCoachApiKey ? { apiKey: config.intervalsCoachApiKey } : null,
@@ -654,7 +656,7 @@ function singleUserMode(config: Config, single: NonNullable<Config['single']>): 
         intervals: { athleteId: config.ownerAthleteId, apiKey: single.intervalsApiKey },
         // The owner's Whoop tokens live under the original, unscoped keys.
         whoop: config.whoop ? { ...config.whoop } : null,
-        trainerroad: single.trainerRoad ? { calendarUrl: single.trainerRoad.calendarUrl } : null,
+        trainerroad: single.trainerRoad,
         // The owner's cached Garmin token lives under the original, unscoped key.
         garmin: single.garmin ? { apiKey: single.garmin.apiKey } : null,
         coach: config.intervalsCoachApiKey ? { apiKey: config.intervalsCoachApiKey } : null,
