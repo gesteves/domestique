@@ -72,7 +72,7 @@ function TriggeredDialog({
 }
 
 /**
- * A form in a dialog: Add task, Edit, Run now, Replace link. The form closes
+ * A form in a dialog: Add task, Edit, Run now, Settings. The form closes
  * the dialog itself when it's done (useCloseDialog), and puts its submit
  * button in the dialog's footer.
  */

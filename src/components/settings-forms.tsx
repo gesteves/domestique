@@ -1,11 +1,11 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useActionState, useId, useState } from 'react';
 import {
   addWhoopFields,
   saveGarminApiKey,
   saveTrainerRoadCalendar,
-  saveTrainerRoadSports,
+  saveTrainerRoadSettings,
   type SettingsFormState,
   type WhoopFieldsFormState,
 } from '../web/settings-actions.js';
@@ -13,13 +13,14 @@ import { TRAINERROAD_SPORTS, type TrainerRoadSport } from '../utils/trainerroad-
 import { FormButtons, useDone } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
 import { Button, Notice } from './ui.js';
+import { useWaEvents } from './wa.js';
 
 const INITIAL: SettingsFormState = { error: null, saved: false };
 
-/** Connect TrainerRoad with its private calendar link, or replace the saved one. */
-export function TrainerRoadForm({ configured }: { configured: boolean }) {
+/** Connect TrainerRoad with its private calendar link. */
+export function TrainerRoadForm() {
   const [state, action, pending] = useActionState(saveTrainerRoadCalendar, INITIAL);
-  useDone(state, state.saved, configured ? 'Calendar link replaced.' : 'TrainerRoad connected.');
+  useDone(state, state.saved, 'TrainerRoad connected.');
   const formId = useId();
   return (
     <>
@@ -27,7 +28,7 @@ export function TrainerRoadForm({ configured }: { configured: boolean }) {
         {state.error && <Notice tone="error">{state.error}</Notice>}
         <wa-input
           suppressHydrationWarning
-          label={configured ? 'New calendar link' : 'Calendar link'}
+          label="Calendar link"
           hint="Your private calendar link, from the Connections page in TrainerRoad. It starts with https://www.trainerroad.com/."
           name="calendarUrl"
           type="url"
@@ -37,43 +38,58 @@ export function TrainerRoadForm({ configured }: { configured: boolean }) {
           placeholder="https://www.trainerroad.com/…"
         ></wa-input>
       </form>
-      <FormButtons formId={formId} label={configured ? 'Replace link' : 'Connect TrainerRoad'} icon={configured ? undefined : 'plug'} pending={pending} />
+      <FormButtons formId={formId} label="Connect TrainerRoad" icon="plug" pending={pending} />
     </>
   );
 }
 
 const SPORT_LABELS: Record<TrainerRoadSport, string> = { cycling: 'Rides', running: 'Runs', swimming: 'Swims' };
 
-/** Pick which sports TrainerRoad plans; null for all of them. */
-export function TrainerRoadSportsForm({ sports }: { sports: TrainerRoadSport[] | null }) {
-  const [state, action, pending] = useActionState(saveTrainerRoadSports, INITIAL);
-  useDone(state, state.saved, 'Sports updated.');
+/**
+ * Change the calendar link, and which sports to sync (null for all of them).
+ * The saved link is private, so it's never sent to the page: a blank field keeps it.
+ */
+export function TrainerRoadSettingsForm({ sports }: { sports: TrainerRoadSport[] | null }) {
+  const [state, action, pending] = useActionState(saveTrainerRoadSettings, INITIAL);
+  useDone(state, state.saved, 'TrainerRoad settings saved.');
+  const [picked, setPicked] = useState<readonly string[]>(sports ?? TRAINERROAD_SPORTS);
+  // The boxes' change events bubble up to the fieldset.
+  const boxes = useWaEvents<HTMLFieldSetElement>({
+    change: (event) => {
+      const { value, checked } = event.target as HTMLInputElement;
+      setPicked((now) => (checked ? [...now, value] : now.filter((sport) => sport !== value)));
+    },
+  });
   const formId = useId();
   const hintId = useId();
   return (
     <>
-      <form id={formId} action={action} className="space-y-4">
+      {/* React resets a form once its action is done, even one that failed: that would clear the boxes and the link to correct. */}
+      <form id={formId} action={action} onReset={(event) => event.preventDefault()} className="space-y-6">
         {state.error && <Notice tone="error">{state.error}</Notice>}
-        <fieldset aria-describedby={hintId} className="space-y-3">
-          <legend className="font-semibold">Which workouts do you follow in TrainerRoad?</legend>
-          <p id={hintId} className="text-sm text-muted">
-            Domestique leaves out the rest, so they don't count as planned or missed. Races always show.
-          </p>
+        <wa-input
+          suppressHydrationWarning
+          label="Calendar link"
+          hint="Your link is saved. To replace it, paste a new one from the Connections page in TrainerRoad."
+          name="calendarUrl"
+          type="url"
+          autocomplete="off"
+          spellcheck={false}
+          placeholder="https://www.trainerroad.com/…"
+        ></wa-input>
+        <fieldset ref={boxes} aria-describedby={hintId} className="space-y-3">
+          <legend className="[font-weight:var(--wa-form-control-label-font-weight)]">Workouts to sync</legend>
           {TRAINERROAD_SPORTS.map((sport) => (
-            <wa-checkbox
-              suppressHydrationWarning
-              key={sport}
-              name="sports"
-              value={sport}
-              checked={!sports || sports.includes(sport)}
-              className="block"
-            >
+            <wa-checkbox suppressHydrationWarning key={sport} name="sports" value={sport} checked={picked.includes(sport)} className="block">
               {SPORT_LABELS[sport]}
             </wa-checkbox>
           ))}
+          <p id={hintId} className="text-sm text-muted">
+            Pick at least one. Races always sync.
+          </p>
         </fieldset>
       </form>
-      <FormButtons formId={formId} label="Save sports" pending={pending} />
+      <FormButtons formId={formId} label="Save" pending={pending} disabled={picked.length === 0} />
     </>
   );
 }

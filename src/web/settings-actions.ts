@@ -37,27 +37,37 @@ function changed(web: NonNullable<ReturnType<typeof webServices>>, principalKey:
   revalidatePath('/settings');
 }
 
-/** Save the TrainerRoad calendar feed URL, after checking it's a calendar. */
+/** Reads a pasted TrainerRoad calendar link and checks that it serves a calendar. */
+async function checkCalendarLink(raw: string): Promise<{ url: string } | { error: string }> {
+  const url = parseTrainerRoadCalendarUrl(raw);
+  if (!url) return { error: "That isn't a TrainerRoad calendar link. It starts with https://www.trainerroad.com/." };
+  if (!(await isCalendarFeed(url))) {
+    return { error: "TrainerRoad didn't return a calendar for that link. Copy it again from the Connections page in TrainerRoad and paste it here." };
+  }
+  return { url };
+}
+
+/** Connect TrainerRoad: save its calendar feed URL, after checking it's a calendar. */
 export async function saveTrainerRoadCalendar(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
-  const url = parseTrainerRoadCalendarUrl(String(form.get('calendarUrl') ?? ''));
-  if (!url) {
-    return { saved: false, error: "That isn't a TrainerRoad calendar link. It starts with https://www.trainerroad.com/." };
-  }
-  if (!(await isCalendarFeed(url))) {
-    return { saved: false, error: "TrainerRoad didn't return a calendar for that link. Copy it again from the Connections page in TrainerRoad and paste it here." };
-  }
-  await web.settings.setTrainerRoadCalendarUrl(viewer.userId, url);
+  const link = await checkCalendarLink(String(form.get('calendarUrl') ?? ''));
+  if ('error' in link) return { saved: false, error: link.error };
+  await web.settings.setTrainerRoadCalendarUrl(viewer.userId, link.url);
   changed(web, viewer.principal.key);
   return { saved: true, error: null };
 }
 
-/** Save which sports TrainerRoad plans. */
-export async function saveTrainerRoadSports(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
+/** Save which sports TrainerRoad plans and, unless it's blank, a new calendar link. Nothing is saved if either is wrong. */
+export async function saveTrainerRoadSettings(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
   const sports = normalizeTrainerRoadSports(form.getAll('sports').map(String));
-  if (sports?.length === 0) {
-    return { saved: false, error: 'Pick at least one sport. To stop using TrainerRoad, disconnect it instead.' };
+  // The form disables Save then, so this only catches a request made another way.
+  if (sports?.length === 0) return { saved: false, error: 'Pick at least one kind of workout.' };
+  const raw = String(form.get('calendarUrl') ?? '').trim();
+  if (raw) {
+    const link = await checkCalendarLink(raw);
+    if ('error' in link) return { saved: false, error: link.error };
+    await web.settings.setTrainerRoadCalendarUrl(viewer.userId, link.url);
   }
   await web.settings.setTrainerRoadSports(viewer.userId, sports);
   changed(web, viewer.principal.key);
