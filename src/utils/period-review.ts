@@ -1,3 +1,4 @@
+import { parseDurationToSeconds } from './format-units.js';
 import { addDaysToYMD } from './tz.js';
 import type { NormalizedWorkout, PeriodReviewDay, PlannedWorkout } from '../types/index.js';
 
@@ -55,11 +56,83 @@ export function daysBetween(start: string, end: string): number {
   return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1;
 }
 
+/** A workout done for less than this share of its plan counts as partial. */
+const PARTIAL_BELOW = 0.8;
+
+/** A workout name as space-separated words, keeping variants ("Boarstone +1", "Polar Bear -3") distinct. */
+function nameWords(name: string | undefined): string {
+  const plain = (name ?? '').normalize('NFKD').replace(/[\p{M}'’]/gu, '').toLowerCase();
+  return (plain.match(/[+-]?\d+|[\p{L}\p{N}]+/gu) ?? []).join(' ');
+}
+
+/** A duration in seconds; undefined when missing or zero. */
+function seconds(duration: string | undefined): number | undefined {
+  return (duration && parseDurationToSeconds(duration)) || undefined;
+}
+
 /**
- * Pairs each day's planned workouts with the workouts completed that day,
- * matching by sport in order of start time. A planned workout with no match
- * is `missed` if its day is past, `today` if it is today, and `upcoming`
- * otherwise; a completed workout with no plan is marked `planned: false`.
+ * How long a completed workout took, to compare with its plan. Moving time,
+ * except for swims: their plans count the rests, which moving time leaves out.
+ */
+function comparableSeconds(c: NormalizedWorkout): number | undefined {
+  if (c.activity_type === 'Swimming' && c.end_time) {
+    const elapsed = (Date.parse(c.end_time) - Date.parse(c.start_time)) / 1000;
+    if (elapsed > 0) return elapsed;
+  }
+  return seconds(c.duration);
+}
+
+/**
+ * Matches one day's planned workouts with its completed ones, each used once.
+ * An activity named after a planned workout ("Zwift - TrainerRoad: Hannan")
+ * goes to it first, the longest name winning; what's left pairs by sport. Ties
+ * go to the closest duration, then to the order in the day.
+ */
+function matchDay(planned: PlannedWorkout[], completed: NormalizedWorkout[]): Map<PlannedWorkout, NormalizedWorkout> {
+  const pairs = planned.flatMap((p) => {
+    const names = [p.name, ...(p.also_planned_in ?? []).map((copy) => copy.name)].map(nameWords).filter(Boolean);
+    const expected = seconds(p.expected_duration);
+    return completed.flatMap((c) => {
+      const sameSport = c.activity_type != null && c.activity_type === p.sport;
+      // An unknown sport on either side doesn't rule out a match by name.
+      const mayMatchName = sameSport || !c.activity_type || !p.sport;
+      const activityName = ` ${nameWords(c.name)} `;
+      const nameLength = mayMatchName
+        ? Math.max(0, ...names.filter((name) => activityName.includes(` ${name} `)).map((name) => name.length))
+        : 0;
+      if (!nameLength && !sameSport) return [];
+      const actual = comparableSeconds(c);
+      const gap = expected && actual ? Math.abs(expected - actual) : Number.MAX_SAFE_INTEGER;
+      return [{ p, c, nameLength, gap }];
+    });
+  });
+  // The sort is stable, so equal pairs stay in the order of the day.
+  pairs.sort((a, b) => b.nameLength - a.nameLength || a.gap - b.gap);
+
+  const matches = new Map<PlannedWorkout, NormalizedWorkout>();
+  const used = new Set<NormalizedWorkout>();
+  for (const { p, c } of pairs) {
+    if (matches.has(p) || used.has(c)) continue;
+    matches.set(p, c);
+    used.add(c);
+  }
+  return matches;
+}
+
+/** Whether a workout was cut short: judged by duration, or by load when either duration is unknown. */
+function isPartial(p: PlannedWorkout, c: NormalizedWorkout): boolean {
+  const expected = seconds(p.expected_duration);
+  const actual = comparableSeconds(c);
+  if (expected && actual) return actual < expected * PARTIAL_BELOW;
+  return p.expected_tss != null && c.tss != null && c.tss < p.expected_tss * PARTIAL_BELOW;
+}
+
+/**
+ * Pairs each day's planned workouts with the workouts completed that day (see
+ * `matchDay`). A paired workout is `completed`, or `partial` if it was cut
+ * short. One with no match is `missed` if its day is past, `today` if it is
+ * today, and `upcoming` otherwise; a completed workout with no plan is marked
+ * `planned: false`.
  */
 export function pairPlannedWithCompleted(
   start: string,
@@ -76,21 +149,23 @@ export function pairPlannedWithCompleted(
     const dayCompleted = completed
       .filter((c) => c.start_time.slice(0, 10) === date)
       .sort((a, b) => a.start_time.localeCompare(b.start_time));
-    const used = new Set<string>();
+    const matches = matchDay(dayPlanned, dayCompleted);
+    const matched = new Set(matches.values());
 
-    const plannedOut = dayPlanned.map((p) => {
-      const match = dayCompleted.find((c) => !used.has(c.id) && c.activity_type != null && c.activity_type === p.sport);
-      if (match) used.add(match.id);
-      const status = match ? 'completed' : date < today ? 'missed' : date === today ? 'today' : 'upcoming';
+    const plannedOut = dayPlanned.map((p): PeriodReviewDay['planned'][number] => {
+      const match = matches.get(p);
+      const unmatchedStatus = date < today ? 'missed' : date === today ? 'today' : 'upcoming';
       return {
         name: p.name,
         ...(p.sport ? { sport: p.sport } : {}),
         source: p.source,
         ...(p.expected_tss != null ? { expected_load: Math.round(p.expected_tss) } : {}),
+        ...(match?.tss != null ? { actual_load: Math.round(match.tss) } : {}),
         ...(p.expected_duration ? { expected_duration: p.expected_duration } : {}),
-        status,
+        ...(match?.duration ? { actual_duration: match.duration } : {}),
+        status: match ? (isPartial(p, match) ? 'partial' : 'completed') : unmatchedStatus,
         ...(match ? { activity_id: match.id } : {}),
-      } as PeriodReviewDay['planned'][number];
+      };
     });
 
     const completedOut = dayCompleted.map((c) => ({
@@ -99,7 +174,7 @@ export function pairPlannedWithCompleted(
       ...(c.activity_type ? { sport: c.activity_type } : {}),
       ...(c.duration ? { duration: c.duration } : {}),
       ...(c.tss != null ? { load: Math.round(c.tss) } : {}),
-      planned: used.has(c.id),
+      planned: matched.has(c),
     }));
 
     days.push({ date, planned: plannedOut, completed: completedOut });

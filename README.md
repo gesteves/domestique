@@ -35,7 +35,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ### Historical/Trends
 - `get_strain_history` - Whoop strain, steps, and activities over a date range.
-- `get_activity_history` - Past completed workouts with matched Whoop strain, Garmin Training Effect, and calendar annotations.
+- `get_activity_history` - Past completed workouts with matched Whoop strain, Garmin Training Effect, calendar annotations, and optionally the comments on each.
 - `get_recovery_trends` - HRV, sleep, and recovery patterns over time.
 - `get_wellness_trends` - Daily Intervals.icu wellness metrics, including custom fields, over a date range, with averages and spread.
 - `get_activity_totals` - Aggregated totals over a date range: duration, distance, training load, zone distributions by sport, and wellness averages, optionally by week, month or year.
@@ -57,7 +57,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `log_wellness` - Log how you feel, sleep, nutrition, comments, custom wellness fields, or a CORE heat adaptation score for today or the past week, without overwriting device data.
 
 ### Calendar Events
-- `create_coach_note` - Keep the coach's week and block purposes, plan changes and reviews on the calendar, from its own account (needs a coach account).
+- `create_coach_note` - Keep the coach's season goal, week and block purposes, plan changes and reviews on the calendar, from its own account (needs a coach account).
 - `get_coach_notes` - Read the coach's notes in full, by type, date or text (needs a coach account).
 - `create_calendar_event` - Add a sick, injured, holiday, note, season start, weekly target, or race entry to the Intervals.icu calendar.
 - `update_calendar_event` - Update a calendar entry such as a sick day, holiday or note.

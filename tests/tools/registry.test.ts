@@ -125,6 +125,9 @@ describe('ToolRegistry', () => {
     expect([...withCoach.keys()]).toEqual(expect.arrayContaining(coachTools));
     expect(withCoach.size).toBe(32);
     expect(withCoach.get('create_calendar_event')).toContain('create_coach_note');
+    // Sessions read only the latest review, so a check-in's would hide a block's.
+    expect(withCoach.get('create_coach_note')).toContain('`review`: conclusions from a finished block or a race. Not for a check-in');
+    expect(withCoach.get('create_coach_note')).toContain('`season`: ');
 
     const without = describeAll(new ToolRegistry({ ...fullConfig, coach: null }));
     expect(without.size).toBe(29);

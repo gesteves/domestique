@@ -182,6 +182,7 @@ export interface NormalizedWorkout {
 
   // Notes
   notes?: WorkoutNote[]; // Notes/messages left by the athlete for this activity
+  notes_unavailable?: boolean; // True when they were asked for and couldn't be read
 
   // Detailed interval data (only included with skipExpensiveCalls: false)
   intervals?: WorkoutInterval[]; // Individual intervals with power, HR, cadence, and timing data
@@ -2110,8 +2111,10 @@ export interface PeriodReviewDay {
     sport?: ActivityType;
     source: PlannedWorkout['source'];
     expected_load?: number;
+    actual_load?: number;
     expected_duration?: string;
-    status: 'completed' | 'missed' | 'today' | 'upcoming';
+    actual_duration?: string;
+    status: 'completed' | 'partial' | 'missed' | 'today' | 'upcoming';
     activity_id?: string;
   }>;
   completed: Array<{

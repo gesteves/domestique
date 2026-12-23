@@ -7,6 +7,7 @@ import { IntervalsClient, type IntervalsTotalsRow, type AthleteCurveInfo } from 
 import { WhoopClient } from '../clients/whoop.js';
 import type { GarminClient } from '../clients/garmin.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
+import { mapWithConcurrency } from '../utils/concurrency.js';
 import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period, assertRangeWithin, RANGE_LIMITS } from '../utils/tz.js';
 import { enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../utils/training-load.js';
@@ -287,6 +288,9 @@ const CURVE_MODEL_LABELS: Record<string, string> = {
   CS: 'Critical speed',
 };
 
+/** Activities whose comments are fetched at once, to stay under Intervals.icu's rate limit. */
+const COMMENT_FETCH_CONCURRENCY = 4;
+
 export class HistoricalTools {
   constructor(
     private intervals: IntervalsClient,
@@ -328,7 +332,12 @@ export class HistoricalTools {
     if (startDate > endDate) {
       throw new ToolInputError(`"oldest" (${startDate}) is after "newest" (${endDate}). Swap them, or move oldest earlier.`);
     }
-    assertRangeWithin(startDate, endDate, RANGE_LIMITS.activityHistory, params.oldest);
+    assertRangeWithin(
+      startDate,
+      endDate,
+      params.include_comments ? RANGE_LIMITS.activityComments : RANGE_LIMITS.activityHistory,
+      params.oldest
+    );
 
     // Fetch Intervals.icu activities and annotations (from both calendars) in parallel.
     // Use skipExpensiveCalls since historical queries can return many activities
@@ -365,7 +374,27 @@ export class HistoricalTools {
           await enrichCompletedWorkouts(rawWorkouts, { whoop: this.whoop, garmin: this.garmin }, startDate, endDate)
         )
           .map(withZoneTimesOnly);
-    return { period: buildPeriod(startDate, endDate), workouts, annotations };
+    return {
+      period: buildPeriod(startDate, endDate),
+      workouts: params.include_comments ? await this.withComments(workouts) : workouts,
+      annotations,
+    };
+  }
+
+  /**
+   * Add each workout's comments as `notes`, as get_workout_details has them.
+   * One whose comments can't be read says so, so it doesn't pass for one without any.
+   */
+  private async withComments(workouts: WorkoutWithWhoop[]): Promise<WorkoutWithWhoop[]> {
+    return mapWithConcurrency(workouts, COMMENT_FETCH_CONCURRENCY, async (workout) => {
+      try {
+        const { notes } = await this.intervals.getActivityNotes(workout.id);
+        return notes.length > 0 ? { ...workout, notes } : workout;
+      } catch (error) {
+        logWarn('HistoricalTools', `Couldn't fetch the comments of activity ${workout.id}`, error);
+        return { ...workout, notes_unavailable: true };
+      }
+    });
   }
 
   /**

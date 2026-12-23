@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod';
+import { COACH_NOTE_TYPES } from '../utils/coach-notes.js';
 
 /**
  * Optional actionable next-step suggestions emitted by the response builder
@@ -372,6 +373,7 @@ const WorkoutSummaryZ = z.object({
   threshold_pace: z.string().optional().describe('Threshold pace at time of activity (running/swimming)'),
 
   notes: z.array(WorkoutNoteZ).optional().describe('Notes/messages left by the athlete or others (e.g., a coach) for this activity'),
+  notes_unavailable: z.boolean().optional().describe('True when the notes were asked for but could not be read; absence of notes then does not mean there are none'),
 
   // Whoop match data — present in summary too because matching is cheap and high-signal
   whoop: WhoopMatchedDataZ.nullable().optional().describe('Matched Whoop activity data. Absent when Whoop is not configured or no match was found'),
@@ -1014,7 +1016,7 @@ export const strainHistoryOutputSchema = {
 
 export const activityHistoryOutputSchema = {
   period: periodField,
-  workouts: z.array(WorkoutSummaryZ).describe('Completed workouts and fitness activities in the date range, sorted oldest to newest, with comprehensive metrics and matched Whoop strain data when available. Full per-activity detail (intervals, notes, weather) is available separately by activity ID.'),
+  workouts: z.array(WorkoutSummaryZ).describe('Completed workouts and fitness activities in the date range, sorted oldest to newest, with comprehensive metrics and matched Whoop strain data when available. Comments are in notes when include_comments is set. Full per-activity detail (intervals, notes, weather) is available separately by activity ID.'),
   annotations: annotationsField,
   hints: hintsField,
 } as const;
@@ -1134,8 +1136,10 @@ export const periodReviewOutputSchema = {
       sport: z.string().optional().describe('Sport'),
       source: z.string().describe('Calendar the workout is planned on: trainerroad, intervals.icu or zwift'),
       expected_load: z.number().optional().describe('Planned training load'),
+      actual_load: z.number().optional().describe('Training load of the completed workout paired with it'),
       expected_duration: z.string().optional().describe('Planned duration'),
-      status: z.enum(['completed', 'missed', 'today', 'upcoming']).describe('completed: a workout of the same sport was done that day; missed: none was and the day has passed; today: not done yet today; upcoming: a future day'),
+      actual_duration: z.string().optional().describe('Moving time of the completed workout paired with it'),
+      status: z.enum(['completed', 'partial', 'missed', 'today', 'upcoming']).describe('completed: done that day; partial: done, but cut short, at under 80% of the planned duration (rests included for swims; training load is compared when a duration is unknown); missed: none was and the day has passed; today: not done yet today; upcoming: a future day'),
       activity_id: z.string().optional().describe('Intervals.icu ID of the completed workout paired with it'),
     }).passthrough()).describe('Planned workouts that day, from TrainerRoad and Intervals.icu'),
     completed: z.array(z.object({
@@ -1146,7 +1150,7 @@ export const periodReviewOutputSchema = {
       load: z.number().optional().describe('Training load'),
       planned: z.boolean().describe('Whether it was paired with a planned workout'),
     }).passthrough()).describe('Workouts completed that day'),
-  }).passthrough()).optional().describe('For a week: each day, Monday to Sunday, with planned workouts paired with completed ones by sport. Use get_workout_details for detail on any activity'),
+  }).passthrough()).optional().describe('For a week: each day, Monday to Sunday, with planned workouts paired with completed ones by name, then by sport and closest duration. Use get_workout_details for detail on any activity'),
 } as const;
 
 export const activityStreamsOutputSchema = {
@@ -1497,7 +1501,7 @@ export const addActivityCommentOutputSchema = {
 
 const CoachNoteFields = {
   id: z.string().describe('Intervals.icu event ID'),
-  type: z.enum(['week', 'block', 'plan_change', 'review']).optional().describe("Kind of note; absent for one the coach's account wrote outside these tools"),
+  type: z.enum(COACH_NOTE_TYPES).optional().describe("Kind of note; absent for one the coach's account wrote outside these tools"),
   key: z.string().optional().describe('Key of a plan_change note. Pass it back to create_coach_note to correct this note'),
   title: z.string().describe('Title'),
   date: z.string().describe('Day the note is on; the Monday for a week note'),
