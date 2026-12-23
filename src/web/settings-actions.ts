@@ -12,6 +12,7 @@ import { forgetGarminToken } from './garmin-check.js';
 import { redisScope } from '../users/directory.js';
 import { parseActivityId, runRoutineNow, type RoutineRunNow } from './routine-run.js';
 import { currentViewer, webServices } from './session.js';
+import { normalizeTrainerRoadSports } from '../utils/trainerroad-sports.js';
 import { addMissingWhoopFields } from './whoop-fields.js';
 
 export interface SettingsFormState {
@@ -47,6 +48,18 @@ export async function saveTrainerRoadCalendar(_prev: SettingsFormState, form: Fo
     return { saved: false, error: "TrainerRoad didn't return a calendar for that link. Copy it again from the Connections page in TrainerRoad and paste it here." };
   }
   await web.settings.setTrainerRoadCalendarUrl(viewer.userId, url);
+  changed(web, viewer.principal.key);
+  return { saved: true, error: null };
+}
+
+/** Save which sports TrainerRoad plans. */
+export async function saveTrainerRoadSports(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
+  const { web, viewer } = await requireViewer();
+  const sports = normalizeTrainerRoadSports(form.getAll('sports').map(String));
+  if (sports?.length === 0) {
+    return { saved: false, error: 'Pick at least one sport. To stop using TrainerRoad, disconnect it instead.' };
+  }
+  await web.settings.setTrainerRoadSports(viewer.userId, sports);
   changed(web, viewer.principal.key);
   return { saved: true, error: null };
 }

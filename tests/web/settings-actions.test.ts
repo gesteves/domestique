@@ -21,7 +21,7 @@ vi.mock('../../src/web/session.js', () => ({
 const garmin = vi.hoisted(() => ({ forgetGarminToken: vi.fn() }));
 vi.mock('../../src/web/garmin-check.js', () => garmin);
 
-import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, setRoutinePaused } from '../../src/web/settings-actions.js';
+import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, saveTrainerRoadSports, setRoutinePaused } from '../../src/web/settings-actions.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -47,7 +47,7 @@ function form(fields: Record<string, string | string[]>): FormData {
 }
 
 const routines = { get: vi.fn(), update: vi.fn(), create: vi.fn(), setPaused: vi.fn() };
-const settings = { setGarminApiKey: vi.fn() };
+const settings = { setGarminApiKey: vi.fn(), setTrainerRoadSports: vi.fn() };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -93,6 +93,27 @@ describe('settings actions', () => {
     const result = await runRoutine({ error: null, needsPermission: false, started: null }, form({ routineId: 'r1', activityId: '' }));
     expect(result.error).toBe("Domestique can't read this task's saved token. Paste a new token under Edit.");
     expect(result.started).toBeNull();
+  });
+});
+
+describe('TrainerRoad sports', () => {
+  const initial = { saved: false, error: null };
+
+  it("saves the picked sports and rebuilds the athlete's tools", async () => {
+    expect(await saveTrainerRoadSports(initial, form({ sports: ['cycling', 'bogus'] }))).toEqual({ saved: true, error: null });
+    expect(settings.setTrainerRoadSports).toHaveBeenCalledWith('u1', ['cycling']);
+    expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
+  });
+
+  it('saves all of them as no choice', async () => {
+    await saveTrainerRoadSports(initial, form({ sports: ['swimming', 'running', 'cycling'] }));
+    expect(settings.setTrainerRoadSports).toHaveBeenCalledWith('u1', null);
+  });
+
+  it('needs at least one', async () => {
+    const result = await saveTrainerRoadSports(initial, form({}));
+    expect(result.error).toMatch(/Pick at least one sport/);
+    expect(settings.setTrainerRoadSports).not.toHaveBeenCalled();
   });
 });
 

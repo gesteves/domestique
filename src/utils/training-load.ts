@@ -1,4 +1,5 @@
 import { addDaysToYMD } from './tz.js';
+import { normalizeActivityTypeToSport } from './workout-utils.js';
 import type { DailyTrainingLoad, PlannedWorkout, WeeklyTrainingLoad } from '../types/index.js';
 
 /** CTL and ATL time constants, in days, as Intervals.icu uses them. */
@@ -9,15 +10,19 @@ const round1 = (n: number): number => Math.round(n * 10) / 10;
 
 /**
  * Sums planned load per day from planned workouts. Workouts without an
- * expected TSS add nothing and are counted in `unknown`.
+ * expected TSS add nothing and are counted in `unknown`. `ends` gives the
+ * last day each sport has load on, so a projection that falls because a
+ * sport isn't planned further doesn't read as lost fitness.
  */
 export function plannedLoadByDay(workouts: PlannedWorkout[]): {
   load: Map<string, number>;
   counts: Map<string, number>;
   unknown: number;
+  ends: { sport: string; date: string }[];
 } {
   const load = new Map<string, number>();
   const counts = new Map<string, number>();
+  const lastDay = new Map<string, string>();
   let unknown = 0;
   for (const w of workouts) {
     const day = w.scheduled_for.slice(0, 10);
@@ -27,8 +32,13 @@ export function plannedLoadByDay(workouts: PlannedWorkout[]): {
       continue;
     }
     load.set(day, (load.get(day) ?? 0) + w.expected_tss);
+    if (w.expected_tss > 0) {
+      const sport = normalizeActivityTypeToSport(w.sport ?? 'Other');
+      if (day > (lastDay.get(sport) ?? '')) lastDay.set(sport, day);
+    }
   }
-  return { load, counts, unknown };
+  const ends = [...lastDay].map(([sport, date]) => ({ sport, date })).sort((a, b) => a.sport.localeCompare(b.sport));
+  return { load, counts, unknown, ends };
 }
 
 /**

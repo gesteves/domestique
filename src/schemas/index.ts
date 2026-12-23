@@ -530,6 +530,10 @@ const TrainingLoadProjectionZ = z.object({
   planned_workouts: z.number().describe('Planned workouts in the projected days'),
   planned_load: z.number().describe('Total planned load in the projected days'),
   workouts_without_load: z.number().describe('Planned workouts with no expected load, which the projection counts as zero'),
+  planned_load_ends: z.array(z.object({
+    sport: z.string().describe('Sport'),
+    date: z.string().describe('Last projected day with planned load in this sport'),
+  })).describe("Where each sport's plan runs out within the projected days. After that date the sport adds no load, so a falling CTL can mean that it isn't planned yet, not that fitness will drop. A sport that isn't listed has no planned load at all"),
   end_ctl: z.number().describe('Projected CTL on the last day'),
   end_atl: z.number().describe('Projected ATL on the last day'),
   end_tsb: z.number().describe('Projected TSB on the last day'),

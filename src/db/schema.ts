@@ -26,6 +26,8 @@ export const userSettings = sqliteTable('user_settings', {
     .primaryKey()
     .references(() => user.id, { onDelete: 'cascade' }),
   trainerroadCalendarUrl: text('trainerroad_calendar_url'),
+  /** The sports TrainerRoad plans, comma-separated. Null for all of them. */
+  trainerroadSports: text('trainerroad_sports'),
   garminApiKey: text('garmin_api_key'),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()

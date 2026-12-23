@@ -4,15 +4,18 @@ import type { Database } from '../db/index.js';
 import { userSettings, whoopConnection } from '../db/schema.js';
 import { logWarn } from '../utils/logger.js';
 import { TRAINERROAD_HOSTS } from '../clients/trainerroad.js';
+import { parseTrainerRoadSports, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
 
 /** An athlete's own integrations, decrypted. */
 export interface UserSettings {
   trainerroadCalendarUrl: string | null;
+  /** The sports TrainerRoad plans; null for all of them */
+  trainerroadSports: TrainerRoadSport[] | null;
   /** Garmin Connect personal API key */
   garminApiKey: string | null;
 }
 
-const EMPTY: UserSettings = { trainerroadCalendarUrl: null, garminApiKey: null };
+const EMPTY: UserSettings = { trainerroadCalendarUrl: null, trainerroadSports: null, garminApiKey: null };
 
 /**
  * Per-athlete settings and Whoop links, in the database. Secrets are
@@ -32,8 +35,10 @@ export class UserSettingsStore {
   async get(userId: string): Promise<UserSettings> {
     const [row] = await this.db.select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
     if (!row) return EMPTY;
+    const sports = parseTrainerRoadSports(row.trainerroadSports);
     return {
       trainerroadCalendarUrl: await this.decrypt(row.trainerroadCalendarUrl),
+      trainerroadSports: sports === 'invalid' ? null : sports,
       garminApiKey: await this.decrypt(row.garminApiKey),
     };
   }
@@ -41,6 +46,11 @@ export class UserSettingsStore {
   /** Save or (with null) remove the TrainerRoad calendar feed URL. */
   async setTrainerRoadCalendarUrl(userId: string, url: string | null): Promise<void> {
     await this.upsert(userId, { trainerroadCalendarUrl: await this.encrypt(url) });
+  }
+
+  /** Save the sports TrainerRoad plans; null for all of them. Kept when the calendar link changes. */
+  async setTrainerRoadSports(userId: string, sports: TrainerRoadSport[] | null): Promise<void> {
+    await this.upsert(userId, { trainerroadSports: sports?.join(',') ?? null });
   }
 
   /** Save or (with null) remove the Garmin Connect personal API key. */

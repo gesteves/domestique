@@ -81,6 +81,7 @@ describe('auth/middleware', () => {
     'REDIS_URL',
     'INTERVALS_WEBHOOK_SECRET',
     'TRAINERROAD_CALENDAR_URL',
+    'TRAINERROAD_SPORTS',
     'GARMIN_PERSONAL_API_KEY',
     'WORKOUT_ANALYSIS_ROUTINE_URL',
     'WORKOUT_ANALYSIS_ROUTINE_TOKEN',
@@ -219,10 +220,15 @@ describe('auth/middleware', () => {
       expect(config.single).toEqual({
         mcpAuthToken: 'mcp-token',
         intervalsApiKey: 'api-key',
-        trainerRoad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x' },
+        trainerRoad: { calendarUrl: 'https://www.trainerroad.com/calendar/ical/x', sports: null },
         garmin: { apiKey: 'garmin-key' },
         workoutAnalysis: { url: 'https://api.anthropic.com/v1/claude_code/routines/x/fire', token: 'routine-token' },
       });
+    });
+
+    it('refuses to start on an unknown TrainerRoad sport', () => {
+      useEnv({ TRAINERROAD_SPORTS: 'cycling,bike' }, SINGLE_USER_ENV);
+      expect(() => validateEnvironment()).toThrow('TRAINERROAD_SPORTS must be a comma-separated list of: cycling, running, swimming');
     });
 
     it('needs both routine variables for the single-user routine', () => {

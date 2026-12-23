@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mergeWorkouts } from '../../src/utils/workout-utils.js';
 import { TrainerRoadClient } from '../../src/clients/trainerroad.js';
 import { categorizeAnnotation } from '../../src/utils/annotation-categorizer.js';
 import { classifyRacePriority } from '../../src/utils/race-priority-classifier.js';
@@ -75,6 +76,49 @@ END:VCALENDAR`;
     vi.useRealTimers();
     vi.unstubAllGlobals();
     mockFetch.mockReset();
+  });
+
+  describe('with only some sports planned in TrainerRoad', () => {
+    const event = (uid: string, summary: string, description = '') =>
+      `BEGIN:VEVENT\nDTSTART;VALUE=DATE:20241216\nDTEND;VALUE=DATE:20241217\nUID:${uid}\nSUMMARY:${summary}\nDESCRIPTION:${description}\nEND:VEVENT\n`;
+    const feed =
+      'BEGIN:VCALENDAR\nVERSION:2.0\n' +
+      event('ride', '2:00 - Gibbs', 'TSS 86') +
+      event('run', '0:30 - Brick Run', '10min Easy') +
+      event('swim', '1:00 - Base Intervals', '400m Easy Warm-Up') +
+      event('race', 'Escape from Alcatraz') +
+      event('leg1', '0:45 - Escape from Alcatraz') +
+      event('leg2', '1:00 - Escape from Alcatraz') +
+      event('leg3', '1:10 - Escape from Alcatraz') +
+      'END:VCALENDAR';
+    const cyclingOnly = () => new TrainerRoadClient({ calendarUrl: 'https://www.trainerroad.com/ical', sports: ['cycling'] });
+
+    beforeEach(() => {
+      mockFetch.mockImplementation(async () => new Response(feed));
+    });
+
+    it('leaves out planned workouts in the other sports, but not races', async () => {
+      const tr = cyclingOnly();
+      expect((await tr.getPlannedWorkouts('2024-12-16', '2024-12-16')).map((w) => w.name)).toEqual(['Gibbs']);
+      expect((await tr.getRaces('2024-12-16', '2024-12-16')).map((r) => r.name)).toEqual(['Escape from Alcatraz']);
+      expect(await tr.getAnnotations('2024-12-16', '2024-12-16')).toEqual([]);
+    });
+
+    it("still knows a left-out run is in the feed, so its synced copy isn't an orphan", async () => {
+      const tr = cyclingOnly();
+      expect(await tr.getEventIds()).toContain('run');
+      expect(await tr.getWorkoutName('run')).toBeUndefined();
+      expect(await tr.getWorkoutName('ride')).toBe('Gibbs');
+    });
+
+    it("keeps the load of a run planned in Intervals.icu with the same name", async () => {
+      const mine = { id: '1', name: 'Brick Run', scheduled_for: '2024-12-16T00:00:00Z', sport: 'Running' as const, expected_tss: 21, source: 'intervals.icu' as const };
+      const merge = async (tr: TrainerRoadClient) =>
+        mergeWorkouts(await tr.getPlannedWorkouts('2024-12-16', '2024-12-16'), [mine]).find((w) => w.name === 'Brick Run');
+
+      expect(await merge(client)).toMatchObject({ source: 'trainerroad', expected_tss: undefined });
+      expect(await merge(cyclingOnly())).toEqual(mine);
+    });
   });
 
   describe('getPlannedWorkouts', () => {

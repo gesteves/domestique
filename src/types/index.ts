@@ -1,6 +1,7 @@
 import type { Period } from '../utils/tz.js';
 import type { RunningDynamics, PedalingMetrics } from '../utils/dynamics-metrics.js';
 import type { PlannedWorkoutSummary } from '../utils/workout-check.js';
+import type { TrainerRoadSport } from '../utils/trainerroad-sports.js';
 
 export type { Period, RunningDynamics, PedalingMetrics };
 
@@ -871,6 +872,8 @@ export interface TrainingLoadProjection {
   planned_workouts: number;
   planned_load: number;
   workouts_without_load: number;
+  /** Per sport, the last projected day with planned load: past it, the sport adds nothing */
+  planned_load_ends: { sport: string; date: string }[];
   end_ctl: number;
   end_atl: number;
   end_tsb: number;
@@ -928,6 +931,11 @@ export interface TrainerRoadConfig {
    * the owner, whose cache uses the original key.
    */
   cacheScope?: string;
+  /**
+   * The sports TrainerRoad plans for this athlete: planned workouts in the
+   * others are left out. Null or omitted for all of them.
+   */
+  sports?: TrainerRoadSport[] | null;
 }
 
 // Date range for queries
