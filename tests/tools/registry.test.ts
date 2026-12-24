@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolRegistry } from '../../src/tools/index.js';
 import { IntervalsClient } from '../../src/clients/intervals.js';
+import { COACH_NOTE_TYPES } from '../../src/utils/coach-notes.js';
 
 // Mock all clients
 vi.mock('../../src/clients/intervals.js', () => ({
@@ -125,13 +126,24 @@ describe('ToolRegistry', () => {
     expect([...withCoach.keys()]).toEqual(expect.arrayContaining(coachTools));
     expect(withCoach.size).toBe(32);
     expect(withCoach.get('create_calendar_event')).toContain('create_coach_note');
-    // Sessions read only the latest review, so a check-in's would hide a block's.
-    expect(withCoach.get('create_coach_note')).toContain('`review`: conclusions from a finished block or a race. Not for a check-in');
-    expect(withCoach.get('create_coach_note')).toContain('`season`: ');
+    for (const type of COACH_NOTE_TYPES) expect(withCoach.get('create_coach_note')).toContain(`\`${type}\`: `);
 
     const without = describeAll(new ToolRegistry({ ...fullConfig, coach: null }));
     expect(without.size).toBe(29);
     for (const description of without.values()) expect(description).not.toMatch(/coach_note|coach_comment/);
+  });
+
+  it('describes the tools without telling the model how to behave, and short enough not to be cut', () => {
+    const tools = new Map<string, string>();
+    new ToolRegistry({ ...fullConfig, coach: { apiKey: 'coach-key' }, googleWeather: { apiKey: 'k' }, settings: {} as any }).registerTools({
+      registerTool: vi.fn((name: string, config: { description: string }) => tools.set(name, config.description)),
+    } as any);
+    expect(tools.has('delete_routine')).toBe(true);
+    for (const [name, description] of tools) {
+      // Older Claude Code versions cut a description at 2,048 characters.
+      expect(description.length, name).toBeLessThanOrEqual(2048);
+      expect(description, name).not.toMatch(/without asking|ask (them|the athlete|first)|confirm with|offer (to|before)|always prefer|do not re-|never (estimate|infer)/i);
+    }
   });
 
   describe('registerTools', () => {

@@ -1407,7 +1407,7 @@ const PlannedWorkoutSummarySchema = z.object({
   distance: z.string().optional().describe('Planned distance. For swims, the total of every set and round, in the unit of the pool'),
   load: z.number().optional().describe('Planned training load'),
   steps_without_target: z.array(z.string()).optional().describe('Steps Intervals.icu found no pace, power or heart-rate target on, each with its cue and length, and its repeat if any. Expected for RPE-only or free-ride steps; anywhere else, the structure was missing a target. For swims, steps with no effort.'),
-}).describe('What Intervals.icu read from the saved workout. Check the duration against what was intended: a large gap means a step was misread, such as `400m` (400 minutes) where 0.4 km was meant. For swims, Domestique reads it from the FORM text, and there is no duration or load: check the distance.');
+}).describe('What Intervals.icu read from the saved workout. A duration far from what was intended means a step was misread, such as `400m` (400 minutes) where 0.4 km was meant. For swims, Domestique reads it from the FORM text, and there is only a distance, no duration or load.');
 
 export const createWorkoutOutputSchema = {
   id: z.number().optional().describe('Intervals.icu event ID'),
@@ -1415,7 +1415,7 @@ export const createWorkoutOutputSchema = {
   name: z.string().optional().describe('Name of the created workout, as given or as Domestique wrote it'),
   scheduled_for: z.string().optional().describe('Scheduled date/time'),
   intervals_icu_url: z.string().optional().describe('URL to view the workout in Intervals.icu'),
-  workout_doc: z.string().optional().describe('The workout syntax stored on the calendar, converted from `structure`: Intervals.icu workout-doc syntax for cycling/running, FORM text for swimming. Show to the athlete so they can verify what was created; show a swim in a code block, unchanged, so they can copy it into FORM.'),
+  workout_doc: z.string().optional().describe('The workout syntax stored on the calendar, converted from `structure`: Intervals.icu workout-doc syntax for cycling/running, FORM text for swimming. FORM needs the text for a swim exactly as it is here.'),
   planned: PlannedWorkoutSummarySchema.optional(),
 } as const;
 

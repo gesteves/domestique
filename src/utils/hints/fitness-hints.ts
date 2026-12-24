@@ -11,7 +11,7 @@ import type {
 
 /**
  * Hint for power curve analysis.
- * Guides LLM to check settings if there are improvements.
+ * Points at the current settings if there are improvements.
  */
 export const powerCurveProgressHint: HintGenerator<PowerCurvesResponse> = (data) => {
   if (!data.comparison) {
@@ -24,8 +24,8 @@ export const powerCurveProgressHint: HintGenerator<PowerCurvesResponse> = (data)
   const improvements = data.comparison.changes.filter((c) => c.improved && parseFloat(c.change_percent) >= 3);
   if (improvements.length > 0) {
     return (
-      `Significant power improvements detected. Use get_sports_settings with sports=['cycling'] to check ` +
-      `if FTP and power zones should be updated based on these improvements.`
+      `Best power is up 3% or more on the comparison period for at least one duration. get_sports_settings ` +
+      `with sports=['cycling'] has the current FTP and power zones.`
     );
   }
 
@@ -34,7 +34,7 @@ export const powerCurveProgressHint: HintGenerator<PowerCurvesResponse> = (data)
 
 /**
  * Hint for pace curve analysis.
- * Guides LLM to check settings if there are improvements.
+ * Points at the current settings if there are improvements.
  */
 export const paceCurveProgressHint: HintGenerator<PaceCurvesResponse> = (data) => {
   if (!data.comparison) {
@@ -52,8 +52,8 @@ export const paceCurveProgressHint: HintGenerator<PaceCurvesResponse> = (data) =
   if (improvements.length > 0) {
     const sport = data.sport === 'swimming' ? 'swimming' : 'running';
     return (
-      `Significant pace improvements detected. Use get_sports_settings with sports=['${sport}'] to check ` +
-      `if pace zones should be updated based on these improvements.`
+      `Best times are 3% or more faster than in the comparison period for at least one distance. ` +
+      `get_sports_settings with sports=['${sport}'] has the current threshold pace and pace zones.`
     );
   }
 
