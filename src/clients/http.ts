@@ -21,7 +21,10 @@ export function requestTimeoutSignal(timeoutMs: number = DEFAULT_HTTP_TIMEOUT_MS
  * ("The operation was aborted due to timeout" is unhelpful in tool output).
  */
 export function describeFetchError(error: unknown, timeoutMs: number = DEFAULT_HTTP_TIMEOUT_MS): Error | undefined {
-  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+  // By name, not `instanceof Error`: a DOMException from another realm (the VM
+  // contexts the tests run in) isn't an instance of this one's Error.
+  const name = (error as { name?: unknown } | null | undefined)?.name;
+  if (name === 'TimeoutError' || name === 'AbortError') {
     return new Error(`request timed out after ${Math.round(timeoutMs / 1000)}s`);
   }
   return error instanceof Error ? error : undefined;

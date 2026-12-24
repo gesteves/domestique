@@ -30,6 +30,7 @@ vi.mock('../../src/tools/index.js', () => ({
 import { createApp } from '../../src/http/app.js';
 import { claudeViewDomain } from '../../src/tools/views.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
+import { restoreEnv } from '../helpers/env.js';
 import { ToolRegistry } from '../../src/tools/index.js';
 import { PENDING_KEY } from '../../src/webhooks/routine-queue.js';
 import { WHOOP_SYNC_KEY_PREFIX } from '../../src/webhooks/whoop-sync-queue.js';
@@ -68,7 +69,7 @@ function ping(auth: { bearer?: string; query?: string } = {}) {
 }
 
 describe('single-user mode', () => {
-  const originalEnv = process.env;
+  const originalEnv = { ...process.env };
   let app: ReturnType<typeof createApp>;
   let appFetch: ReturnType<typeof createAppFetch>;
 
@@ -76,7 +77,6 @@ describe('single-user mode', () => {
     vi.clearAllMocks();
     redis.strings.clear();
     redis.zsets.clear();
-    process.env = { ...originalEnv };
     for (const key of ['INTERVALS_CLIENT_ID', 'INTERVALS_CLIENT_SECRET', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'DATABASE_PATH', 'INTERVALS_WEBHOOK_SECRET']) {
       delete process.env[key];
     }
@@ -86,7 +86,7 @@ describe('single-user mode', () => {
   });
 
   afterEach(() => {
-    process.env = originalEnv;
+    restoreEnv(originalEnv);
   });
 
   it('has no web app', () => {

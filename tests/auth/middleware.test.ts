@@ -7,17 +7,17 @@ import {
   isSignInMode,
   secureCompare,
 } from '../../src/auth/middleware.js';
+import { restoreEnv } from '../helpers/env.js';
 
 describe('auth/middleware', () => {
-  const originalEnv = process.env;
+  const originalEnv = { ...process.env };
 
   beforeEach(() => {
     vi.resetModules();
-    process.env = { ...originalEnv };
   });
 
   afterEach(() => {
-    process.env = originalEnv;
+    restoreEnv(originalEnv);
   });
 
   describe('rejectDisallowedOrigin', () => {

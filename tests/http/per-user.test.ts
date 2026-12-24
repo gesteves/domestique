@@ -6,6 +6,7 @@ import type { RoutineTarget, RoutineQueueDeps } from '../../src/webhooks/routine
 import type { WhoopSyncQueueDeps } from '../../src/webhooks/whoop-sync-queue.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, TEST_BASE_URL as BASE, browser, signIn, stubFetch, type Browser } from '../helpers/browser.js';
+import { restoreEnv } from '../helpers/env.js';
 
 // Registries record the config they were built with.
 const registryConfigs = vi.hoisted(() => [] as Array<Record<string, any>>);
@@ -134,7 +135,7 @@ describe('per-athlete integrations', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    process.env = { ...savedEnv };
+    restoreEnv(savedEnv);
   });
 
   /** Sign the friend in (inviting them first); returns their browser and user ID. */
@@ -634,7 +635,7 @@ describe('per-athlete integrations', () => {
 describe('connecting Whoop without Whoop configured', () => {
   const savedEnv = { ...process.env };
   afterEach(() => {
-    process.env = { ...savedEnv };
+    restoreEnv(savedEnv);
   });
 
   it('answers 404', async () => {
