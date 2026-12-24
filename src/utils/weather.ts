@@ -707,8 +707,10 @@ function selectAlerts(
   alerts: GoogleWeatherAlertsResponse | undefined,
   targetDate: string,
   locationTimezone: string
-): WeatherAlert[] {
-  const raw = alerts?.weatherAlerts ?? [];
+): WeatherAlert[] | undefined {
+  // Not fetched: "unknown" must not read as "no alerts".
+  if (!alerts) return undefined;
+  const raw = alerts.weatherAlerts ?? [];
   if (raw.length === 0) return [];
 
   // Local-day boundaries as UTC instants. `targetDate` is a YYYY-MM-DD in
@@ -933,5 +935,6 @@ export function compactLocationForecast(forecast: LocationForecast): CompactLoca
     hourly_forecast: forecast.hourly_forecast.map(compactHour),
     alerts: forecast.alerts,
     pollen: forecast.pollen,
+    unavailable: forecast.unavailable,
   };
 }

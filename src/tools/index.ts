@@ -669,8 +669,9 @@ export class ToolRegistry {
           .then(() => this.currentTools.getPlanWeather(dates))
           .catch((e) => {
             logWarn('ToolRegistry', 'Error fetching weather for upcoming activities', e);
-            return [];
+            return null;
           });
+        if (weather === null) return { ...upcoming, weather_unavailable: true };
         return weather?.length ? { ...upcoming, weather } : upcoming;
       },
       hints: [trainerroadSyncHint],
@@ -1029,7 +1030,7 @@ Writing a note doesn't change any workout. There is one note per type and date (
     register({
       name: 'get_period_review',
       title: 'Period Review',
-      description: `Review of a calendar week (Monday to Sunday), month or year in one call: totals by sport (time, distance, load, zones), wellness averages, CTL/ATL/TSB change, races, TrainerRoad training phase and calendar annotations, and headline totals compared with the previous period and the same period a year earlier. Months and years add weekly rows. A week adds each day's planned workouts (TrainerRoad and Intervals.icu) paired with the completed ones, by name and then by sport and duration, with planned and actual duration and load, and marked completed, partial (cut short), missed, today or upcoming. \`date\` is any day in the period (defaults to today, so \`period: 'week'\` reviews this week so far); use "last week", "last month" and the like for the previous one. A period in progress is compared with the same number of days of the others. ${noteAuthorNote}`,
+      description: `Review of a calendar week (Monday to Sunday), month or year in one call: totals by sport (time, distance, load, zones), wellness averages, CTL/ATL/TSB change, races, TrainerRoad training phase and calendar annotations, and headline totals compared with the previous period and the same period a year earlier. Months and years add weekly rows. A week adds each day's planned workouts (TrainerRoad and Intervals.icu) paired with the completed ones, by name and then by sport and duration, with planned and actual duration and load, and marked completed, partial (cut short), missed, today, upcoming, or unknown when the completed workouts couldn't be read. \`date\` is any day in the period (defaults to today, so \`period: 'week'\` reviews this week so far); use "last week", "last month" and the like for the previous one. A period in progress is compared with the same number of days of the others. ${noteAuthorNote}`,
       inputSchema: {
         period: z.enum(['week', 'month', 'year']).describe('Kind of period to review'),
         date: z.string().max(MAX_SHORT).optional().describe('Any date in the period (e.g., "2024-11-15", "last week", "last month"). Defaults to today'),

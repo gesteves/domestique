@@ -139,14 +139,14 @@ export function pairPlannedWithCompleted(
   end: string,
   today: string,
   planned: PlannedWorkout[],
-  completed: NormalizedWorkout[]
+  completed: NormalizedWorkout[] | null
 ): PeriodReviewDay[] {
   const days: PeriodReviewDay[] = [];
   for (let date = start; date <= end; date = addDaysToYMD(date, 1)) {
     const dayPlanned = planned
       .filter((p) => p.scheduled_for.slice(0, 10) === date)
       .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for));
-    const dayCompleted = completed
+    const dayCompleted = (completed ?? [])
       .filter((c) => c.start_time.slice(0, 10) === date)
       .sort((a, b) => a.start_time.localeCompare(b.start_time));
     const matches = matchDay(dayPlanned, dayCompleted);
@@ -154,7 +154,7 @@ export function pairPlannedWithCompleted(
 
     const plannedOut = dayPlanned.map((p): PeriodReviewDay['planned'][number] => {
       const match = matches.get(p);
-      const unmatchedStatus = date < today ? 'missed' : date === today ? 'today' : 'upcoming';
+      const unmatchedStatus = date > today ? 'upcoming' : !completed ? 'unknown' : date < today ? 'missed' : 'today';
       return {
         name: p.name,
         ...(p.sport ? { sport: p.sport } : {}),

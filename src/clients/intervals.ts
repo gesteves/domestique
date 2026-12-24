@@ -31,6 +31,7 @@ import type {
   WorkoutInterval,
   IntervalGroup,
   WorkoutIntervalsResponse,
+  ActivityDetail,
   WorkoutNote,
   WorkoutNotesResponse,
   PowerCurvePoint,
@@ -1155,6 +1156,8 @@ export class IntervalsClient {
   private coachIdGetter: (() => Promise<string>) | null = null;
 
   private fetchTimezone = this.buildTimezoneCache();
+  /** The last timezone read, for when a refresh fails. */
+  private lastTimezone: string | null = null;
   private buildTimezoneCache() {
     return memoize(async () => {
       const profile = await this.fetch<IntervalsAthleteProfile>('/profile');
@@ -1320,15 +1323,17 @@ export class IntervalsClient {
 
   /**
    * Get the athlete's timezone from their profile.
-   * Cached after first successful fetch; defaults to UTC on error (and retries
-   * on the next call rather than caching the fallback).
+   * Cached after first successful fetch. On an error it's the last one known,
+   * or UTC if there's none yet, and the next call tries again.
    */
   async getAthleteTimezone(): Promise<string> {
     try {
-      return await this.fetchTimezone();
+      this.lastTimezone = await this.fetchTimezone();
+      return this.lastTimezone;
     } catch (error) {
-      logWarn('Intervals', 'Error fetching athlete timezone, defaulting to UTC', error);
-      return 'UTC';
+      const fallback = this.lastTimezone ?? 'UTC';
+      logWarn('Intervals', `Error fetching athlete timezone, using ${fallback}`, error);
+      return fallback;
     }
   }
 
@@ -2142,7 +2147,8 @@ export class IntervalsClient {
    * The parts of an activity that take calls of their own, read in parallel:
    * one streams call (heat, temperature, dynamics and the per-interval values
    * all come from it), its intervals, notes and, outdoors, weather. Each part
-   * is best effort: one that can't be read is left out.
+   * is best effort: an activity may not have one, which gives a 4xx, but one
+   * that fails for another reason is reported as unavailable.
    */
   private async fetchActivityDetails(activity: IntervalsActivity, isIndoor: boolean): Promise<{
     heatMetrics: ReturnType<typeof calculateHeatMetrics> | null;
@@ -2152,18 +2158,30 @@ export class IntervalsClient {
     intervals?: WorkoutInterval[];
     intervalGroups?: IntervalGroup[];
     weatherDescription?: string | null;
+    notesUnavailable: boolean;
+    unavailable: ActivityDetail[];
   }> {
+    const unavailable: ActivityDetail[] = [];
+    let notesUnavailable = false;
+    /** Whether a part failed to load, rather than not existing for this activity. */
+    const failed = (error: unknown) => !(error instanceof IntervalsApiError) || error.isRetryable;
+    const none = <T>(detail: ActivityDetail, fallback: T) => (error: unknown): T => {
+      if (failed(error)) unavailable.push(detail);
+      return fallback;
+    };
     const recorded = activity.stream_types ?? [];
     const dynamicsTypes = DYNAMICS_STREAM_TYPES.filter((t) => recorded.includes(t));
     const [streams, intervalsResponse, notes, weather] = await Promise.all([
-      this.getActivityStreams(activity.id, [...INTERVAL_STREAM_TYPES, ...dynamicsTypes]).catch(() => [] as RawActivityStream[]),
-      // Intervals and notes may not be available for this activity.
-      this.fetchActivity<IntervalsActivityIntervalsResponse>(activity.id, '/intervals').catch(() => null),
+      this.getActivityStreams(activity.id, [...INTERVAL_STREAM_TYPES, ...dynamicsTypes]).catch(none('recorded_metrics', [] as RawActivityStream[])),
+      this.fetchActivity<IntervalsActivityIntervalsResponse>(activity.id, '/intervals').catch(none('intervals', null)),
       this.getActivityNotes(activity.id).then(
         (r) => r.notes,
-        () => [] as WorkoutNote[]
+        (error: unknown) => {
+          notesUnavailable = failed(error);
+          return [] as WorkoutNote[];
+        }
       ),
-      isIndoor ? Promise.resolve(undefined) : this.getActivityWeather(activity.id).then((r) => r.weather_description),
+      isIndoor ? Promise.resolve(undefined) : this.getActivityWeather(activity.id).catch(none('weather', null)),
     ]);
 
     const points = streams as StreamPoints;
@@ -2188,6 +2206,8 @@ export class IntervalsClient {
       intervals: built && built.intervals.length > 0 ? built.intervals : undefined,
       intervalGroups: built && built.groups.length > 0 ? built.groups : undefined,
       weatherDescription: weather,
+      notesUnavailable,
+      unavailable,
     };
   }
 
@@ -2227,31 +2247,10 @@ export class IntervalsClient {
    * Get weather summary for a specific activity.
    * Only relevant for outdoor activities.
    */
-  async getActivityWeather(activityId: string): Promise<{ activity_id: string; weather_description: string | null }> {
-    try {
-      const response = await this.fetchActivity<{ description?: string }>(
-        activityId,
-        '/weather-summary'
-      );
-
-      let description = response.description ?? null;
-
-      // Remove the "-- Intervals icu --\n" prefix if present
-      if (description) {
-        description = description.replace(/^-- Intervals icu --\n/i, '').trim();
-      }
-
-      return {
-        activity_id: activityId,
-        weather_description: description,
-      };
-    } catch (error) {
-      // Weather data may not be available for all activities
-      return {
-        activity_id: activityId,
-        weather_description: null,
-      };
-    }
+  async getActivityWeather(activityId: string): Promise<string | null> {
+    const response = await this.fetchActivity<{ description?: string }>(activityId, '/weather-summary');
+    // Drop the "-- Intervals icu --" line it starts with.
+    return response.description?.replace(/^-- Intervals icu --\n/i, '').trim() ?? null;
   }
 
   /**
@@ -3336,6 +3335,8 @@ export class IntervalsClient {
 
       // Notes and detailed intervals (single-activity requests only)
       notes,
+      ...(details?.notesUnavailable ? { notes_unavailable: true } : {}),
+      ...(details?.unavailable.length ? { unavailable_details: details.unavailable } : {}),
       intervals,
       interval_groups: intervalGroups,
 

@@ -105,6 +105,17 @@ describe('PlanningTools', () => {
       expect(result.unavailable_sources).toEqual(['intervals.icu']);
     });
 
+    it('names a calendar whose races failed, also when only races are asked for', async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trainerroadWorkouts);
+      vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue(intervalsWorkouts);
+      vi.mocked(mockIntervalsClient.getRaces).mockRejectedValue(new Error('ICU down'));
+
+      const result = await tools.getUpcomingActivities({ oldest: '2024-12-15', type: 'races' });
+
+      expect(result.races).toEqual([]);
+      expect(result.unavailable_sources).toEqual(['intervals.icu']);
+    });
+
     it('omits unavailable_sources when every calendar loads', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trainerroadWorkouts);
       vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue(intervalsWorkouts);

@@ -65,10 +65,12 @@ export interface UpcomingActivitiesResponse {
   races: Race[];
   annotations: Annotation[];
   training_phase: TrainingPhase | null;
-  /** Calendars whose planned workouts failed to load, so `workouts` is incomplete */
+  /** Calendars that couldn't be fully read, so what they hold may be missing */
   unavailable_sources?: PlannedWorkoutSource[];
   weekly_targets?: WeeklyTarget[];
   weather?: PlanDayWeather[];
+  /** True when the forecast was wanted and couldn't be fetched */
+  weather_unavailable?: boolean;
 }
 
 /** Input for create_calendar_event. */
@@ -279,9 +281,18 @@ export class PlanningTools {
       endDateStr = addDaysToYMD(startDateStr, 7);
     }
 
-    // Fetch, merge, and deduplicate from both sources; fetch overlapping annotations and races in parallel
+    // Each fetch is best effort, but a calendar that fails is named in the
+    // response: an empty list must not read as "nothing planned".
+    const unavailable = new Set<PlannedWorkoutSource>();
+    const none = <T>(source: PlannedWorkoutSource, what: string, fallback: T) => (e: unknown): T => {
+      logWarn('PlanningTools', `Error fetching ${source} ${what} for upcoming activities`, e);
+      unavailable.add(source);
+      return fallback;
+    };
+    const intervals = this.intervals;
+    const trainerroad = this.trainerroad;
     const [
-      { workouts: mergedWorkouts, unavailable_sources },
+      planned,
       intervalsAnnotations,
       trainerroadAnnotations,
       trainerroadPhaseStarts,
@@ -290,59 +301,31 @@ export class PlanningTools {
       trainerroadRaces,
       weeklyTargets,
     ] = await Promise.all([
-      fetchAndMergePlannedWorkouts(
-        this.intervals,
-        this.trainerroad,
-        startDateStr,
-        endDateStr,
-        timezone
-      ),
-      this.intervals.getAnnotations(startDateStr, endDateStr).catch((e) => {
-        logWarn('PlanningTools', 'Error fetching Intervals.icu annotations for upcoming activities', e);
-        return [] as Annotation[];
-      }),
-      this.trainerroad
-        ? this.trainerroad.getAnnotations(startDateStr, endDateStr, timezone).catch((e) => {
-            logWarn('PlanningTools', 'Error fetching TrainerRoad annotations for upcoming activities', e);
-            return [] as Annotation[];
-          })
-        : Promise.resolve([] as Annotation[]),
-      this.trainerroad
-        ? this.trainerroad.getTrainingPhaseStarts(startDateStr, endDateStr).catch((e) => {
-            logWarn('PlanningTools', 'Error fetching TrainerRoad phase starts for upcoming activities', e);
-            return [] as Annotation[];
-          })
-        : Promise.resolve([] as Annotation[]),
-      this.trainerroad
-        ? this.trainerroad.getCurrentTrainingPhase(startDateStr).catch((e) => {
-            logWarn('PlanningTools', 'Error fetching current training phase for upcoming activities', e);
-            return null as TrainingPhase | null;
-          })
-        : Promise.resolve(null as TrainingPhase | null),
-      this.intervals.getRaces(startDateStr, endDateStr).catch((e) => {
-        logWarn('PlanningTools', 'Error fetching Intervals.icu races for upcoming activities', e);
-        return [] as Race[];
-      }),
-      this.trainerroad
-        ? this.trainerroad.getUpcomingRaces(timezone).catch((e) => {
-            logWarn('PlanningTools', 'Error fetching upcoming races for upcoming activities', e);
-            return [] as Race[];
-          })
-        : Promise.resolve([] as Race[]),
+      fetchAndMergePlannedWorkouts(intervals, trainerroad, startDateStr, endDateStr, timezone),
+      intervals.getAnnotations(startDateStr, endDateStr).catch(none('intervals.icu', 'annotations', [] as Annotation[])),
+      trainerroad
+        ? trainerroad.getAnnotations(startDateStr, endDateStr, timezone).catch(none('trainerroad', 'annotations', [] as Annotation[]))
+        : [],
+      trainerroad
+        ? trainerroad.getTrainingPhaseStarts(startDateStr, endDateStr).catch(none('trainerroad', 'phase starts', [] as Annotation[]))
+        : [],
+      trainerroad
+        ? trainerroad.getCurrentTrainingPhase(startDateStr).catch(none('trainerroad', 'training phase', null as TrainingPhase | null))
+        : null,
+      intervals.getRaces(startDateStr, endDateStr).catch(none('intervals.icu', 'races', [] as Race[])),
+      trainerroad ? trainerroad.getUpcomingRaces(timezone).catch(none('trainerroad', 'races', [] as Race[])) : [],
       Promise.resolve()
-        .then(() => this.intervals.getWeeklyTargets(startDateStr, endDateStr))
-        .catch((e) => {
-          logWarn('PlanningTools', 'Error fetching Intervals.icu weekly targets for upcoming activities', e);
-          return [] as WeeklyTarget[];
-        }),
+        .then(() => intervals.getWeeklyTargets(startDateStr, endDateStr))
+        .catch(none('intervals.icu', 'weekly targets', [] as WeeklyTarget[])),
     ]);
+    for (const source of planned.unavailable_sources) unavailable.add(source);
 
     const annotations = mergeAnnotations(intervalsAnnotations, [
       ...trainerroadAnnotations,
       ...trainerroadPhaseStarts,
     ]);
 
-    let workouts = mergedWorkouts;
+    let workouts = planned.workouts;
 
     // Filter by sport if specified
     if (sport) {
@@ -367,7 +350,7 @@ export class PlanningTools {
       races: type === 'workouts' ? [] : racesInRange,
       annotations,
       training_phase: trainingPhase,
-      ...(type !== 'races' && unavailable_sources.length > 0 ? { unavailable_sources } : {}),
+      ...(unavailable.size > 0 ? { unavailable_sources: [...unavailable] } : {}),
       ...(weeklyTargets?.length ? { weekly_targets: weeklyTargets } : {}),
     };
   }
