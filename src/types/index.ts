@@ -2132,6 +2132,7 @@ export interface PeriodReviewDay {
     sport?: ActivityType;
     duration?: string;
     load?: number;
+    coach_rating?: string;
     planned: boolean;
   }>;
 }

@@ -174,6 +174,7 @@ export function pairPlannedWithCompleted(
       ...(c.activity_type ? { sport: c.activity_type } : {}),
       ...(c.duration ? { duration: c.duration } : {}),
       ...(c.tss != null ? { load: Math.round(c.tss) } : {}),
+      ...(c.coach_rating ? { coach_rating: c.coach_rating } : {}),
       planned: matched.has(c),
     }));
 

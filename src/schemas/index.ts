@@ -1153,6 +1153,7 @@ export const periodReviewOutputSchema = {
       sport: z.string().optional().describe('Sport'),
       duration: z.string().optional().describe('Moving time'),
       load: z.number().optional().describe('Training load'),
+      coach_rating: z.string().optional().describe("The coach's rating of how well the athlete performed, from 1 (WTF?) to 5 (Amazing); absent when the coach hasn't rated it"),
       planned: z.boolean().describe('Whether it was paired with a planned workout'),
     }).passthrough()).describe('Workouts completed that day'),
   }).passthrough()).optional().describe('For a week: each day, Monday to Sunday, with planned workouts paired with completed ones by name, then by sport and closest duration. Use get_workout_details for detail on any activity'),
