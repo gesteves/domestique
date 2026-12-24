@@ -737,6 +737,8 @@ interface IntervalsEvent {
   uid?: string;
   /** The athlete ID of whoever created it, kept when someone else edits it. */
   created_by_id?: string | number | null;
+  /** When anything about it last changed, in UTC. There is no creation time. */
+  updated?: string | null;
   for_week?: boolean | null;
   load_target?: number | null;
   time_target?: number | null;
@@ -767,6 +769,7 @@ export interface IntervalsNote {
   description?: string;
   start_date: string;
   end_date: string;
+  updated?: string;
 }
 
 /**
@@ -859,6 +862,7 @@ export interface CreateEventResponse extends IntervalsEventPlan {
   category: string;
   tags?: string[];
   external_id?: string;
+  updated?: string;
 }
 
 /**
@@ -900,6 +904,7 @@ export interface UpdateEventResponse extends IntervalsEventPlan {
   category: string;
   tags?: string[];
   external_id?: string;
+  updated?: string;
 }
 
 // Raw interval from Intervals.icu API
@@ -2661,6 +2666,7 @@ export class IntervalsClient {
         description: e.description ?? undefined,
         start_date: e.start_date_local.slice(0, 10),
         end_date: this.lastDayOfAnnotation(e),
+        updated: e.updated ?? undefined,
       }))
       .filter((note) => note.start_date <= rangeEnd && note.end_date >= rangeStart);
   }

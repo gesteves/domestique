@@ -4,6 +4,7 @@ What a write from a coach's account was seen to do, tested on a live account on 
 
 - `GET /athlete/0` returns the account the key belongs to. An invalid key gets a 401.
 - **Notes:** `created_by_id` is the coach, and stays the coach after the athlete edits the note on the web. Nothing in the web app shows who wrote a note. Tags are kept, and the web app shows them on notes but can't edit them.
+- **Timestamps:** an event has `updated` (UTC), and nothing that says when it was created. Comments have only `created`.
 - **Comments:** `athlete_id` and `name` are the coach's, and the web app shows the name.
 - **The athlete** can read both, with an API key or an OAuth token.
 - **A custom `uid` is ignored**, on `POST` and `PUT`: Intervals.icu gives the event a random one. So `upsertOnUid` with a `uid` of your own makes a duplicate.

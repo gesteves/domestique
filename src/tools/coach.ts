@@ -52,6 +52,7 @@ export interface CoachNote {
   original_date?: string;
   end_date?: string;
   body?: string;
+  last_updated?: string;
   intervals_icu_url: string;
 }
 
@@ -140,8 +141,8 @@ export class CoachTools {
 
     if (existing) {
       // Only the text, so a note the athlete moved or recolored stays that way.
-      await this.asCoach('the note was not changed', () => this.coach.updateEvent(existing.id, { name: title, description: body }));
-      return { status: 'replaced', ...this.toCoachNote({ ...existing, name: title, description: body }) };
+      const { updated } = await this.asCoach('the note was not changed', () => this.coach.updateEvent(existing.id, { name: title, description: body }));
+      return { status: 'replaced', ...this.toCoachNote({ ...existing, name: title, description: body, updated }) };
     }
 
     const created = await this.asCoach('nothing was posted', () =>
@@ -166,6 +167,7 @@ export class CoachTools {
         description: body,
         start_date: date,
         end_date: input.type === 'week' ? addDaysToYMD(date, 6) : date,
+        updated: created.updated,
       }),
     };
   }
@@ -210,6 +212,7 @@ export class CoachTools {
       original_date: written?.date !== note.start_date ? written?.date : undefined,
       end_date: note.end_date !== note.start_date ? note.end_date : undefined,
       body: note.description,
+      last_updated: note.updated,
       intervals_icu_url: `https://intervals.icu/calendar/${note.start_date}`,
     };
   }
