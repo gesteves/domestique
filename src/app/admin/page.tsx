@@ -40,6 +40,7 @@ function RosterRow({ entry }: { entry: RosterEntry }) {
             action={withdrawInvite}
             fields={{ athleteId: entry.athleteId }}
             label="Remove"
+            icon="user-minus"
             confirmLabel="Remove athlete"
             done={`${name} removed.`}
             failure={`Couldn't remove ${name}. Try again, or reload the page.`}
@@ -66,6 +67,7 @@ function RosterRow({ entry }: { entry: RosterEntry }) {
             action={deleteAthleteData}
             fields={{ athleteId: entry.athleteId }}
             label="Delete data"
+            icon="trash-can"
             done={`${name}'s data deleted.`}
             failure={`Couldn't delete ${name}'s data. Try again, or reload the page.`}
             question={`Delete ${name}'s data?`}

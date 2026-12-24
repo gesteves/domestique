@@ -139,6 +139,12 @@ describe('RoutineList', () => {
     expect(dismissable('Add task')).toBe(false);
   });
 
+  it('outlines Delete in red, with an icon', () => {
+    const html = render({ routines: [analysis] });
+    expect(button(html, 'Delete')).toContain('variant="danger" appearance="outlined"');
+    expect(html).toContain('name="trash-can"');
+  });
+
   it('offers to pause an active task', () => {
     const html = render({ routines: [analysis] });
     expect(html).toContain('Active');
