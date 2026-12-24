@@ -17,9 +17,6 @@ export const ROUTINE_TRIGGERS: readonly RoutineTrigger[] = ['activity_uploaded',
  */
 export const DEFAULT_ROUTINE_SPORTS: readonly string[] = DEFAULT_TASK_SPORTS;
 
-/** How many routines one athlete can have. */
-export const MAX_ROUTINES = 10;
-
 /** A routine's fields, as the settings form sends them. */
 export interface RoutineInput {
   name: string;

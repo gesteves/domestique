@@ -1591,7 +1591,6 @@ const routineSummarySchema = z.object({
 
 export const listRoutinesOutputSchema = {
   routines: z.array(routineSummarySchema).describe("The athlete's routines, oldest first"),
-  max_routines: z.number().describe('How many routines an athlete can have'),
   settings_url: z.string().describe('The Domestique settings page'),
 } as const;
 

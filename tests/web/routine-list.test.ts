@@ -171,10 +171,9 @@ describe('RoutineList', () => {
     expect(button(html, 'Add task')).toContain('variant="brand"');
   });
 
-  it('stops offering to add tasks at the limit', () => {
-    const html = render({ routines: Array.from({ length: 10 }, (_, i) => ({ ...analysis, id: `r${i}` })) });
-    expect(html).toContain("You've reached the limit of 10 tasks.");
-    expect(html).not.toContain('Add task');
+  it('keeps offering to add tasks, however many there are', () => {
+    const html = render({ routines: Array.from({ length: 25 }, (_, i) => ({ ...analysis, id: `r${i}` })) });
+    expect(button(html, 'Add task')).toContain('variant="neutral"');
   });
 
   it("says when the server offers no triggers, and tells the owner how to turn them on", () => {
