@@ -9,6 +9,8 @@ import { currentViewer, webServices } from './session.js';
 
 export interface InviteFormState {
   error: string | null;
+  /** The `name` of the field to fix. */
+  field?: string;
   /** After an invite: who, and where to send them. */
   invited: { athleteId: string; signInUrl: string } | null;
 }
@@ -31,8 +33,8 @@ export async function inviteAthlete(_prev: InviteFormState, form: FormData): Pro
   const athleteId = String(form.get('athleteId') ?? '');
   const note = String(form.get('note') ?? '');
   const result = await web.directory.addInvite(athleteId, note);
-  if (result === 'invalid') return { error: 'Enter an athlete ID like i12345.', invited: null };
-  if (result === 'owner') return { error: "That's your own athlete ID. You don't need an invite.", invited: null };
+  if (result === 'invalid') return { error: 'Enter an athlete ID like i12345.', field: 'athleteId', invited: null };
+  if (result === 'owner') return { error: "That's your own athlete ID. You don't need an invite.", field: 'athleteId', invited: null };
   revalidatePath('/admin');
   return { error: null, invited: { athleteId: normalizeAthleteId(athleteId), signInUrl: getConfig().auth?.baseUrl ?? '' } };
 }

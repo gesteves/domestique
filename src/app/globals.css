@@ -89,7 +89,8 @@
 
     /* Fields are white, like the panels; the default is the page color. */
     --wa-form-control-background-color: var(--wa-color-surface-raised);
-    --wa-form-control-border-color: #a9b2b9;
+    /* 3:1 on both, which a field's edge needs (WCAG 1.4.11). */
+    --wa-form-control-border-color: #7c8790;
     --wa-form-control-placeholder-color: #6b757e;
   }
 }
@@ -128,5 +129,14 @@
 
   a {
     text-underline-offset: 3px;
+  }
+
+  /* A field with an error, which takes its hint's place (components/form-errors.tsx). */
+  [data-invalid]::part(hint) {
+    color: var(--wa-color-danger-on-quiet);
+  }
+  [data-invalid]::part(base),
+  [data-invalid]::part(combobox) {
+    border-color: var(--wa-color-danger-border-loud);
   }
 }

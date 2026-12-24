@@ -16,6 +16,12 @@ const MAX_TOKEN_LENGTH = 1000;
  */
 export const SAVED_TOKEN_MASK = '\u2022'.repeat(12);
 
+/** What to fix in the task form, in words, and the field to fix it in. */
+export interface RoutineFormProblem {
+  error: string;
+  field: string;
+}
+
 /** A task's fields other than its trigger URL and token, before they're checked. */
 export interface RoutineFields {
   name: string;
@@ -29,22 +35,22 @@ export interface RoutineFields {
 /**
  * A task's name, trigger and sports, checked: the rules the form and the MCP
  * tools share. Sports that aren't Intervals.icu types are dropped.
- * @returns the fields to save, or what to fix, in words.
+ * @returns the fields to save, or what to fix.
  */
-export function validateRoutineFields(fields: RoutineFields): Omit<RoutineInput, 'url' | 'token'> | string {
+export function validateRoutineFields(fields: RoutineFields): Omit<RoutineInput, 'url' | 'token'> | RoutineFormProblem {
   const name = fields.name.trim();
-  if (!name) return 'Give the task a name.';
-  if (name.length > MAX_NAME_LENGTH) return `Keep the name under ${MAX_NAME_LENGTH} characters.`;
-  if (!(ROUTINE_TRIGGERS as readonly string[]).includes(fields.trigger)) return 'Choose what starts the task.';
+  if (!name) return { error: 'Give the task a name.', field: 'name' };
+  if (name.length > MAX_NAME_LENGTH) return { error: `Keep the name under ${MAX_NAME_LENGTH} characters.`, field: 'name' };
+  if (!(ROUTINE_TRIGGERS as readonly string[]).includes(fields.trigger)) return { error: 'Choose what starts the task.', field: 'trigger' };
   const trigger = fields.trigger as RoutineTrigger;
   const sports = sortSports(fields.sports);
-  if (trigger === 'activity_uploaded' && sports.length === 0) return 'Pick at least one sport.';
+  if (trigger === 'activity_uploaded' && sports.length === 0) return { error: 'Pick at least one sport.', field: 'sports' };
   let quietHours = null;
   if (fields.quietHours) {
     const start = parseClockTime(fields.quietHours.start);
     const end = parseClockTime(fields.quietHours.end);
-    if (!start || !end) return 'Pick when quiet hours start and end.';
-    if (start === end) return "Quiet hours can't start and end at the same time.";
+    if (!start || !end) return { error: 'Pick when quiet hours start and end.', field: 'quietStart' };
+    if (start === end) return { error: "Quiet hours can't start and end at the same time.", field: 'quietEnd' };
     quietHours = { start, end };
   }
   return { name, trigger, sports, waitForWhoop: trigger === 'activity_uploaded' && fields.waitForWhoop, quietHours };
@@ -52,9 +58,9 @@ export function validateRoutineFields(fields: RoutineFields): Omit<RoutineInput,
 
 /**
  * The task form's fields, checked.
- * @returns the routine to save, or what to fix, in words.
+ * @returns the routine to save, or what to fix.
  */
-export function readRoutineForm(form: FormData): RoutineInput | string {
+export function readRoutineForm(form: FormData): RoutineInput | RoutineFormProblem {
   const fields = validateRoutineFields({
     name: String(form.get('name') ?? ''),
     trigger: String(form.get('trigger') ?? ''),
@@ -65,15 +71,18 @@ export function readRoutineForm(form: FormData): RoutineInput | string {
       ? { start: String(form.get('quietStart') ?? ''), end: String(form.get('quietEnd') ?? '') }
       : null,
   });
-  if (typeof fields === 'string') return fields;
+  if ('error' in fields) return fields;
   const rawUrl = String(form.get('url') ?? '');
   const url = rawUrl.length <= MAX_URL_LENGTH ? parseRoutineUrl(rawUrl) : null;
-  if (!url) return "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code; it ends in /fire.";
+  if (!url) return { error: "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code. It ends in /fire.", field: 'url' };
   const raw = String(form.get('token') ?? '').trim();
   const token = raw === SAVED_TOKEN_MASK ? '' : raw;
   // Typing into the masked field keeps the dots: that's not a token.
   if (token.includes('\u2022') || token.length > MAX_TOKEN_LENGTH) {
-    return "That isn't a token. Clear the field and paste the trigger's token from Claude Code, or leave it as it was to keep the saved one.";
+    return {
+      error: "That isn't a token. Clear the field, then paste the token from Claude Code.",
+      field: 'token',
+    };
   }
   return { ...fields, url, token: token || undefined };
 }

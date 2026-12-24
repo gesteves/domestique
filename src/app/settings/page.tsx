@@ -8,7 +8,7 @@ import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
 import { AddWhoopFieldsForm, GarminForm, TrainerRoadForm, TrainerRoadSettingsForm } from '../../components/settings-forms.js';
 import { RoutineList } from '../../components/routine-list.js';
-import { Actions, Button, EmptyState, Nav, Notice, PageHeading, Section, ServiceList, ServiceRow } from '../../components/ui.js';
+import { Actions, Button, Notice, PageHeading, Row, RowList, Section } from '../../components/ui.js';
 import { FlashToast } from '../../components/wa.js';
 import { redisScope, type UserDirectory } from '../../users/directory.js';
 import type { ConnectedApp } from '../../users/connected-apps.js';
@@ -45,35 +45,29 @@ const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   fields_added: { text: 'Added the missing fields to Intervals.icu.', ok: true },
 };
 
-
 function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
-  if (apps.length === 0) {
-    return (
-      <EmptyState icon="plug">No apps connected yet. Once you add the URL above in Claude or ChatGPT, it shows up here.</EmptyState>
-    );
-  }
+  if (apps.length === 0) return <p className="text-muted">No apps connected yet. They show up here once you connect one.</p>;
   return (
-    <ServiceList>
+    <RowList>
       {apps.map((app) => (
-        <div key={app.clientId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4 sm:px-6">
-          <div>
-            <p className="font-bold">{app.name}</p>
-            <p className="text-sm text-muted">
-              Connected <LocalDate iso={app.connectedAt.toISOString()} />
-            </p>
-          </div>
-          <ConfirmButton
-            action={disconnectApp}
-            fields={{ clientId: app.clientId }}
-            label="Disconnect"
-            appearance="plain"
-            question={`Disconnect ${app.name}?`}
-            done={`${app.name} disconnected.`}
-            detail={`${app.name} can't use Domestique after this. To use it again, add the connector again.`}
-          />
-        </div>
+        <Row key={app.clientId} id={`app-${app.clientId}`} name={app.name} status="connected">
+          <p className="text-muted">
+            Since <LocalDate iso={app.connectedAt.toISOString()} />.
+          </p>
+          <Actions>
+            <ConfirmButton
+              action={disconnectApp}
+              fields={{ clientId: app.clientId }}
+              label="Disconnect"
+              question={`Disconnect ${app.name}?`}
+              done={`${app.name} disconnected.`}
+              failure={`Couldn't disconnect ${app.name}. Try again, or reload the page.`}
+              detail={`${app.name} can't use Domestique after this. To use it again, add the connector again.`}
+            />
+          </Actions>
+        </Row>
       ))}
-    </ServiceList>
+    </RowList>
   );
 }
 
@@ -90,23 +84,22 @@ async function IntervalsRow({ viewer, profile }: { viewer: Viewer; profile: Prom
   const { check } = await profile;
   if (check === 'revoked') {
     return (
-      <ServiceRow id="svc-intervals" name="Intervals.icu" status="attention">
+      <Row id="svc-intervals" name="Intervals.icu" status="attention">
         <SignedInAs viewer={viewer} />
         <p>
-          Domestique can't read your Intervals.icu data anymore. If you removed its access in Intervals.icu, reconnect
-          to allow it again.
+          Domestique can't read your Intervals.icu data anymore. Reconnect to allow it again.
         </p>
         <Actions>
           <SignInButton label="Reconnect Intervals.icu" large={false} />
         </Actions>
-      </ServiceRow>
+      </Row>
     );
   }
   return (
-    <ServiceRow id="svc-intervals" name="Intervals.icu" status="connected">
+    <Row id="svc-intervals" name="Intervals.icu" status={check === 'unreachable' ? 'unchecked' : 'connected'}>
       <SignedInAs viewer={viewer} />
-      {check === 'unreachable' && <p className="text-muted">Couldn't reach Intervals.icu just now to check access.</p>}
-    </ServiceRow>
+      {check === 'unreachable' && <p>Couldn't reach Intervals.icu. Reload the page to check again.</p>}
+    </Row>
   );
 }
 
@@ -114,9 +107,9 @@ function Intervals({ viewer, profile }: { viewer: Viewer; profile: Promise<Inter
   return (
     <Suspense
       fallback={
-        <ServiceRow id="svc-intervals" name="Intervals.icu" status="checking">
+        <Row id="svc-intervals" name="Intervals.icu" status="checking">
           <SignedInAs viewer={viewer} />
-        </ServiceRow>
+        </Row>
       }
     >
       <IntervalsRow viewer={viewer} profile={profile} />
@@ -127,11 +120,10 @@ function Intervals({ viewer, profile }: { viewer: Viewer; profile: Promise<Inter
 /** The Intervals.icu custom fields Whoop data goes into. */
 function WhoopFieldList() {
   return (
-    <wa-details suppressHydrationWarning summary="Which Intervals.icu fields are filled in" appearance="plain" className="text-[0.9375rem]">
+    <wa-details suppressHydrationWarning summary="Which fields are filled in" appearance="plain" className="text-[0.9375rem]">
       <div className="space-y-3">
         <p className="text-muted">
-          Whoop data goes into these Intervals.icu custom fields, under Settings, Custom Fields. Missing ones are
-          skipped.
+          Whoop data goes into these custom fields. In Intervals.icu, they're in Settings, under Custom Fields.
         </p>
         <ul className="divide-y divide-line text-sm">
           {WHOOP_FIELDS.map((f) => (
@@ -155,16 +147,14 @@ async function WhoopFields({ directory, athleteId }: { directory: UserDirectory;
   return (
     <>
       {missing === null ? (
-        <p className="text-muted">Couldn't check your Intervals.icu fields just now.</p>
+        <p className="text-muted">Couldn't check your Intervals.icu fields. Reload the page to check again.</p>
       ) : missing.length === 0 ? (
         <p>All {total} Intervals.icu fields are set up.</p>
       ) : (
         <>
           <p>
-            {missing.length === total
-              ? `None of the ${total} Intervals.icu fields are set up yet`
-              : `${missing.length} of the ${total} Intervals.icu fields ${missing.length === 1 ? "isn't" : "aren't"} set up yet`}
-            , so that data isn't copied:{' '}
+            To copy all your Whoop data, add {missing.length === 1 ? 'this custom field' : 'these custom fields'} to
+            Intervals.icu:{' '}
             {missing.map((f, i) => (
               <span key={f.code}>
                 {i > 0 && ', '}
@@ -196,29 +186,27 @@ function WhoopRow({
 }) {
   if (!available) {
     return (
-      <ServiceRow id="svc-whoop" name="Whoop" status="unavailable">
+      <Row id="svc-whoop" name="Whoop" status="unavailable">
         <p className="text-muted">Whoop isn't set up on this server.</p>
-      </ServiceRow>
+      </Row>
     );
   }
   return (
-    <ServiceRow id="svc-whoop" name="Whoop" status={connectedAt ? 'connected' : 'off'}>
+    <Row id="svc-whoop" name="Whoop" status={connectedAt ? 'connected' : 'off'}>
       {message &&
         (message.ok ? <FlashToast message={message.text} param="whoop" /> : <Notice tone="error">{message.text}</Notice>)}
       {connectedAt ? (
         <p>
-          Since <LocalDate iso={connectedAt.toISOString()} />, your strain, sleep and recovery are copied into
-          Intervals.icu as they come in.
+          Copying your strain, sleep and recovery into Intervals.icu since{' '}
+          <LocalDate iso={connectedAt.toISOString()} />.
         </p>
       ) : (
-        <p className="text-muted">Adds your recovery, sleep, HRV and strain, and copies them into Intervals.icu.</p>
+        <p className="text-muted">Adds your recovery, sleep, HRV and strain, and copies them into your Intervals.icu custom fields.</p>
       )}
-      {connectedAt ? (
+      {connectedAt && (
         <Suspense fallback={<p className="text-muted">Checking your Intervals.icu fields…</p>}>
           <WhoopFields directory={directory} athleteId={athleteId} />
         </Suspense>
-      ) : (
-        <WhoopFieldList />
       )}
       <Actions>
         {connectedAt ? (
@@ -231,6 +219,7 @@ function WhoopRow({
               label="Disconnect"
               question="Disconnect Whoop?"
               done="Whoop disconnected."
+              failure="Couldn't disconnect Whoop. Try again, or reload the page."
               detail="Domestique stops reading your Whoop data and copying it into Intervals.icu. What's already copied stays."
             />
           </>
@@ -240,7 +229,7 @@ function WhoopRow({
           </Button>
         )}
       </Actions>
-    </ServiceRow>
+    </Row>
   );
 }
 
@@ -263,20 +252,27 @@ interface TrainerRoadProps {
 async function TrainerRoadRow({ calendarUrl, sports, scope }: TrainerRoadProps) {
   const check = await checkTrainerRoad(calendarUrl, scope, sports);
   return (
-    <ServiceRow id="svc-trainerroad" name="TrainerRoad" status={check.ok ? 'connected' : 'attention'}>
+    <Row id="svc-trainerroad" name="TrainerRoad" status={check.ok ? 'connected' : check.problem === 'rejected' ? 'attention' : 'unchecked'}>
       {!check.ok ? (
-        <p>Couldn't read your calendar just now. If you reset your calendar link on TrainerRoad's Connections page, paste the new one in Settings.</p>
+        check.problem === 'rejected' ? (
+          <p>
+            Domestique can't read your calendar with this link. Copy the link again from the Connections page in
+            TrainerRoad, then paste it under Edit.
+          </p>
+        ) : (
+          <p>Couldn't reach TrainerRoad. Reload the page to check again.</p>
+        )
       ) : check.next ? (
         <p>
           Next workout: <strong>{check.next.name}</strong>,{' '}
           <LocalDate iso={check.next.scheduledFor} weekday allDay={check.next.allDay} />.
         </p>
       ) : (
-        <p>Your calendar is connected. It has no workouts in the next {LOOKAHEAD_DAYS} days.</p>
+        <p>No workouts in the next {LOOKAHEAD_DAYS} days.</p>
       )}
       <SyncedSports sports={sports} />
-      <TrainerRoadActions sports={sports} broken={!check.ok} />
-    </ServiceRow>
+      <TrainerRoadActions sports={sports} broken={!check.ok && check.problem === 'rejected'} />
+    </Row>
   );
 }
 
@@ -284,7 +280,7 @@ function TrainerRoadActions({ sports, broken }: { sports: TrainerRoadSport[] | n
   return (
     <Actions>
       {/* A link that stopped working is replaced in here, so it's the button to press. */}
-      <FormDialog trigger={{ label: 'Settings', icon: 'gear', variant: broken ? 'brand' : 'neutral' }} label="TrainerRoad settings">
+      <FormDialog trigger={{ label: 'Edit', icon: 'pen', variant: broken ? 'brand' : 'neutral' }} label="Edit TrainerRoad">
         <TrainerRoadSettingsForm sports={sports} />
       </FormDialog>
       <ConfirmButton
@@ -292,7 +288,8 @@ function TrainerRoadActions({ sports, broken }: { sports: TrainerRoadSport[] | n
         label="Disconnect"
         question="Disconnect TrainerRoad?"
         done="TrainerRoad disconnected."
-        detail="Domestique stops reading your planned workouts, training phases and races from TrainerRoad."
+        failure="Couldn't disconnect TrainerRoad. Try again, or reload the page."
+        detail="Domestique stops reading your planned workouts, training phases and races."
       />
     </Actions>
   );
@@ -301,20 +298,24 @@ function TrainerRoadActions({ sports, broken }: { sports: TrainerRoadSport[] | n
 function TrainerRoad({ calendarUrl, sports, scope }: Omit<TrainerRoadProps, 'calendarUrl'> & { calendarUrl: string | null }) {
   if (!calendarUrl) {
     return (
-      <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="off">
+      <Row id="svc-trainerroad" name="TrainerRoad" status="off">
         <p className="text-muted">Adds your planned workouts, training phases and races.</p>
-        <TrainerRoadForm />
-      </ServiceRow>
+        <Actions>
+          <FormDialog trigger={{ label: 'Connect TrainerRoad', icon: 'plug', variant: 'brand' }} label="Connect TrainerRoad">
+            <TrainerRoadForm />
+          </FormDialog>
+        </Actions>
+      </Row>
     );
   }
   return (
     <Suspense
       fallback={
-        <ServiceRow id="svc-trainerroad" name="TrainerRoad" status="checking">
+        <Row id="svc-trainerroad" name="TrainerRoad" status="checking">
           <p className="text-muted">Reading your calendar…</p>
           <SyncedSports sports={sports} />
           <TrainerRoadActions sports={sports} />
-        </ServiceRow>
+        </Row>
       }
     >
       <TrainerRoadRow calendarUrl={calendarUrl} sports={sports} scope={scope} />
@@ -327,15 +328,15 @@ async function GarminRow({ apiKey, scope }: { apiKey: string; scope: string | un
   const check = await checkGarmin(apiKey, scope);
   const rejected = !check.ok && check.problem === 'rejected';
   return (
-    <ServiceRow id="svc-garmin" name="Garmin" status={check.ok ? 'connected' : rejected ? 'invalid' : 'unverified'}>
+    <Row id="svc-garmin" name="Garmin" status={check.ok ? 'connected' : rejected ? 'attention' : 'unchecked'}>
       {!check.ok ? (
         rejected ? (
           <p>
-            Garmin doesn't accept this key. It may have expired or been deleted, or it wasn't copied in full. Create a
-            new one in Garmin Connect, then replace it here.
+            Garmin doesn't accept your key. It may have expired or been deleted. Create a new one in Garmin Connect,
+            then replace it here.
           </p>
         ) : (
-          <p>Your key is saved, but Garmin Connect couldn't be reached to check it. Reload this page to check again.</p>
+          <p>Couldn't reach Garmin to check your key. Reload the page to check again.</p>
         )
       ) : check.latest ? (
         <p>
@@ -349,10 +350,10 @@ async function GarminRow({ apiKey, scope }: { apiKey: string; scope: string | un
           )}
         </p>
       ) : (
-        <p>Your key works. Garmin has no activities from the past {GARMIN_LOOKBACK_DAYS} days.</p>
+        <p>No activities in the past {GARMIN_LOOKBACK_DAYS} days.</p>
       )}
       <GarminActions rejected={rejected} />
-    </ServiceRow>
+    </Row>
   );
 }
 
@@ -360,7 +361,7 @@ function GarminActions({ rejected }: { rejected?: boolean }) {
   return (
     <Actions>
       {/* A key Garmin stopped accepting is fixed by replacing it, so it's the button to press. */}
-      <FormDialog trigger={{ label: 'Replace key', icon: 'key', variant: rejected ? 'brand' : 'neutral' }} label="Replace your Garmin API key">
+      <FormDialog trigger={{ label: 'Replace key', icon: 'key', variant: rejected ? 'brand' : 'neutral' }} label="Replace Garmin key">
         <GarminForm configured />
       </FormDialog>
       <ConfirmButton
@@ -368,7 +369,8 @@ function GarminActions({ rejected }: { rejected?: boolean }) {
         label="Disconnect"
         question="Disconnect Garmin?"
         done="Garmin disconnected."
-        detail="Domestique deletes your API key and stops reading Training Effect and VO2max from Garmin. To revoke the key itself, delete it in Garmin Connect."
+        failure="Couldn't disconnect Garmin. Try again, or reload the page."
+        detail="Domestique deletes your key and stops reading your Garmin data. To revoke the key itself, delete it in Garmin Connect."
       />
     </Actions>
   );
@@ -377,22 +379,25 @@ function GarminActions({ rejected }: { rejected?: boolean }) {
 function Garmin({ apiKey, scope }: { apiKey: string | null; scope: string | undefined }) {
   if (!apiKey) {
     return (
-      <ServiceRow id="svc-garmin" name="Garmin" status="off">
+      <Row id="svc-garmin" name="Garmin" status="off">
         <p className="text-muted">
-          Adds Garmin's Training Effect to your workouts, Zwift and other uploads included, and your running and
-          cycling VO2max.
+          Adds Training Effect to your workouts, and your running and cycling VO2max.
         </p>
-        <GarminForm configured={false} />
-      </ServiceRow>
+        <Actions>
+          <FormDialog trigger={{ label: 'Connect Garmin', icon: 'plug', variant: 'brand' }} label="Connect Garmin">
+            <GarminForm configured={false} />
+          </FormDialog>
+        </Actions>
+      </Row>
     );
   }
   return (
     <Suspense
       fallback={
-        <ServiceRow id="svc-garmin" name="Garmin" status="checking">
+        <Row id="svc-garmin" name="Garmin" status="checking">
           <p className="text-muted">Reading your Garmin activities…</p>
           <GarminActions />
-        </ServiceRow>
+        </Row>
       }
     >
       <GarminRow apiKey={apiKey} scope={scope} />
@@ -432,56 +437,52 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const intervalsProfile = readIntervalsProfile(web.directory, principal.athleteId);
 
   return (
-    <>
-      <Nav current="settings" signedIn isOwner={principal.isOwner} />
-      <main>
-        <PageHeading title="Settings" />
+    <main>
+      <PageHeading title="Settings" />
 
-        <Section
-          id="connector"
-          title="Add Domestique to Claude or ChatGPT"
-          description="Add this URL as a custom connector. You'll sign in with Intervals.icu and allow access."
-        >
+      <Section
+        id="apps"
+        title="Apps"
+        description="Use Domestique in Claude or ChatGPT: add this URL as a custom connector, then sign in with Intervals.icu."
+      >
+        <div className="space-y-4">
           <CopyField label="Connector URL" value={mcpConnectorUrl()} copyLabel="Copy URL" />
-        </Section>
-
-        <Section id="apps" title="Connected apps">
           <ConnectedApps apps={apps} />
-        </Section>
+        </div>
+      </Section>
 
-        <Section id="services" title="Services">
-          <ServiceList>
-            <Intervals viewer={viewer} profile={intervalsProfile} />
-            <WhoopRow
-              available={web.whoopConnect !== null}
-              connectedAt={whoopConnectedAt}
-              message={whoopMessage}
-              directory={web.directory}
-              athleteId={principal.athleteId}
-            />
-            <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} sports={settings.trainerroadSports} scope={scope} />
-            <Garmin apiKey={settings.garminApiKey} scope={scope} />
-          </ServiceList>
-        </Section>
+      <Section id="services" title="Services">
+        <RowList>
+          <Intervals viewer={viewer} profile={intervalsProfile} />
+          <WhoopRow
+            available={web.whoopConnect !== null}
+            connectedAt={whoopConnectedAt}
+            message={whoopMessage}
+            directory={web.directory}
+            athleteId={principal.athleteId}
+          />
+          <TrainerRoad calendarUrl={settings.trainerroadCalendarUrl} sports={settings.trainerroadSports} scope={scope} />
+          <Garmin apiKey={settings.garminApiKey} scope={scope} />
+        </RowList>
+      </Section>
 
-        <Section
-          id="tasks"
-          title="Claude tasks"
-          description="Start a Claude Code task when something happens in Intervals.icu or Whoop."
-        >
-          <Suspense fallback={<p className="text-muted">Loading your tasks…</p>}>
-            <Tasks
-              routines={routines}
-              runs={runs}
-              unavailable={unavailable}
-              whoopLinked={whoopLinked}
-              offered={config.intervalsWebhookSecret !== null || web.whoopConnect !== null}
-              isOwner={principal.isOwner}
-              timezoneNote={<TimezoneNote profile={intervalsProfile} />}
-            />
-          </Suspense>
-        </Section>
-      </main>
-    </>
+      <Section
+        id="tasks"
+        title="Tasks"
+        description="Start a Claude Code task when you upload an activity, or when Whoop scores your recovery or sleep."
+      >
+        <Suspense fallback={<p className="text-muted">Loading your tasks…</p>}>
+          <Tasks
+            routines={routines}
+            runs={runs}
+            unavailable={unavailable}
+            whoopLinked={whoopLinked}
+            offered={config.intervalsWebhookSecret !== null || web.whoopConnect !== null}
+            isOwner={principal.isOwner}
+            timezoneNote={<TimezoneNote profile={intervalsProfile} />}
+          />
+        </Suspense>
+      </Section>
+    </main>
   );
 }

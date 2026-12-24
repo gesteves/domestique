@@ -4,7 +4,7 @@ import { RoutineForm } from '../../../../components/routine-forms.js';
 import { TimezoneNote } from '../../../../components/timezone-note.js';
 import { readIntervalsProfile } from '../../../../web/intervals-check.js';
 import { routineFormValues } from '../../../../components/routine-list.js';
-import { Nav, Notice, PageHeading } from '../../../../components/ui.js';
+import { Notice, PageHeading } from '../../../../components/ui.js';
 import { currentViewer, webServices } from '../../../../web/session.js';
 import { taskAvailability } from '../../../../web/task-availability.js';
 import { routineSettingsPath } from '../../../../web/urls.js';
@@ -37,33 +37,30 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   const whoopLinked = whoopConnectedAt !== null;
 
   return (
-    <>
-      <Nav current="settings" signedIn isOwner={viewer.principal.isOwner} />
-      <main className="max-w-prose">
-        <PageHeading title={routine.name}>
-          <p>
-            <a className="underline" href="/settings#tasks">
-              Back to settings
-            </a>
-          </p>
-        </PageHeading>
-        {(routine.needsSetup || routine.tokenUnreadable) && (
-          <div className="mb-6">
-            <Notice tone="warn">
-              {routine.needsSetup
-                ? "Paste the trigger URL and token from the task's API trigger in Claude Code to finish setting it up. Until then, it won't run."
-                : "Domestique can't read this task's saved token, so it won't run. Paste the token again."}
-            </Notice>
-          </div>
-        )}
-        <RoutineForm
-          routine={routineFormValues(routine)}
-          unavailable={taskAvailability(web, whoopLinked)}
-          whoopLinked={whoopLinked}
-          timezoneNote={<TimezoneNote profile={readIntervalsProfile(web.directory, viewer.principal.athleteId)} />}
-          returnTo="/settings#tasks"
-        />
-      </main>
-    </>
+    <main className="max-w-prose">
+      <PageHeading title={routine.name}>
+        <p>
+          <a className="underline" href="/settings#tasks">
+            Back to settings
+          </a>
+        </p>
+      </PageHeading>
+      {(routine.needsSetup || routine.tokenUnreadable) && (
+        <div className="mb-6">
+          <Notice tone="warn">
+            {routine.needsSetup
+              ? "To finish setting up this task, add its trigger URL and token below. It won't run until you do."
+              : "Domestique can't read the saved token, so this task won't run. Paste the token again below."}
+          </Notice>
+        </div>
+      )}
+      <RoutineForm
+        routine={routineFormValues(routine)}
+        unavailable={taskAvailability(web, whoopLinked)}
+        whoopLinked={whoopLinked}
+        timezoneNote={<TimezoneNote profile={readIntervalsProfile(web.directory, viewer.principal.athleteId)} />}
+        returnTo="/settings#tasks"
+      />
+    </main>
   );
 }

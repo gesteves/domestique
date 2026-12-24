@@ -18,7 +18,7 @@ vi.mock('../../src/web/session.js', () => ({
   currentViewer: async () => session.viewer,
 }));
 
-const garmin = vi.hoisted(() => ({ forgetGarminToken: vi.fn() }));
+const garmin = vi.hoisted(() => ({ checkGarmin: vi.fn(), forgetGarminToken: vi.fn() }));
 vi.mock('../../src/web/garmin-check.js', () => garmin);
 
 const trainerroad = vi.hoisted(() => ({ isCalendarFeed: vi.fn() }));
@@ -55,6 +55,7 @@ const settings = { setGarminApiKey: vi.fn(), setTrainerRoadSports: vi.fn(), setT
 beforeEach(() => {
   vi.clearAllMocks();
   session.web = { routines, settings, invalidate: vi.fn() };
+  garmin.checkGarmin.mockResolvedValue({ ok: true, latest: null });
   session.viewer = { userId: 'u1', name: 'Ana', principal: { key: 'u1', athleteId: 'i1', isOwner: false } };
 });
 
@@ -71,7 +72,7 @@ describe('settings actions', () => {
       { saved: false, error: null },
       form({ routineId: 'r1', name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: URL_, token: '' })
     );
-    expect(result).toEqual({ saved: false, error: "Domestique can't read the saved token. Paste the trigger's token again." });
+    expect(result).toEqual({ saved: false, error: "Domestique can't read the saved token. Paste it again.", field: 'token' });
     expect(routines.update).not.toHaveBeenCalled();
   });
 
@@ -81,7 +82,7 @@ describe('settings actions', () => {
       { saved: false, error: null },
       form({ routineId: 'r1', name: 'Workout analysis', trigger: 'activity_uploaded', sports: ['Ride'], url: URL_, token: '' })
     );
-    expect(result).toEqual({ saved: false, error: "Add the trigger's token." });
+    expect(result).toEqual({ saved: false, error: 'Paste the token.', field: 'token' });
     expect(routines.update).not.toHaveBeenCalled();
   });
 
@@ -170,7 +171,7 @@ describe('Garmin key', () => {
   const INITIAL = { saved: false, error: null };
 
   it('asks for a key when the field is blank', async () => {
-    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '   ' }))).toEqual({ saved: false, error: 'Paste your Garmin API key.' });
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: '   ' }))).toEqual({ saved: false, error: 'Paste your Garmin API key.', field: 'apiKey' });
     expect(settings.setGarminApiKey).not.toHaveBeenCalled();
   });
 
@@ -180,6 +181,22 @@ describe('Garmin key', () => {
     expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', 'good-key');
     expect(garmin.forgetGarminToken).toHaveBeenCalledWith('u1');
     expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
+  });
+
+  it("doesn't save a key Garmin refuses", async () => {
+    garmin.checkGarmin.mockResolvedValue({ ok: false, problem: 'rejected' });
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: 'bad-key' }))).toMatchObject({
+      saved: false,
+      error: expect.stringContaining("Garmin didn't accept this key"),
+      field: 'apiKey',
+    });
+    expect(settings.setGarminApiKey).not.toHaveBeenCalled();
+  });
+
+  it("saves a key that couldn't be checked, since Garmin may only be down", async () => {
+    garmin.checkGarmin.mockResolvedValue({ ok: false, problem: 'unreachable' });
+    expect(await saveGarminApiKey(INITIAL, form({ apiKey: 'good-key' }))).toEqual({ saved: true, error: null });
+    expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', 'good-key');
   });
 
   it('removes the key and its cached token', async () => {

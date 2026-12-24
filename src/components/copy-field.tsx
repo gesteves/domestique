@@ -20,7 +20,7 @@ export function CopyField({ value, label, copyLabel = 'Copy' }: { value: string;
     },
   });
   return (
-    <wa-input suppressHydrationWarning label={label} value={value} readonly size="l" className="font-semibold">
+    <wa-input suppressHydrationWarning label={label} value={value} readonly className="font-semibold">
       <Icon name="link" slot="start" />
       <wa-copy-button suppressHydrationWarning ref={ref} slot="end" value={value} copy-label={copyLabel} tooltip="none"></wa-copy-button>
     </wa-input>

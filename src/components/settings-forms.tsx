@@ -10,7 +10,8 @@ import {
   type WhoopFieldsFormState,
 } from '../web/settings-actions.js';
 import { TRAINERROAD_SPORTS, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
-import { FormButtons, keepInput, useDone } from './form-buttons.js';
+import { FormError, useFieldErrors } from './form-errors.js';
+import { FormButtons, keepInput, useFormAction } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
 import { Button, Notice } from './ui.js';
 import { useWaEvents } from './wa.js';
@@ -19,17 +20,17 @@ const INITIAL: SettingsFormState = { error: null, saved: false };
 
 /** Connect TrainerRoad with its private calendar link. */
 export function TrainerRoadForm() {
-  const [state, action, pending] = useActionState(saveTrainerRoadCalendar, INITIAL);
-  useDone(state, state.saved, 'TrainerRoad connected.');
+  const [state, action, pending] = useFormAction(saveTrainerRoadCalendar, INITIAL, (s) => (s.saved ? 'TrainerRoad connected.' : null));
   const formId = useId();
+  const field = useFieldErrors(state, formId);
   return (
     <>
       <form id={formId} action={action} onReset={keepInput} className="space-y-4">
-        {state.error && <Notice tone="error">{state.error}</Notice>}
+        <FormError state={state} />
         <wa-input
           suppressHydrationWarning
           label="Calendar link"
-          hint="Your private calendar link, from the Connections page in TrainerRoad. It starts with https://www.trainerroad.com/."
+          {...field('calendarUrl', 'Your private calendar link, from the Connections page in TrainerRoad.')}
           name="calendarUrl"
           type="url"
           required
@@ -50,8 +51,7 @@ const SPORT_LABELS: Record<TrainerRoadSport, string> = { cycling: 'Rides', runni
  * The saved link is private, so it's never sent to the page: a blank field keeps it.
  */
 export function TrainerRoadSettingsForm({ sports }: { sports: TrainerRoadSport[] | null }) {
-  const [state, action, pending] = useActionState(saveTrainerRoadSettings, INITIAL);
-  useDone(state, state.saved, 'TrainerRoad settings saved.');
+  const [state, action, pending] = useFormAction(saveTrainerRoadSettings, INITIAL, (s) => (s.saved ? 'TrainerRoad updated.' : null));
   const [picked, setPicked] = useState<readonly string[]>(sports ?? TRAINERROAD_SPORTS);
   // The boxes' change events bubble up to the fieldset.
   const boxes = useWaEvents<HTMLFieldSetElement>({
@@ -61,15 +61,16 @@ export function TrainerRoadSettingsForm({ sports }: { sports: TrainerRoadSport[]
     },
   });
   const formId = useId();
+  const field = useFieldErrors(state, formId);
   const hintId = useId();
   return (
     <>
       <form id={formId} action={action} onReset={keepInput} className="space-y-6">
-        {state.error && <Notice tone="error">{state.error}</Notice>}
+        <FormError state={state} />
         <wa-input
           suppressHydrationWarning
           label="Calendar link"
-          hint="Your link is saved. To replace it, paste a new one from the Connections page in TrainerRoad."
+          {...field('calendarUrl', 'Leave blank to keep your saved link. To replace it, paste a new one from the Connections page in TrainerRoad.')}
           name="calendarUrl"
           type="url"
           autocomplete="off"
@@ -88,7 +89,7 @@ export function TrainerRoadSettingsForm({ sports }: { sports: TrainerRoadSport[]
           </p>
         </fieldset>
       </form>
-      <FormButtons formId={formId} label="Save" pending={pending} disabled={picked.length === 0} />
+      <FormButtons formId={formId} label="Save changes" pending={pending} disabled={picked.length === 0} />
     </>
   );
 }
@@ -96,26 +97,28 @@ export function TrainerRoadSettingsForm({ sports }: { sports: TrainerRoadSport[]
 /** Where athletes create a Garmin Connect personal API key. */
 const GARMIN_KEY_PAGE = 'https://connect.garmin.com/app/settings/personalApiToken';
 
-/** Save a Garmin personal API key, or replace the saved one. The row's status says whether Garmin accepts it. */
+/** Connect Garmin with a personal API key, or replace the saved one. */
 export function GarminForm({ configured }: { configured: boolean }) {
-  const [state, action, pending] = useActionState(saveGarminApiKey, INITIAL);
-  useDone(state, state.saved, 'API key saved.');
+  const [state, action, pending] = useFormAction(saveGarminApiKey, INITIAL, (s) =>
+    s.saved ? (configured ? 'Garmin key replaced.' : 'Garmin connected.') : null
+  );
   const formId = useId();
+  const field = useFieldErrors(state, formId);
   return (
     <>
       <form id={formId} action={action} onReset={keepInput} className="space-y-4">
-        {state.error && <Notice tone="error">{state.error}</Notice>}
+        <FormError state={state} />
         <p className="text-muted">
           Create a key on the{' '}
           <a href={GARMIN_KEY_PAGE} target="_blank" rel="noreferrer" className="underline">
             Personal API page
           </a>{' '}
-          in Garmin Connect. Keys last as long as you choose, and Garmin emails you a week before one expires.
+          in Garmin Connect, then paste it here.
         </p>
         <wa-input
           suppressHydrationWarning
           label={configured ? 'New API key' : 'API key'}
-          hint="Garmin shows the key only once. It's stored encrypted."
+          {...field('apiKey', "Garmin shows it only once. It's stored encrypted.")}
           name="apiKey"
           type="password"
           required
@@ -123,7 +126,7 @@ export function GarminForm({ configured }: { configured: boolean }) {
           spellcheck={false}
         ></wa-input>
       </form>
-      <FormButtons formId={formId} label="Save key" pending={pending} />
+      <FormButtons formId={formId} label={configured ? 'Replace key' : 'Connect Garmin'} icon={configured ? 'key' : 'plug'} pending={pending} />
     </>
   );
 }

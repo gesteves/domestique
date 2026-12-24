@@ -5,13 +5,12 @@ import { MAX_ROUTINES } from '../users/routines.js';
 import { formatClockTime } from '../users/quiet-hours.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
 import type { TriggerAvailability } from '../web/task-availability.js';
-import { routineSettingsPath } from '../web/urls.js';
 import { deleteRoutine, setRoutinePaused } from '../web/settings-actions.js';
 import { ActivityLink } from './activity-link.js';
 import { ActionButton, ConfirmButton, FormDialog } from './confirm-button.js';
 import { LocalDate } from './local-date.js';
 import { RoutineForm, RunRoutineForm, type RoutineFormValues } from './routine-forms.js';
-import { Actions, EmptyState, ServiceList, ServiceRow, type Status } from './ui.js';
+import { Actions, EmptyState, Row, RowList, type Status } from './ui.js';
 
 export type { TriggerAvailability };
 
@@ -147,7 +146,6 @@ export function routineFormValues(routine: SavedRoutine): RoutineFormValues {
 }
 
 
-
 function RoutineRow({
   routine,
   run,
@@ -166,26 +164,26 @@ function RoutineRow({
   let problem: ReactNode = null;
   if (routine.paused) {
     status = 'paused';
-    problem = <p>Paused. Domestique won't start it until you resume it.</p>;
+    problem = <p>It won't run until you resume it.</p>;
   } else if (routine.needsSetup) {
     status = 'attention';
-    problem = <p>Claude added this task. Add its trigger URL and token under Edit to finish setting it up.</p>;
+    problem = <p>Claude added this task. To finish setting it up, add its trigger URL and token under Edit.</p>;
   } else if (routine.tokenUnreadable) {
     status = 'attention';
-    problem = <p>Domestique can't read this task's saved token, so the task won't run. Paste a new token under Edit.</p>;
+    problem = <p>Domestique can't read the saved token, so this task won't run. Paste the token again under Edit.</p>;
   } else if (isWhoop && !whoopLinked) {
     status = 'attention';
-    problem = <p>Connect Whoop to run this task.</p>;
+    problem = <p>This task needs Whoop. Connect it under Services.</p>;
   } else if (unavailable[routine.trigger]) {
     status = 'unavailable';
-    problem = <p>This trigger isn't available on this server anymore, so the task won't run.</p>;
+    problem = <p>This task's trigger isn't available on this server anymore, so it won't run.</p>;
   } else if (run?.outcome === 'rejected' || run?.outcome === 'failed') {
     status = 'attention';
   }
   const headingId = `task-${routine.id}`;
 
   return (
-    <ServiceRow id={headingId} name={routine.name} status={status} href={routineSettingsPath(routine.id)}>
+    <Row id={headingId} name={routine.name} status={status}>
       <p className="text-muted">{triggerSentence(routine, whoopLinked)}</p>
       {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
       <Actions>
@@ -214,6 +212,7 @@ function RoutineRow({
           // A paused task is waiting on this button.
           variant={routine.paused ? 'brand' : 'neutral'}
           done={routine.paused ? 'Task resumed.' : 'Task paused.'}
+          failure={`Couldn't ${routine.paused ? 'resume' : 'pause'} the task. Try again, or reload the page.`}
         />
         <ConfirmButton
           action={deleteRoutine}
@@ -222,11 +221,12 @@ function RoutineRow({
           icon="trash-can"
           confirmLabel="Delete task"
           question={`Delete ${routine.name}?`}
-          detail="Domestique stops starting it. The task itself stays in Claude Code."
+          detail="Domestique won't start it anymore. It stays in Claude Code."
           done="Task deleted."
+          failure="Couldn't delete the task. Try again, or reload the page."
         />
       </Actions>
-    </ServiceRow>
+    </Row>
   );
 }
 
@@ -270,7 +270,7 @@ export function RoutineList({
 
   const canAdd = routines.length < MAX_ROUTINES && anyAvailable;
   const add = canAdd && (
-    <FormDialog trigger={{ label: 'Add task', icon: 'plus', variant: routines.length === 0 ? 'brand' : 'neutral' }} label="Add a task">
+    <FormDialog trigger={{ label: 'Add task', icon: 'plus', variant: routines.length === 0 ? 'brand' : 'neutral' }} label="Add task">
       <RoutineForm unavailable={unavailable} whoopLinked={whoopLinked} timezoneNote={timezoneNote} />
     </FormDialog>
   );
@@ -279,11 +279,11 @@ export function RoutineList({
     <div className="space-y-4">
       {routines.length === 0 ? (
         <EmptyState icon="sparkles" action={add}>
-          No tasks yet. Add one to have Claude look at each workout you upload, or check in when Whoop scores your recovery.
+          No tasks yet. Add one to have Claude analyze each workout, or check in when Whoop scores your recovery.
         </EmptyState>
       ) : (
         <>
-          <ServiceList>
+          <RowList>
             {routines.map((routine) => (
               <RoutineRow
                 key={routine.id}
@@ -294,9 +294,9 @@ export function RoutineList({
                 timezoneNote={timezoneNote}
               />
             ))}
-          </ServiceList>
+          </RowList>
           {routines.length >= MAX_ROUTINES ? (
-            <p className="text-muted">You have {MAX_ROUTINES} tasks, the most you can have. Delete one to add another.</p>
+            <p className="text-muted">You've reached the limit of {MAX_ROUTINES} tasks. Delete one to add another.</p>
           ) : (
             add
           )}
