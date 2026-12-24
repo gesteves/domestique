@@ -1,8 +1,9 @@
 import type { IntervalsClient } from '../clients/intervals.js';
-import type { WhoopClient, WhoopCycle } from '../clients/whoop.js';
+import type { WhoopClient } from '../clients/whoop.js';
 import { isMissingCustomFieldError } from '../errors/index.js';
 import { findMatchingIntervalsActivity } from '../utils/activity-matcher.js';
 import { addDaysToYMD, formatYMDFromOffset, formatYMDInTimezone } from '../utils/tz.js';
+import { whoopCycleDate } from '../utils/whoop-cycle.js';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
 import type { RetryOutcome } from './redis-retry-queue.js';
 
@@ -51,7 +52,7 @@ export interface WhoopSyncEvent {
 export async function syncWhoopEvent(event: WhoopSyncEvent, target: WhoopSyncTarget, now: number = Date.now()): Promise<RetryOutcome> {
   const timezone = await target.intervals.getAthleteTimezoneStrict();
   const today = formatYMDInTimezone(event.firstSeenAt, timezone);
-  const sync = new EventSync(event, target, timezone, today);
+  const sync = new EventSync(event, target, timezone);
 
   switch (event.type) {
     case 'workout.updated':
@@ -65,8 +66,9 @@ export async function syncWhoopEvent(event: WhoopSyncEvent, target: WhoopSyncTar
       await sync.recovery();
       return 'done';
     default:
-      // TODO: a deleted Whoop workout leaves its WhoopWorkoutStrain on the
-      // Intervals.icu activity. Decide what should happen before removing it.
+      // A deleted Whoop workout keeps its WhoopWorkoutStrain on the Intervals.icu
+      // activity on purpose: the event only has the workout's ID, and nothing
+      // records which activity it was written to.
       await sync.dailyStrain(today);
       return 'done';
   }
@@ -78,8 +80,7 @@ class EventSync {
   constructor(
     private readonly event: WhoopSyncEvent,
     private readonly target: WhoopSyncTarget,
-    private readonly timezone: string,
-    private readonly today: string
+    private readonly timezone: string
   ) {
     this.label = `${event.type} ${event.id} (${event.principalKey})`;
   }
@@ -119,8 +120,8 @@ class EventSync {
 
   /**
    * Write each date's raw cycle strain to its wellness record. Cycles are
-   * fetched once, with a day's margin on each side, and grouped by the local
-   * date of their end; the cycle still in progress counts as today.
+   * fetched once, with a day's margin on each side, and matched by the day
+   * they cover (see `whoopCycleDate`).
    */
   async dailyStrain(...dates: string[]): Promise<void> {
     const sorted = [...dates].sort();
@@ -129,7 +130,7 @@ class EventSync {
       addDaysToYMD(sorted[sorted.length - 1], 1)
     );
     for (const date of dates) {
-      const cycle = cycles.find((c) => c.score_state === 'SCORED' && this.cycleDate(c) === date);
+      const cycle = cycles.find((c) => c.score_state === 'SCORED' && whoopCycleDate(c, this.timezone) === date);
       if (!cycle) {
         logInfo(SCOPE, `${this.label}: no Whoop strain for ${date} — leaving wellness as is`);
         continue;
@@ -175,10 +176,6 @@ class EventSync {
     }
     const date = this.offsetDate(sleep.end, sleep.timezone_offset);
     if (date) await this.writeWellness(date, 'WhoopRecovery', recovery.score.recovery_score);
-  }
-
-  private cycleDate(cycle: WhoopCycle): string {
-    return cycle.end ? formatYMDInTimezone(new Date(cycle.end), this.timezone) : this.today;
   }
 
   /** The local date under Whoop's offset, or null (reported) when the offset can't be read: a retry can't fix it. */

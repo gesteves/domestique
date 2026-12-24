@@ -124,15 +124,8 @@ export function parseDateStringInTimezone(
   const offset = tryParseOffset(normalized, todayYMD);
   if (offset !== null) return offset;
 
-  // chrono fallback: reference at noon UTC of today-in-timezone, and read the
-  // parsed *calendar components* rather than converting chrono's instant back
-  // through `timezone`. Converting the instant shifted the day for UTC+13/+14
-  // zones (noon UTC is already the next day in Pacific/Auckland in summer).
-  const [y, m, d] = todayYMD.split('-').map(Number);
-  const refDate = new Date(Date.UTC(y, m - 1, d, 12));
-  const parsed = chrono.parse(normalized, refDate)[0];
-  if (parsed) {
-    const c = parsed.start;
+  const c = parseWithChrono(normalized, todayYMD);
+  if (c) {
     let year = c.get('year')!;
     // chrono takes the nearest year, so "March 1" asked in December is next
     // March; a history range means the one that has passed.
@@ -144,6 +137,79 @@ export function parseDateStringInTimezone(
   }
 
   throw new DateParseError(input, parameterName);
+}
+
+/**
+ * chrono's reading of a date in words, as calendar components. The reference
+ * is noon of `todayYMD` on a UTC clock, whatever timezone the server runs in.
+ * Read the components rather than chrono's instant: converting it back
+ * through a timezone can shift the day.
+ */
+function parseWithChrono(input: string, todayYMD: string): chrono.ParsedComponents | null {
+  const [y, m, d] = todayYMD.split('-').map(Number);
+  const reference = { instant: new Date(Date.UTC(y, m - 1, d, 12)), timezone: 0 };
+  return chrono.parse(input, reference)[0]?.start ?? null;
+}
+
+const ISO_DATETIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/i;
+
+/**
+ * Parse a date that may carry a time of day, as local wall-clock time in the
+ * athlete's timezone. Takes ISO datetimes, the form tool responses show
+ * ("Sunday, December 27, 2026 at 6:30 AM MST"), and words ("tomorrow at 6am").
+ * A time given with a UTC offset or another timezone is converted.
+ *
+ * @returns the date, and the time (HH:MM:SS), or null when none was given.
+ * @throws DateParseError when the date or the time can't be read.
+ */
+export function parseDateTimeInTimezone(
+  input: string,
+  timezone: string,
+  parameterName: string = 'date'
+): { date: string; time: string | null } {
+  const normalized = input.trim();
+  const inTimezone = (instant: Date) => ({
+    date: formatYMDInTimezone(instant, timezone),
+    time: formatInTimeZone(instant, timezone, 'HH:mm:ss'),
+  });
+
+  const iso = ISO_DATETIME.exec(normalized);
+  if (iso) {
+    const [, date, hours, minutes, seconds = '00', offset] = iso;
+    if (!isValidYMD(date) || Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) {
+      throw new DateParseError(input, parameterName);
+    }
+    const time = `${hours}:${minutes}:${seconds}`;
+    if (!offset) return { date, time };
+    const instant = new Date(Date.parse(`${date}T${time}Z`) - parseFixedOffsetMs(offset.toUpperCase()));
+    return inTimezone(instant);
+  }
+
+  const todayYMD = getTodayInTimezone(timezone);
+  const c = /^\d{4}-\d{2}-\d{2}$/.test(normalized) || tryParseOffset(normalized, todayYMD) !== null
+    ? null
+    : parseWithChrono(normalized, todayYMD);
+  if (!c?.isCertain('hour')) {
+    // A time chrono skipped over ("2026-12-27 25:99") is a mistake, not a date.
+    if (/\d:\d/.test(normalized)) throw new DateParseError(input, parameterName);
+    return { date: parseDateStringInTimezone(normalized, timezone, parameterName), time: null };
+  }
+
+  const pad = (value: number | null) => String(value ?? 0).padStart(2, '0');
+  const date = ymd(c.get('year')!, c.get('month')!, c.get('day')!);
+  const time = `${pad(c.get('hour'))}:${pad(c.get('minute'))}:${pad(c.get('second'))}`;
+  const offsetMinutes = c.isCertain('timezoneOffset') ? c.get('timezoneOffset') : null;
+  // An abbreviation can name several timezones (IST). When it's the one the
+  // athlete's own times are shown with, it means theirs.
+  if (offsetMinutes === null || normalized.endsWith(` ${timezoneAbbreviation(date, timezone)}`)) return { date, time };
+  return inTimezone(new Date(Date.parse(`${date}T${time}Z`) - offsetMinutes * 60_000));
+}
+
+/** The timezone's abbreviation on a date, as `formatDateTimeHumanReadable` shows it ("MST", "GMT+1"). */
+function timezoneAbbreviation(date: string, timezone: string): string | undefined {
+  return new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'short' })
+    .formatToParts(new Date(`${date}T12:00:00Z`))
+    .find((part) => part.type === 'timeZoneName')?.value;
 }
 
 /**

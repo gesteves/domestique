@@ -187,7 +187,7 @@ async function askClaude<T extends z.ZodType>(
       messages: [{ role: 'user', content }],
       output_config: { effort: 'medium', format },
     },
-    { timeout: ANTHROPIC_TIMEOUT_MS }
+    { timeout: ANTHROPIC_TIMEOUT_MS, maxRetries: 1 }
   );
 
   // The last text block: an earlier one can hold unfinished JSON.

@@ -33,6 +33,7 @@ import {
   formatYMDInTimezone,
   isTimestampInLocalDateRange,
 } from '../utils/tz.js';
+import { whoopCycleDate } from '../utils/whoop-cycle.js';
 import { memoize } from '../utils/memo.js';
 import { describeFetchError, requestTimeoutSignal } from './http.js';
 import {
@@ -1152,7 +1153,6 @@ export class WhoopClient {
    */
   async getTodayStrain(): Promise<StrainData | null> {
     const timezone = await this.getTimezone();
-    const todayStr = formatYMDInTimezone(new Date(), timezone);
 
     // Get recent data without date parameters to get current cycle
     const [cycles, workouts] = await Promise.all([
@@ -1172,20 +1172,17 @@ export class WhoopClient {
       return new Date(w.start) >= new Date(currentCycle.start);
     });
 
-    // Current cycle = today's date
-    return await this.normalizeStrain(currentCycle, cycleWorkouts, todayStr);
+    return await this.normalizeStrain(currentCycle, cycleWorkouts, whoopCycleDate(currentCycle, timezone));
   }
 
   /**
    * Get strain/cycle data for a date range.
    * Filters results to match the user's local timezone.
    *
-   * A cycle's date is determined by its END time (when you went to sleep),
-   * not its start time. For the current in-progress cycle (no end), we use today's date.
+   * Each cycle is dated by the day it covers (see `whoopCycleDate`).
    */
   async getStrainData(startDate: string, endDate: string): Promise<StrainData[]> {
     const timezone = await this.getTimezone();
-    const todayStr = formatYMDInTimezone(new Date(), timezone);
 
     // Fetch with a 1-day buffer to account for timezone differences
     const startBuffer = addDaysToYMD(startDate, -1);
@@ -1196,13 +1193,7 @@ export class WhoopClient {
       this.fetchAllPages<WhoopWorkout>('/activity/workout', startBuffer, endBuffer, 'fetch workouts'),
     ]);
 
-    // Determine each cycle's date based on END time (or today if in-progress)
-    const cyclesWithDates = cycles.map((cycle) => {
-      const cycleDate = !cycle.end
-        ? todayStr
-        : formatYMDInTimezone(new Date(cycle.end), timezone);
-      return { cycle, cycleDate };
-    });
+    const cyclesWithDates = cycles.map((cycle) => ({ cycle, cycleDate: whoopCycleDate(cycle, timezone) }));
 
     // Group workouts by the cycle they belong to (started after cycle start, before cycle end)
     const getWorkoutsForCycle = (cycle: WhoopCycle): WhoopWorkout[] => {

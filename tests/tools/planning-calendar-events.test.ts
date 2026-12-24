@@ -302,6 +302,12 @@ describe('PlanningTools calendar event lifecycle', () => {
         expect(result.updated_fields).toEqual(['start_date']);
       });
 
+      it('keeps the start and end times of a race that moves', async () => {
+        const race = { ...oneDay, category: 'RACE_A', type: 'Run', start_date_local: '2024-12-16T07:00:00', end_date_local: '2024-12-16T10:00:00' };
+        const { payload } = await update(race, { start_date: '2024-12-21' });
+        expect(payload).toMatchObject({ start_date_local: '2024-12-21T07:00:00', end_date_local: '2024-12-21T10:00:00' });
+      });
+
       it('moves a week-long target without changing its length', async () => {
         const target = { ...oneDay, category: 'TARGET', end_date_local: '2024-12-23T00:00:00' };
         const { payload } = await update(target, { start_date: '2024-12-23' });
