@@ -5,12 +5,12 @@ import {
   exchangeWhoopCode,
   fetchWhoopUserId,
   generateOAuthState,
-  revokeWhoopAccess,
 } from '../clients/whoop-oauth.js';
+import { WhoopClient } from '../clients/whoop.js';
 import { redisScope, type Principal, type UserDirectory } from '../users/directory.js';
 import type { UserSettingsStore } from '../users/settings.js';
-import { logError, logInfo } from '../utils/logger.js';
-import { deleteWhoopTokens, getWhoopAccessToken, storeWhoopTokens } from '../utils/redis.js';
+import { logError, logInfo, logWarn } from '../utils/logger.js';
+import { deleteWhoopTokens, storeWhoopTokens } from '../utils/redis.js';
 
 const STATE_COOKIE = 'domestique_whoop_state';
 const COOKIE_PATH = '/api/connect/whoop';
@@ -114,11 +114,15 @@ export function createWhoopConnect(deps: WhoopConnectDeps) {
       }
     },
 
-    /** Revoke and forget an athlete's Whoop link. */
+    /** Revoke and forget an athlete's Whoop link. It's forgotten even if Whoop can't be reached to revoke it. */
     async disconnect(principal: Principal): Promise<void> {
       const scope = redisScope(principal);
-      const access = await getWhoopAccessToken(scope);
-      if (access) await revokeWhoopAccess(access.token);
+      try {
+        const { clientId, clientSecret } = deps;
+        await new WhoopClient({ clientId, clientSecret, tokenScope: scope }).revokeAccess();
+      } catch (error) {
+        logWarn('WhoopConnect', "Couldn't revoke access at Whoop; forgetting the tokens anyway", error);
+      }
       await deleteWhoopTokens(scope);
       await deps.settings.removeWhoopConnection(principal.userId);
       deps.onChanged(principal.key);

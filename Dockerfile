@@ -69,6 +69,8 @@ COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # Expose port. Docker sets HOSTNAME to the container ID, and the standalone
 # server binds to HOSTNAME, so listen on all interfaces explicitly.
 ENV HOSTNAME=0.0.0.0
+# The app handles SIGTERM itself, to finish queued work (src/http/shutdown.ts)
+ENV NEXT_MANUAL_SIG_HANDLE=true
 EXPOSE 3000
 
 # Health check

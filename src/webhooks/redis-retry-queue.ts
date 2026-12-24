@@ -127,6 +127,9 @@ export class RedisRetryQueue {
   private readonly describe: (member: string) => string;
   private timer: NodeJS.Timeout | null = null;
   private sweeping: Promise<void> | null = null;
+  /** Kicked during a sweep, which may have read the due members already. */
+  private kicked = false;
+  private stopped = false;
 
   constructor(private readonly options: RedisRetryQueueOptions) {
     this.pendingKey = `${options.keyPrefix}:pending`;
@@ -190,19 +193,27 @@ export class RedisRetryQueue {
   /** Start the periodic sweep, with one sweep at once. */
   start(): void {
     if (this.timer) return;
+    this.stopped = false;
     this.kick();
     this.timer = setInterval(() => this.kick(), SWEEP_INTERVAL_MS);
     this.timer.unref();
   }
 
-  /** Stop the periodic sweep. */
-  stop(): void {
+  /** Stop sweeping. Resolves when the attempt in progress, if any, is done; the rest stay queued. */
+  async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.stopped = true;
+    await this.sweeping?.catch(() => undefined);
   }
 
-  /** Run a sweep in the background, unless one is already running. */
+  /** Run a sweep in the background, or once more after the one that's running. */
   kick(): void {
+    if (this.stopped) return;
+    if (this.sweeping) {
+      this.kicked = true;
+      return;
+    }
     void this.sweep().catch((error) => logWarn(this.options.scope, 'Sweep failed', error));
   }
 
@@ -211,6 +222,9 @@ export class RedisRetryQueue {
     if (!this.sweeping) {
       this.sweeping = this.runSweep().finally(() => {
         this.sweeping = null;
+        if (!this.kicked) return;
+        this.kicked = false;
+        this.kick();
       });
     }
     return this.sweeping;
@@ -222,6 +236,7 @@ export class RedisRetryQueue {
       LIMIT: { offset: 0, count: SWEEP_BATCH },
     });
     for (const member of due) {
+      if (this.stopped) return;
       // The clock is read for each claim: the attempts before it took time,
       // and a lease counted from the sweep's start could already be over.
       const now = this.now();

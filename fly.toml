@@ -3,6 +3,10 @@
 
 app = "domestique"
 primary_region = "iad"
+# Longer than SHUTDOWN_TIMEOUT_MS in src/http/shutdown.ts, so work in progress
+# can finish before a deploy stops the machine.
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
 
 [build]
   dockerfile = "Dockerfile"

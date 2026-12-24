@@ -618,6 +618,18 @@ describe('per-athlete integrations', () => {
       expect(await app.web.settings.whoopUserId(userId)).toBeNull();
     });
 
+    it("forgets the link even when Whoop can't be reached to revoke it", async () => {
+      const { b, userId } = await signInFriend();
+      await b(`/api/connect/whoop/callback?code=friend-code&state=${await start(b)}`);
+      const principal = await app.web.directory.principalForUser(userId);
+      fetchStub.mockRejectedValueOnce(new Error('offline'));
+
+      await app.web.whoopConnect!.disconnect(principal!);
+
+      expect(redis.deleteWhoopTokens).toHaveBeenCalledWith(userId);
+      expect(await app.web.settings.whoopUserId(userId)).toBeNull();
+    });
+
     it("disconnects the owner too, from the original keys", async () => {
       const { b, userId } = await signInOwner();
       await b(`/api/connect/whoop/callback?code=owner-code&state=${await start(b)}`);

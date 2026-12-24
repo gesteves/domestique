@@ -162,6 +162,40 @@ describe('RedisRetryQueue', () => {
     expect(await redis.zScore('test_queue:pending', 'a')).toBeNull();
   });
 
+  it('sweeps again when kicked during a sweep, for members queued since', async () => {
+    const t = setup();
+    t.attempt.mockImplementationOnce(async () => {
+      await t.queue.enqueue('b');
+      t.queue.kick();
+      return 'done';
+    });
+    await t.queue.enqueue('a');
+    await t.queue.sweep();
+
+    await vi.waitFor(() => expect(t.seen.map((s) => s.member)).toEqual(['b']));
+  });
+
+  it('finishes the current attempt when stopped, and leaves the rest queued', async () => {
+    const t = setup();
+    let finish = () => {};
+    t.attempt.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve('done'); }));
+    await t.queue.enqueue('a');
+    await t.queue.enqueue('b');
+    void t.queue.sweep();
+    await vi.waitFor(() => expect(t.attempt).toHaveBeenCalledTimes(1));
+
+    let stopped = false;
+    const stopping = t.queue.stop().then(() => { stopped = true; });
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    finish();
+    await stopping;
+
+    expect(t.attempt).toHaveBeenCalledTimes(1);
+    expect(await redis.zScore('test_queue:pending', 'a')).toBeNull();
+    expect(await redis.zScore('test_queue:pending', 'b')).toBe(START);
+  });
+
   it('drops a member without retrying', async () => {
     const t = setup(['drop']);
     await t.queue.enqueue('a');

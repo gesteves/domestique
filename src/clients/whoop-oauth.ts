@@ -80,19 +80,15 @@ export async function fetchWhoopUserId(accessToken: string): Promise<number> {
 }
 
 /**
- * Revoke Domestique's access to a Whoop account. Best effort: a failure is
- * logged, and the tokens are forgotten locally either way.
+ * Revoke Domestique's access to a Whoop account.
+ * @throws when Whoop can't be reached or refuses.
  */
 export async function revokeWhoopAccess(accessToken: string): Promise<void> {
-  try {
-    logApiCall('Whoop', '/user/access', 'DELETE');
-    const response = await fetch(`${WHOOP_API_BASE}/user/access`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!response.ok) logWarn('Whoop', `Revoking access returned ${response.status}`);
-  } catch (error) {
-    logWarn('Whoop', `Revoking access failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  logApiCall('Whoop', '/user/access', 'DELETE');
+  const response = await fetch(`${WHOOP_API_BASE}/user/access`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`Revoking access returned ${response.status}`);
 }

@@ -311,6 +311,26 @@ describe('Redis utilities', () => {
       expect(mockRedisClient.del).toHaveBeenCalledWith('whoop:access_token');
     });
 
+    it('keeps a newer access token than the one that was refused', async () => {
+      process.env.REDIS_URL = 'redis://localhost:6379';
+      mockRedisClient.get.mockResolvedValue(JSON.stringify({ token: 'new', expiresAt: Date.now() + 3600_000 }));
+      const { invalidateWhoopAccessToken } = await import('../../src/utils/redis.js');
+
+      expect(await invalidateWhoopAccessToken(undefined, 'old')).toBe(false);
+      expect(mockRedisClient.del).not.toHaveBeenCalled();
+      expect(await invalidateWhoopAccessToken(undefined, 'new')).toBe(true);
+    });
+
+    it('throws when tokens cannot be read, instead of saying there are none', async () => {
+      process.env.REDIS_URL = 'redis://localhost:6379';
+      mockRedisClient.get.mockRejectedValue(new Error('Redis down'));
+      const { getWhoopAccessToken, getWhoopRefreshToken } = await import('../../src/utils/redis.js');
+
+      await expect(getWhoopAccessToken()).rejects.toThrow('Redis down');
+      await expect(getWhoopRefreshToken()).rejects.toThrow('Redis down');
+      mockRedisClient.get.mockReset();
+    });
+
     it('should get refresh token version', async () => {
       process.env.REDIS_URL = 'redis://localhost:6379';
       mockRedisClient.get.mockResolvedValue(JSON.stringify({

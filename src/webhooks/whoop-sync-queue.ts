@@ -1,5 +1,6 @@
 import { RedisRetryQueue, type RetryMeta, type RetryOutcome } from './redis-retry-queue.js';
 import { syncWhoopEvent, type WhoopSyncTarget } from './whoop-intervals-sync.js';
+import { isAuthError } from '../errors/index.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 
 const SCOPE = 'WhoopSync';
@@ -72,12 +73,12 @@ export class WhoopSyncQueue {
     this.queue.start();
   }
 
-  /** Stop the periodic sweep. */
-  stop(): void {
-    this.queue.stop();
+  /** Stop sweeping; resolves when the attempt in progress is done. */
+  stop(): Promise<void> {
+    return this.queue.stop();
   }
 
-  /** Run a sweep in the background, unless one is already running. */
+  /** Run a sweep in the background, or once more after the one that's running. */
   kick(): void {
     this.queue.kick();
   }
@@ -98,6 +99,13 @@ export class WhoopSyncQueue {
       logInfo(SCOPE, `No Whoop or Intervals.icu clients for ${parsed.principalKey} — dropping ${parsed.type} ${parsed.id}`);
       return 'drop';
     }
-    return syncWhoopEvent({ ...parsed, firstSeenAt: meta.firstSeenAt }, target, this.now());
+    try {
+      return await syncWhoopEvent({ ...parsed, firstSeenAt: meta.firstSeenAt }, target, this.now());
+    } catch (error) {
+      // Only the athlete can fix a link that's refused; retrying can't.
+      if (!isAuthError(error)) throw error;
+      logWarn(SCOPE, `Access refused for ${parsed.principalKey} — dropping ${parsed.type} ${parsed.id}`, error);
+      return 'drop';
+    }
   }
 }

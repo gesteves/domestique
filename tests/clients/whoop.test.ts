@@ -1348,7 +1348,48 @@ describe('WhoopClient', () => {
     });
   });
 
+  it('says to try again, not to reconnect, when the saved tokens cannot be read', async () => {
+    vi.mocked(getWhoopAccessToken).mockRejectedValue(new Error('Redis down'));
+    const linked = new WhoopClient({ clientId: 'id', clientSecret: 'secret' });
+
+    await expect(linked.getWorkouts('2024-12-15', '2024-12-15')).rejects.toMatchObject({
+      category: 'service_unavailable',
+      isRetryable: true,
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('refreshes an expired token before revoking access', async () => {
+    vi.mocked(getWhoopRefreshToken).mockResolvedValue({ token: 'R1', version: 1, updatedAt: 1 });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ access_token: 'fresh', refresh_token: 'R2', expires_in: 3600 }) })
+      .mockResolvedValueOnce({ ok: true, status: 204 });
+
+    await new WhoopClient({ clientId: 'id', clientSecret: 'secret' }).revokeAccess();
+
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      expect.stringContaining('/user/access'),
+      expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer fresh' } })
+    );
+  });
+
   describe('401 retry behavior', () => {
+    it('refreshes once when parallel requests are refused together', async () => {
+      const refused = { ok: false, status: 401, statusText: 'Unauthorized' };
+      let refreshes = 0;
+      mockFetch.mockImplementation(async (url: string, init?: { headers?: Record<string, string> }) => {
+        if (String(url).includes('/oauth/')) {
+          refreshes += 1;
+          return { ok: true, json: () => Promise.resolve({ access_token: 'fresh', refresh_token: 'R2', expires_in: 3600 }) };
+        }
+        return init?.headers?.Authorization === 'Bearer fresh' ? { ok: true, json: () => Promise.resolve({ records: [] }) } : refused;
+      });
+
+      await Promise.all([1, 2, 3].map(() => client.getWorkouts('2024-12-15', '2024-12-15')));
+
+      expect(refreshes).toBe(1);
+    });
+
     it('should retry once on 401 and succeed with fresh token', async () => {
       // First call returns 401
       mockFetch
