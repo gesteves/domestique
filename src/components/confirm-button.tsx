@@ -105,6 +105,7 @@ function ConfirmForm({
   fields,
   done,
   failure,
+  icon,
   close,
 }: {
   action: (form: FormData) => void | Promise<void>;
@@ -113,6 +114,7 @@ function ConfirmForm({
   fields: Record<string, string>;
   done?: string;
   failure: string;
+  icon: IconName;
   close: () => void;
 }) {
   const id = useId();
@@ -140,7 +142,7 @@ function ConfirmForm({
       <Button slot="footer" appearance="plain" onClick={close}>
         Cancel
       </Button>
-      <Button slot="footer" variant="danger" type="submit" form={id} loading={pending}>
+      <Button slot="footer" variant="danger" icon={icon} type="submit" form={id} loading={pending}>
         {confirmLabel}
       </Button>
     </>
@@ -148,7 +150,7 @@ function ConfirmForm({
 }
 
 /**
- * A destructive action in two steps: the button opens a dialog that asks,
+ * A destructive action in two steps: the button, outlined in red, opens a dialog that asks,
  * with the consequence, and only its confirm button submits `action`.
  */
 export function ConfirmButton({
@@ -177,12 +179,11 @@ export function ConfirmButton({
   done?: string;
   /** What to say when it fails, e.g. "Couldn't delete the task. Try again, or reload the page." */
   failure: string;
-  icon?: IconName;
+  icon: IconName;
 }) {
   return (
-    // Plain, so it stays quieter than the row's other buttons.
-    <TriggeredDialog trigger={{ label, icon, appearance: 'plain' }} label={question} lightDismiss>
-      {(close) => <ConfirmForm action={action} confirmLabel={confirmLabel} detail={detail} fields={fields} done={done} failure={failure} close={close} />}
+    <TriggeredDialog trigger={{ label, icon, variant: 'danger', appearance: 'outlined' }} label={question} lightDismiss>
+      {(close) => <ConfirmForm action={action} confirmLabel={confirmLabel} detail={detail} fields={fields} done={done} failure={failure} icon={icon} close={close} />}
     </TriggeredDialog>
   );
 }

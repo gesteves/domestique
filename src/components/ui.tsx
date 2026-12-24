@@ -166,9 +166,9 @@ export function Row({
   );
 }
 
-/** A row of buttons. One that starts with a plain button lines its label up with the text above. */
+/** A row of buttons. */
 export function Actions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-2 pt-1 [&>wa-button[appearance=plain]:first-child]:-ms-4">{children}</div>;
+  return <div className="flex flex-wrap items-center gap-2 pt-1">{children}</div>;
 }
 
 type Tone = 'warn' | 'error' | 'info';

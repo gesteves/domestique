@@ -59,6 +59,7 @@ function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
               action={disconnectApp}
               fields={{ clientId: app.clientId }}
               label="Disconnect"
+              icon="plug-circle-xmark"
               question={`Disconnect ${app.name}?`}
               done={`${app.name} disconnected.`}
               failure={`Couldn't disconnect ${app.name}. Try again, or reload the page.`}
@@ -217,6 +218,7 @@ function WhoopRow({
             <ConfirmButton
               action={disconnectWhoop}
               label="Disconnect"
+              icon="plug-circle-xmark"
               question="Disconnect Whoop?"
               done="Whoop disconnected."
               failure="Couldn't disconnect Whoop. Try again, or reload the page."
@@ -286,6 +288,7 @@ function TrainerRoadActions({ sports, broken }: { sports: TrainerRoadSport[] | n
       <ConfirmButton
         action={removeTrainerRoadCalendar}
         label="Disconnect"
+        icon="plug-circle-xmark"
         question="Disconnect TrainerRoad?"
         done="TrainerRoad disconnected."
         failure="Couldn't disconnect TrainerRoad. Try again, or reload the page."
@@ -367,6 +370,7 @@ function GarminActions({ rejected }: { rejected?: boolean }) {
       <ConfirmButton
         action={removeGarminApiKey}
         label="Disconnect"
+        icon="plug-circle-xmark"
         question="Disconnect Garmin?"
         done="Garmin disconnected."
         failure="Couldn't disconnect Garmin. Try again, or reload the page."
