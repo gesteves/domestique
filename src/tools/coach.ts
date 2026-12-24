@@ -22,8 +22,8 @@ const DEFAULT_LIMIT = 20;
 /** Sets the coach's notes apart on the calendar, since the web app doesn't say who wrote a note. */
 const NOTE_COLOR: (typeof CALENDAR_COLORS)[number] = 'blue';
 
-/** The coach's ticks a tool can give, as Intervals.icu stores them. Its lowest, 1 (WTF?), is left out on purpose. */
-const RATING_TO_API = { amazing: 5, good: 4, seen: 3, poor: 2 } as const;
+/** The coach's ticks, as Intervals.icu stores them. */
+const RATING_TO_API = { amazing: 5, good: 4, seen: 3, poor: 2, wtf: 1 } as const;
 export type CoachRating = keyof typeof RATING_TO_API;
 export const COACH_RATINGS = Object.keys(RATING_TO_API) as [CoachRating, ...CoachRating[]];
 

@@ -147,7 +147,7 @@ describe('CoachTools', () => {
       expect((await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' })).status).toBe('posted');
     });
 
-    it.each([['amazing', 5, '5 - Amazing'], ['good', 4, '4 - Good'], ['seen', 3, '3 - Seen'], ['poor', 2, '2 - Poor']] as const)(
+    it.each([['amazing', 5, '5 - Amazing'], ['good', 4, '4 - Good'], ['seen', 3, '3 - Seen'], ['poor', 2, '2 - Poor'], ['wtf', 1, '1 - WTF?']] as const)(
       'rates an activity %s with the coach key',
       async (rating, tick, label) => {
         expect(await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice', rating })).toMatchObject({ status: 'posted', rating: label, rating_status: 'set' });

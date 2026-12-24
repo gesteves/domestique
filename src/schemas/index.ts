@@ -294,7 +294,7 @@ const WorkoutSummaryZ = z.object({
 
   rpe: z.string().optional().describe('Rate of Perceived Exertion (1=Nothing at all, 2=Very easy, 3=Easy, 4=Comfortable, 5=Slightly challenging, 6=Difficult, 7=Hard, 8=Very hard, 9=Extremely hard, 10=Max effort)'),
   feel: z.string().optional().describe('How the athlete felt (1=Strong, 2=Good, 3=Normal, 4=Poor, 5=Weak)'),
-  coach_rating: z.string().optional().describe("The coach's rating of how well the athlete performed, Intervals.icu's coach's tick (5=Amazing, 4=Good, 3=Seen, 2=Poor, 1=WTF?). Higher is better, the reverse of feel; absent when the coach hasn't rated it"),
+  coach_rating: z.string().optional().describe("The coach's rating of the activity, Intervals.icu's coach's tick (5=Amazing, 4=Good, 3=Seen, 2=Poor, 1=WTF?). Higher is better, the reverse of feel; absent when the coach hasn't rated it"),
 
   ctl_at_activity: z.number().optional().describe('CTL (fitness) at time of activity'),
   atl_at_activity: z.number().optional().describe('ATL (fatigue) at time of activity'),
@@ -1153,7 +1153,7 @@ export const periodReviewOutputSchema = {
       sport: z.string().optional().describe('Sport'),
       duration: z.string().optional().describe('Moving time'),
       load: z.number().optional().describe('Training load'),
-      coach_rating: z.string().optional().describe("The coach's rating of how well the athlete performed, from 1 (WTF?) to 5 (Amazing); absent when the coach hasn't rated it"),
+      coach_rating: z.string().optional().describe("The coach's rating of the activity, from 1 (WTF?) to 5 (Amazing); absent when the coach hasn't rated it"),
       planned: z.boolean().describe('Whether it was paired with a planned workout'),
     }).passthrough()).describe('Workouts completed that day'),
   }).passthrough()).optional().describe('For a week: each day, Monday to Sunday, with planned workouts paired with completed ones by name, then by sport and closest duration. Use get_workout_details for detail on any activity'),
