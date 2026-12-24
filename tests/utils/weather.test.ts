@@ -457,7 +457,7 @@ describe('assembleLocationForecast', () => {
       current_conditions: null,
       daily_summary: undefined,
       hourly_forecast: [],
-      alerts: [],
+      alerts: undefined,
       pollen: undefined,
     });
   });
@@ -1456,6 +1456,6 @@ describe('assembleFutureLocationForecast — alert overlap filtering', () => {
       tz
     );
 
-    expect(result.alerts).toEqual([]);
+    expect(result.alerts).toBeUndefined();
   });
 });

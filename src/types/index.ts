@@ -185,6 +185,7 @@ export interface NormalizedWorkout {
   // Notes
   notes?: WorkoutNote[]; // Notes/messages left by the athlete for this activity
   notes_unavailable?: boolean; // True when they were asked for and couldn't be read
+  unavailable_details?: ActivityDetail[]; // Other details that couldn't be read
 
   // Detailed interval data (only included with skipExpensiveCalls: false)
   intervals?: WorkoutInterval[]; // Individual intervals with power, HR, cadence, and timing data
@@ -1682,6 +1683,8 @@ export interface DailyForecastSummary {
  *   is today, and all 24 hours of the day otherwise.
  */
 export interface LocationForecast {
+  /** Parts of the forecast that couldn't be fetched, e.g. `weather alerts`. Omitted when all were */
+  unavailable?: string[];
   /** Human-readable label. For Intervals.icu locations this is the configured
    * label (e.g., "Home", "Moose"); for geocoded queries this is Google's
    * resolved formatted address. */
@@ -1751,6 +1754,8 @@ export interface CompactHourlyForecast
  * entries. The weather tool returns the full {@link LocationForecast}.
  */
 export interface CompactLocationForecast {
+  /** Parts of the forecast that couldn't be fetched, e.g. `weather alerts`. Omitted when all were */
+  unavailable?: string[];
   location: string;
   elevation?: string;
   current_conditions?: CompactCurrentWeather | null;
@@ -2113,6 +2118,9 @@ export interface ActivityTotalsResponse {
 }
 
 /** One day of a week review: planned workouts paired with completed ones. */
+/** The details of an activity that take calls of their own, besides its notes. */
+export type ActivityDetail = 'intervals' | 'recorded_metrics' | 'weather';
+
 export interface PeriodReviewDay {
   date: string;
   planned: Array<{
@@ -2123,7 +2131,7 @@ export interface PeriodReviewDay {
     actual_load?: number;
     expected_duration?: string;
     actual_duration?: string;
-    status: 'completed' | 'partial' | 'missed' | 'today' | 'upcoming';
+    status: 'completed' | 'partial' | 'missed' | 'today' | 'upcoming' | 'unknown';
     activity_id?: string;
   }>;
   completed: Array<{
@@ -2180,8 +2188,10 @@ export interface PeriodReview {
   races: Race[];
   annotations: Annotation[];
   training_phase?: TrainingPhase | null;
-  /** Calendars whose planned workouts failed to load (weeks only) */
+  /** Calendars that couldn't be fully read, so races, annotations or planned workouts may be missing */
   unavailable_sources?: PlannedWorkoutSource[];
+  /** Why a section is missing or incomplete */
+  data_status?: DataStatus;
   days?: PeriodReviewDay[];
 }
 

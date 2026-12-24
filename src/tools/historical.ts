@@ -57,6 +57,8 @@ import {
   withUnit,
 } from '../utils/format-units.js';
 import type {
+  DataStatus,
+  PlannedWorkoutSource,
   TrainingLoadTrends,
   WorkoutWithWhoop,
   NormalizedWorkout,
@@ -1472,8 +1474,20 @@ export class HistoricalTools {
     const comparisonRange = (range: { start: string; end: string }) =>
       inProgress ? firstDays(range, elapsedDays) : range;
 
-    const warn = <T>(what: string, fallback: T) => (e: unknown): T => {
-      logWarn('HistoricalTools', `Error fetching ${what} for period review`, e);
+    // Each part is best effort, but the response says which ones failed.
+    const status: DataStatus = {};
+    const unavailable = new Set<PlannedWorkoutSource>();
+    const warn = (what: string, e: unknown) => logWarn('HistoricalTools', `Error fetching ${what} for period review`, e);
+    /** A missing section, recorded in `data_status`. */
+    const missing = (section: string, what: string) => (e: unknown) => {
+      warn(what, e);
+      status[section] = 'fetch_failed';
+      return null;
+    };
+    /** A calendar that couldn't be read, recorded in `unavailable_sources`. */
+    const none = <T>(source: PlannedWorkoutSource, what: string, fallback: T) => (e: unknown): T => {
+      warn(`${source} ${what}`, e);
+      unavailable.add(source);
       return fallback;
     };
 
@@ -1494,7 +1508,7 @@ export class HistoricalTools {
     ] = await Promise.all([
       hasPast
         ? this.getActivityTotals({ oldest: start, newest: completedEnd, group_by: kind === 'week' ? undefined : 'week' })
-            .catch(warn('activity totals', null))
+            .catch(missing('totals', 'activity totals'))
         : Promise.resolve(null),
       hasPast ? this.fetchHeadlineTotals(start, completedEnd) : Promise.resolve(null),
       hasPast ? this.fetchHeadlineTotals(comparisonRange(previous).start, comparisonRange(previous).end) : Promise.resolve(null),
@@ -1502,29 +1516,29 @@ export class HistoricalTools {
         ? this.fetchHeadlineTotals(comparisonRange(yearEarlier).start, comparisonRange(yearEarlier).end)
         : Promise.resolve(null),
       hasPast
-        ? this.intervals.getTrainingLoadTrends(start, completedEnd).catch(warn('training load', null))
+        ? this.intervals.getTrainingLoadTrends(start, completedEnd).catch(missing('fitness', 'training load'))
         : Promise.resolve(null),
-      this.intervals.getAnnotations(start, end).catch(warn('Intervals.icu annotations', [] as Annotation[])),
+      this.intervals.getAnnotations(start, end).catch(none('intervals.icu', 'annotations', [] as Annotation[])),
       this.trainerroad
-        ? this.trainerroad.getAnnotations(start, end, timezone).catch(warn('TrainerRoad annotations', [] as Annotation[]))
+        ? this.trainerroad.getAnnotations(start, end, timezone).catch(none('trainerroad', 'annotations', [] as Annotation[]))
         : Promise.resolve([] as Annotation[]),
       this.trainerroad
-        ? this.trainerroad.getTrainingPhaseStarts(start, end).catch(warn('TrainerRoad phase starts', [] as Annotation[]))
+        ? this.trainerroad.getTrainingPhaseStarts(start, end).catch(none('trainerroad', 'phase starts', [] as Annotation[]))
         : Promise.resolve([] as Annotation[]),
       this.trainerroad
         ? this.trainerroad.getCurrentTrainingPhase(completedEnd < start ? start : completedEnd)
-            .catch(warn('training phase', null as TrainingPhase | null))
+            .catch(none('trainerroad', 'training phase', null as TrainingPhase | null))
         : Promise.resolve(null as TrainingPhase | null),
-      this.intervals.getRaces(start, end).catch(warn('Intervals.icu races', [] as Race[])),
+      this.intervals.getRaces(start, end).catch(none('intervals.icu', 'races', [] as Race[])),
       this.trainerroad
-        ? this.trainerroad.getRaces(start, end, timezone).catch(warn('TrainerRoad races', [] as Race[]))
+        ? this.trainerroad.getRaces(start, end, timezone).catch(none('trainerroad', 'races', [] as Race[]))
         : Promise.resolve([] as Race[]),
       kind === 'week'
         ? fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, start, end, timezone)
         : Promise.resolve({ workouts: [], unavailable_sources: [] }),
       kind === 'week' && hasPast
         ? this.intervals.getActivities(start, completedEnd, undefined, { skipExpensiveCalls: true })
-            .catch(warn('activities', [] as NormalizedWorkout[]))
+            .catch(missing('completed_workouts', 'activities'))
         : Promise.resolve([] as NormalizedWorkout[]),
     ]);
 
@@ -1597,10 +1611,11 @@ export class HistoricalTools {
       annotations: mergeAnnotations(intervalsAnnotations, [...trainerroadAnnotations, ...trainerroadPhaseStarts]),
       training_phase: trainingPhase,
     };
-    if (kind === 'week') {
-      review.days = pairPlannedWithCompleted(start, end, today, planned.workouts, completed);
-      if (planned.unavailable_sources.length > 0) review.unavailable_sources = planned.unavailable_sources;
-    }
+    if (kind === 'week') review.days = pairPlannedWithCompleted(start, end, today, planned.workouts, completed);
+    for (const source of planned.unavailable_sources) unavailable.add(source);
+    if (unavailable.size > 0) review.unavailable_sources = [...unavailable];
+    if (hasPast && (!headline || !previousHeadline || (yearEarlier && !yearEarlierHeadline))) status.compared_to = 'fetch_failed';
+    if (Object.keys(status).length > 0) review.data_status = status;
     return review;
   }
 

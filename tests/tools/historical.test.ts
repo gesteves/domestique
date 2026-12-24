@@ -895,6 +895,33 @@ describe('HistoricalTools', () => {
       expect(result.weeks).toBeUndefined();
     });
 
+    it("doesn't call plans missed when the completed workouts couldn't be read", async () => {
+      vi.mocked(mockIntervalsClient.getActivities).mockRejectedValue(new Error('ICU down'));
+
+      const result = await tools.getPeriodReview({ period: 'week' });
+
+      expect(result.days![1].planned[0]).toMatchObject({ name: 'Easy run', status: 'unknown' });
+      expect(result.data_status).toMatchObject({ completed_workouts: 'fetch_failed' });
+    });
+
+    it('says which sections and calendars failed', async () => {
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockRejectedValue(new Error('ICU down'));
+      vi.mocked(mockIntervalsClient.getTotals).mockRejectedValue(new Error('ICU down'));
+      vi.mocked(mockIntervalsClient.getRaces).mockRejectedValue(new Error('ICU down'));
+
+      const result = await tools.getPeriodReview({ period: 'month' });
+
+      expect(result.data_status).toMatchObject({ fitness: 'fetch_failed', compared_to: 'fetch_failed' });
+      expect(result.unavailable_sources).toEqual(['intervals.icu']);
+    });
+
+    it('leaves the failure fields out when everything loads', async () => {
+      const result = await tools.getPeriodReview({ period: 'week' });
+
+      expect(result).not.toHaveProperty('data_status');
+      expect(result).not.toHaveProperty('unavailable_sources');
+    });
+
     it('compares an in-progress month with the same number of days of the others', async () => {
       const result = await tools.getPeriodReview({ period: 'month' });
 

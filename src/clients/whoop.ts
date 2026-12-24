@@ -31,6 +31,7 @@ import { formatToISO8601WithTimezone } from '../utils/date-formatting.js';
 import {
   addDaysToYMD,
   formatYMDInTimezone,
+  getTodayInTimezone,
   isTimestampInLocalDateRange,
 } from '../utils/tz.js';
 import { whoopCycleDate } from '../utils/whoop-cycle.js';
@@ -1099,9 +1100,8 @@ export class WhoopClient {
   }
 
   /**
-   * Get today's recovery by finding the most recent scored cycle.
-   * This follows Whoop's physiological day model rather than calendar dates.
-   * Returns separate sleep and recovery objects.
+   * Last night's sleep and today's recovery, each null until Whoop scores it.
+   * Never the previous day's: see `whoopCycleDate` for the day a cycle covers.
    */
   async getTodayRecovery(): Promise<{ sleep: WhoopSleepData | null; recovery: WhoopRecoveryData | null }> {
     // Get recent data (last few days to ensure we catch the current cycle)
@@ -1111,39 +1111,30 @@ export class WhoopClient {
       this.fetch<{ records: WhoopRecovery[] }>('/recovery'),
     ]);
 
-    // Find the most recent scored cycle
-    const scoredCycle = cycles.records.find((c) => c.score_state === 'SCORED');
-    if (!scoredCycle) return { sleep: null, recovery: null };
-
-    // Find the sleep for this cycle (non-nap, scored)
-    const sleep = sleeps.records.find(
-      (s) =>
-        s.cycle_id === scoredCycle.id &&
-        s.score_state === 'SCORED' &&
-        !s.nap
+    // Whoop starts a cycle when the athlete falls asleep, so until it knows
+    // about last night's sleep the newest one is still yesterday's.
+    const timezone = await this.getTimezone();
+    const newest = cycles.records.reduce<WhoopCycle | null>(
+      (latest, c) => (!latest || Date.parse(c.start) > Date.parse(latest.start) ? c : latest),
+      null
     );
+    if (!newest || whoopCycleDate(newest, timezone) !== getTodayInTimezone(timezone)) return { sleep: null, recovery: null };
+
+    // Whoop scores a sleep before its recovery, so either can be missing.
+    const cycleSleeps = sleeps.records.filter((s) => s.cycle_id === newest.id && s.score_state === 'SCORED');
+    const sleep = cycleSleeps.find((s) => !s.nap);
     if (!sleep) return { sleep: null, recovery: null };
+    const recovery = recoveries.records.find((r) => r.sleep_id === sleep.id && r.score_state === 'SCORED');
 
-    // Find the recovery for this sleep (scored)
-    const recovery = recoveries.records.find(
-      (r) => r.sleep_id === sleep.id && r.score_state === 'SCORED'
-    );
-    if (!recovery) return { sleep: null, recovery: null };
-
-    // Get scored naps for this cycle
-    const cycleNaps = sleeps.records.filter(
-      (s) => s.cycle_id === scoredCycle.id && s.score_state === 'SCORED' && s.nap
-    );
-
-    // Normalize sleep and add naps if any
     const normalizedSleep = await this.normalizeSleep(sleep);
-    if (cycleNaps.length > 0) {
-      normalizedSleep.naps = await Promise.all(cycleNaps.map((nap) => this.normalizeNap(nap)));
+    const naps = cycleSleeps.filter((s) => s.nap);
+    if (naps.length > 0) {
+      normalizedSleep.naps = await Promise.all(naps.map((nap) => this.normalizeNap(nap)));
     }
 
     return {
       sleep: normalizedSleep,
-      recovery: this.normalizeRecoveryOnly(recovery),
+      recovery: recovery ? this.normalizeRecoveryOnly(recovery) : null,
     };
   }
 

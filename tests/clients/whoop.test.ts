@@ -457,6 +457,58 @@ describe('WhoopClient', () => {
   });
 
   describe('getTodayRecovery', () => {
+    /** Midnight UTC, the timezone these tests default to: a cycle that covers today. */
+    const startOfToday = () => `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+    const reply = (records: unknown[]) => ({ ok: true, json: () => Promise.resolve({ records }) });
+    const cycle = (id: number, start: string) => ({
+      id, user_id: 1, created_at: start, start, score_state: 'SCORED',
+      score: { strain: 10, kilojoule: 8000, average_heart_rate: 65, max_heart_rate: 120 },
+    });
+    const sleepFor = (cycleId: number, start: string) => ({
+      id: 100 + cycleId, cycle_id: cycleId, user_id: 1, created_at: start, updated_at: start, start,
+      end: new Date(Date.parse(start) + 7 * 3600_000).toISOString(),
+      timezone_offset: '+00:00', nap: false, score_state: 'SCORED',
+      score: {
+        stage_summary: {
+          total_in_bed_time_milli: 25200000, total_awake_time_milli: 0, total_no_data_time_milli: 0,
+          total_light_sleep_time_milli: 10800000, total_slow_wave_sleep_time_milli: 7200000,
+          total_rem_sleep_time_milli: 7200000, sleep_cycle_count: 4, disturbance_count: 2,
+        },
+        sleep_needed: {
+          baseline_milli: 28800000, need_from_sleep_debt_milli: 0, need_from_recent_strain_milli: 0, need_from_recent_nap_milli: 0,
+        },
+        sleep_performance_percentage: 88,
+      },
+    });
+    const recoveryFor = (cycleId: number, scoreState = 'SCORED') => ({
+      cycle_id: cycleId, sleep_id: 100 + cycleId, user_id: 1, created_at: new Date().toISOString(), score_state: scoreState,
+      ...(scoreState === 'SCORED' ? { score: { recovery_score: 75, resting_heart_rate: 52, hrv_rmssd_milli: 70 } } : {}),
+    });
+    const dayBefore = (iso: string) => new Date(Date.parse(iso) - 24 * 3600_000).toISOString();
+
+    it('returns the sleep while its recovery is still being scored', async () => {
+      const today = startOfToday();
+      mockFetch
+        .mockResolvedValueOnce(reply([cycle(2, today), cycle(1, dayBefore(today))]))
+        .mockResolvedValueOnce(reply([sleepFor(2, today), sleepFor(1, dayBefore(today))]))
+        .mockResolvedValueOnce(reply([recoveryFor(2, 'PENDING_SCORE'), recoveryFor(1)]));
+
+      const result = await client.getTodayRecovery();
+
+      expect(result.sleep?.sleep_performance).toBe('88%');
+      expect(result.recovery).toBeNull();
+    });
+
+    it("never gives yesterday's sleep and recovery as today's", async () => {
+      const yesterday = dayBefore(startOfToday());
+      mockFetch
+        .mockResolvedValueOnce(reply([cycle(1, yesterday)]))
+        .mockResolvedValueOnce(reply([sleepFor(1, yesterday)]))
+        .mockResolvedValueOnce(reply([recoveryFor(1)]));
+
+      expect(await client.getTodayRecovery()).toEqual({ sleep: null, recovery: null });
+    });
+
     it('should return sleep and recovery for most recent scored cycle', async () => {
       // getTodayRecovery fetches cycles, sleeps, recoveries without date filter
       mockFetch
@@ -467,7 +519,7 @@ describe('WhoopClient', () => {
               id: 1,
               user_id: 1,
               created_at: new Date().toISOString(),
-              start: new Date().toISOString(),
+              start: startOfToday(),
               score_state: 'SCORED',
               score: { strain: 10, kilojoule: 8000, average_heart_rate: 65, max_heart_rate: 120 },
             }],
@@ -568,7 +620,7 @@ describe('WhoopClient', () => {
               id: 1,
               user_id: 1,
               created_at: new Date().toISOString(),
-              start: new Date().toISOString(),
+              start: startOfToday(),
               score_state: 'SCORED',
               score: { strain: 10, kilojoule: 8000, average_heart_rate: 65, max_heart_rate: 120 },
             }],

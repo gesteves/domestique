@@ -3227,6 +3227,22 @@ describe('IntervalsClient', () => {
       expect(await client.getAthleteTimezone()).toBe('UTC');
     });
 
+    it('keeps the last known timezone when a refresh fails', async () => {
+      vi.useFakeTimers();
+      try {
+        mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ athlete: { id: 'i1', timezone: 'America/Denver' } }) });
+        expect(await client.getAthleteTimezone()).toBe('America/Denver');
+
+        mockFetch.mockResolvedValue({ ok: false, status: 403, text: () => Promise.resolve('') });
+        vi.advanceTimersByTime(48 * 3600_000);
+
+        expect(await client.getAthleteTimezone()).toBe('America/Denver');
+        await expect(client.getAthleteTimezoneStrict()).rejects.toThrow();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('adds model values, load priority and warmup/cooldown to sport settings', async () => {
       route({
         '/sport-settings': [
@@ -3741,6 +3757,21 @@ describe('IntervalsClient', () => {
       expect(result.id).toBe('i113367711');
       expect(result.max_heat_strain_index).toBeUndefined();
       expect(result.intervals).toBeUndefined();
+      expect(result.notes_unavailable).toBe(true);
+      expect(result.unavailable_details).toEqual(expect.arrayContaining(['intervals', 'recorded_metrics']));
+    });
+
+    it('reads a 404 on a detail as the activity not having it', async () => {
+      serve({ ...base, type: 'Ride' });
+      const routed = mockFetch.getMockImplementation()!;
+      mockFetch.mockImplementation(async (url: string) =>
+        /\/(intervals|messages|weather-summary)$/.test(new URL(url).pathname) ? { ok: false, status: 404, text: () => Promise.resolve('') } : routed(url)
+      );
+
+      const result = await client.getActivity('i113367711');
+
+      expect(result).not.toHaveProperty('notes_unavailable');
+      expect(result).not.toHaveProperty('unavailable_details');
     });
   });
 

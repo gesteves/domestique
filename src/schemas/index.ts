@@ -374,6 +374,7 @@ const WorkoutSummaryZ = z.object({
   threshold_pace: z.string().optional().describe('Threshold pace at time of activity (running/swimming)'),
 
   notes: z.array(WorkoutNoteZ).optional().describe('Notes/messages left by the athlete or others (e.g., a coach) for this activity'),
+  unavailable_details: z.array(z.enum(['intervals', 'recorded_metrics', 'weather'])).optional().describe('Details that could not be read, so their absence does not mean there are none. recorded_metrics covers heat, temperature, running and cycling dynamics, and per-interval progression. Retrying may help'),
   notes_unavailable: z.boolean().optional().describe('True when the notes were asked for but could not be read; absence of notes then does not mean there are none'),
 
   // Whoop match data — present in summary too because matching is cheap and high-signal
@@ -523,7 +524,7 @@ const WeeklyTrainingLoadZ = z.object({
 const unavailableSourcesField = z
   .array(z.enum(['intervals.icu', 'trainerroad']))
   .optional()
-  .describe('Calendars whose planned workouts failed to load, so the planned workouts are incomplete: an empty list does not mean nothing is planned. Retrying may help. Omitted when every source loaded');
+  .describe('Calendars that could not be fully read, so planned workouts, races or annotations from them may be missing: an empty list does not mean there are none. Retrying may help. Omitted when every source loaded');
 
 const TrainingLoadProjectionZ = z.object({
   start_date: z.string().describe('First projected day (tomorrow)'),
@@ -956,6 +957,7 @@ const LocationForecastZ = z.object({
   current_conditions: CurrentWeatherZ.nullable().optional().describe('Current conditions at the location. Only present when the forecast date is today and current data is available'),
   daily_summary: DailySummaryZ.optional().describe('Daily forecast summary for the date (high/low temps, conditions, precipitation, wind)'),
   hourly_forecast: z.array(HourlyForecastZ).optional().describe("Hourly forecast for the forecast date in the location's timezone — remaining hours of the day when the date is today, all 24 hours otherwise"),
+  unavailable: z.array(z.string()).optional().describe('Parts of the forecast that could not be fetched, such as weather alerts: their absence does not mean there are none. Omitted when all were fetched'),
   alerts: z.array(WeatherAlertZ).optional().describe('Active weather alerts whose effective window overlaps the forecast date, sorted with the most severe first'),
   pollen: PollenZ.optional().describe('Pollen forecast for the location on the forecast date. May be absent for dates further out — pollen has a shorter forecast window than the daily/hourly weather'),
 }).passthrough();
@@ -1134,6 +1136,7 @@ export const periodReviewOutputSchema = {
   annotations: annotationsField,
   training_phase: trainingPhaseField,
   unavailable_sources: unavailableSourcesField,
+  data_status: z.record(z.string(), z.enum(['not_configured', 'fetch_failed', 'no_data'])).optional().describe('Sections that could not be read (totals, compared_to, fitness, completed_workouts), so their absence does not mean there is no data. Retrying may help. Omitted when nothing failed'),
   days: z.array(z.object({
     date: z.string().describe('Date'),
     planned: z.array(z.object({
@@ -1144,7 +1147,7 @@ export const periodReviewOutputSchema = {
       actual_load: z.number().optional().describe('Training load of the completed workout paired with it'),
       expected_duration: z.string().optional().describe('Planned duration'),
       actual_duration: z.string().optional().describe('Moving time of the completed workout paired with it'),
-      status: z.enum(['completed', 'partial', 'missed', 'today', 'upcoming']).describe('completed: done that day; partial: done, but cut short, at under 80% of the planned duration (rests included for swims; training load is compared when a duration is unknown); missed: none was and the day has passed; today: not done yet today; upcoming: a future day'),
+      status: z.enum(['completed', 'partial', 'missed', 'today', 'upcoming', 'unknown']).describe('completed: done that day; partial: done, but cut short, at under 80% of the planned duration (rests included for swims; training load is compared when a duration is unknown); missed: none was and the day has passed; today: not done yet today; upcoming: a future day; unknown: the completed workouts could not be read'),
       activity_id: z.string().optional().describe('Intervals.icu ID of the completed workout paired with it'),
     }).passthrough()).describe('Planned workouts that day, from TrainerRoad and Intervals.icu'),
     completed: z.array(z.object({
@@ -1195,6 +1198,7 @@ export const upcomingActivitiesOutputSchema = {
     time: z.string().optional().describe('Target training time for the week'),
     distance: z.string().optional().describe('Target distance for the week'),
   }).passthrough()).optional().describe('Weekly targets set in Intervals.icu for weeks overlapping the range'),
+  weather_unavailable: z.boolean().optional().describe('True when the forecast could not be fetched'),
   weather: z.array(z.object({
     date: z.string().describe('Date'),
     locations: z.array(DailySummaryZ.extend({
@@ -1311,7 +1315,7 @@ const TodaysOverviewZ = z.object({
 const dataStatusField = z
   .record(z.string(), z.enum(['not_configured', 'fetch_failed', 'no_data']))
   .optional()
-  .describe("Why a section is missing, keyed by section (e.g. whoop_recovery, whoop_sleep, whoop_strain, fitness, wellness, completed_workouts, planned_workouts, weather). not_configured: the source isn't connected. fetch_failed: the source errored; retrying may help. For planned_workouts, fetch_failed means at least one calendar failed, so the list may be incomplete. no_data: the source responded but has nothing for today yet (e.g. Whoop hasn't scored recovery). Omitted when nothing is missing");
+  .describe("Why a section is missing, keyed by section (e.g. whoop_recovery, whoop_sleep, whoop_strain, fitness, wellness, completed_workouts, planned_workouts, races, annotations, training_phase, weather). not_configured: the source isn't connected. fetch_failed: the source errored; retrying may help. For planned_workouts, races and annotations, fetch_failed means at least one calendar failed, so the list may be incomplete. no_data: the source responded but has nothing for today yet (e.g. Whoop hasn't scored recovery). Omitted when nothing is missing");
 
 const CompactCurrentWeatherZ = CurrentWeatherZ.pick({
   condition: true,
@@ -1348,6 +1352,7 @@ const CompactLocationForecastZ = z.object({
   current_conditions: CompactCurrentWeatherZ.nullable().optional().describe('Current conditions. temperature_apparent appears only when it differs from temperature; precipitation_type and thunderstorm_probability only when their chance is above zero'),
   daily_summary: DailySummaryZ.optional().describe("Today's forecast summary (high/low, conditions, precipitation, wind, sunrise/sunset)"),
   hourly_forecast: z.array(CompactHourlyForecastZ).optional().describe("Remaining hours of today in the location's timezone, with the same field rules as current_conditions"),
+  unavailable: z.array(z.string()).optional().describe('Parts of the forecast that could not be fetched, such as weather alerts: their absence does not mean there are none. Omitted when all were fetched'),
   alerts: z.array(WeatherAlertZ).optional().describe('Active weather alerts for today, most severe first'),
   pollen: PollenZ.optional().describe("Today's pollen forecast"),
 }).passthrough();

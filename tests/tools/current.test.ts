@@ -1258,6 +1258,31 @@ describe('CurrentTools', () => {
       expect(result.readiness.whoop?.sleep).toEqual(mockSleep);
     });
 
+    it('says when races, annotations or the training phase could not be read', async () => {
+      mockQuietDay();
+      vi.mocked(mockIntervalsClient.getRaces).mockRejectedValue(new Error('ICU down'));
+      vi.mocked(mockIntervalsClient.getAnnotations).mockRejectedValue(new Error('ICU down'));
+      vi.mocked(mockTrainerRoadClient.getCurrentTrainingPhase).mockRejectedValue(new Error('TR down'));
+
+      const result = await tools.getTodaysSummary();
+
+      expect(result.data_status).toMatchObject({
+        races: 'fetch_failed',
+        annotations: 'fetch_failed',
+        training_phase: 'fetch_failed',
+      });
+    });
+
+    it('marks weather fetch_failed when the weather locations could not be read', async () => {
+      mockQuietDay();
+      vi.mocked(mockIntervalsClient.getEnabledWeatherLocations).mockRejectedValue(new Error('ICU down'));
+      const withWeather = new CurrentTools(mockIntervalsClient, mockWhoopClient, mockTrainerRoadClient, {
+        getCurrentConditions: vi.fn(),
+      } as unknown as ConstructorParameters<typeof CurrentTools>[3]);
+
+      expect((await withWeather.getTodaysSummary()).data_status?.weather).toBe('fetch_failed');
+    });
+
     it('marks Whoop sections not_configured without a Whoop client', async () => {
       mockQuietDay();
       const toolsWithoutWhoop = new CurrentTools(mockIntervalsClient, null, mockTrainerRoadClient);
@@ -1481,7 +1506,8 @@ describe('CurrentTools', () => {
 
       const result = await toolsWithWeather.getWeatherForecast();
       expect(result.forecasts.map((f) => f.location)).toEqual(['Boise']);
-      expect(result.forecasts[0].alerts).toEqual([]);
+      expect(result.forecasts[0].alerts).toBeUndefined();
+      expect(result.forecasts[0].unavailable).toContain('weather alerts');
       expect(result.forecasts[0].current_conditions?.temperature).toBe('4.1 °C');
     });
 
@@ -2052,6 +2078,7 @@ describe('CurrentTools', () => {
         ]);
         vi.mocked(mockGoogleWeatherClient.getDailyForecast).mockResolvedValue(sampleDailyAt('2026-04-30'));
         vi.mocked(mockGoogleWeatherClient.getHourlyForecast).mockResolvedValue(sampleHourlyAcrossDays);
+        vi.mocked(mockGoogleWeatherClient.getWeatherAlerts).mockResolvedValue({});
 
         const result = await tools.getWeatherForecast({ date: '2026-04-30' });
 

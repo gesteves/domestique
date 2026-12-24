@@ -121,16 +121,19 @@ export class CurrentTools {
    * Run an async fetch and swallow any error, returning `undefined` and logging.
    * Used to fan out the per-API forecast fetches so a single API failure (AQ
    * 4xx, weather alert outage, etc.) doesn't take down the whole forecast.
+   * What failed is added to `unavailable`, for the response to say so.
    */
   private async safeFetch<T>(
     label: string,
     what: string,
-    fn: () => Promise<T>
+    fn: () => Promise<T>,
+    unavailable?: string[]
   ): Promise<T | undefined> {
     try {
       return await fn();
     } catch (e) {
       logWarn('CurrentTools', `Error fetching ${what} for "${label}"`, e);
+      unavailable?.push(what);
       return undefined;
     }
   }
@@ -146,13 +149,7 @@ export class CurrentTools {
   ): Promise<LocationForecast[]> {
     if (!this.googleWeather) return [];
 
-    let enabled: Awaited<ReturnType<IntervalsClient['getEnabledWeatherLocations']>>;
-    try {
-      enabled = await this.intervals.getEnabledWeatherLocations();
-    } catch (e) {
-      logWarn('CurrentTools', 'Error fetching weather config from Intervals.icu', e);
-      return [];
-    }
+    const enabled = await this.intervals.getEnabledWeatherLocations();
 
     const withTz = await this.resolveLocationTimezones(
       enabled.map((loc) => ({
@@ -187,28 +184,30 @@ export class CurrentTools {
     // surfaces; the AQ API computes the window from its own "now."
     const aqHours = 24;
 
+    const unavailable: string[] = [];
+    const get = <T>(what: string, fn: () => Promise<T>) => this.safeFetch(loc.label, what, fn, unavailable);
     try {
       const [current, hourly, alerts, daily, currentAq, hourlyAq, pollenForecast, elevation] = await Promise.all([
-        this.safeFetch(loc.label, 'current conditions', () => gw.getCurrentConditions(loc.latitude, loc.longitude)),
-        this.safeFetch(loc.label, 'hourly forecast', () => gw.getHourlyForecast(loc.latitude, loc.longitude)),
-        this.safeFetch(loc.label, 'weather alerts', () => gw.getWeatherAlerts(loc.latitude, loc.longitude)),
-        this.safeFetch(loc.label, 'daily forecast', () => gw.getDailyForecast(loc.latitude, loc.longitude)),
+        get('current conditions', () => gw.getCurrentConditions(loc.latitude, loc.longitude)),
+        get('hourly forecast', () => gw.getHourlyForecast(loc.latitude, loc.longitude)),
+        get('weather alerts', () => gw.getWeatherAlerts(loc.latitude, loc.longitude)),
+        get('daily forecast', () => gw.getDailyForecast(loc.latitude, loc.longitude)),
         aq
-          ? this.safeFetch(loc.label, 'current air quality', () => aq.getCurrentAirQuality(loc.latitude, loc.longitude))
+          ? get('current air quality', () => aq.getCurrentAirQuality(loc.latitude, loc.longitude))
           : Promise.resolve(undefined),
         aq
-          ? this.safeFetch(loc.label, 'hourly air quality', () =>
+          ? get('hourly air quality', () =>
               aq.getHourlyAirQualityForecast(loc.latitude, loc.longitude, aqHours)
             )
           : Promise.resolve(undefined),
         pollen
-          ? this.safeFetch(loc.label, 'pollen forecast', () => pollen.getPollenForecast(loc.latitude, loc.longitude, 1))
+          ? get('pollen forecast', () => pollen.getPollenForecast(loc.latitude, loc.longitude, 1))
           : Promise.resolve(undefined),
         elev
-          ? this.safeFetch(loc.label, 'elevation', () => elev.getElevation(loc.latitude, loc.longitude))
+          ? get('elevation', () => elev.getElevation(loc.latitude, loc.longitude))
           : Promise.resolve(undefined),
       ]);
-      return assembleLocationForecast(
+      const forecast = assembleLocationForecast(
         loc.label,
         loc.latitude,
         loc.longitude,
@@ -223,6 +222,7 @@ export class CurrentTools {
         daily,
         elevation
       );
+      return unavailable.length > 0 ? { ...forecast, unavailable } : forecast;
     } catch (e) {
       logWarn('CurrentTools', `Error fetching forecast for "${loc.label}"`, e);
       return null;
@@ -261,28 +261,30 @@ export class CurrentTools {
     const hoursToCoverDate = hoursNeededToCoverDate(now, targetDate, loc.timezone);
     const aqHoursNeeded = Math.min(hoursToCoverDate, MAX_AIR_QUALITY_FORECAST_HOURS);
 
+    const unavailable: string[] = [];
+    const get = <T>(what: string, fn: () => Promise<T>) => this.safeFetch(loc.label, what, fn, unavailable);
     try {
       const [hourly, daily, alerts, hourlyAq, pollenForecast, elevation] = await Promise.all([
-        this.safeFetch(loc.label, 'hourly forecast', () =>
+        get('hourly forecast', () =>
           gw.getHourlyForecast(loc.latitude, loc.longitude, hoursToCoverDate)
         ),
-        this.safeFetch(loc.label, 'daily forecast', () => gw.getDailyForecast(loc.latitude, loc.longitude)),
-        this.safeFetch(loc.label, 'weather alerts', () => gw.getWeatherAlerts(loc.latitude, loc.longitude)),
+        get('daily forecast', () => gw.getDailyForecast(loc.latitude, loc.longitude)),
+        get('weather alerts', () => gw.getWeatherAlerts(loc.latitude, loc.longitude)),
         fetchAirQuality && aq
-          ? this.safeFetch(loc.label, 'hourly air quality', () =>
+          ? get('hourly air quality', () =>
               aq.getHourlyAirQualityForecast(loc.latitude, loc.longitude, aqHoursNeeded)
             )
           : Promise.resolve(undefined),
         fetchPollen && pollen
-          ? this.safeFetch(loc.label, 'pollen forecast', () =>
+          ? get('pollen forecast', () =>
               pollen.getPollenForecast(loc.latitude, loc.longitude, dayOffset + 1)
             )
           : Promise.resolve(undefined),
         elev
-          ? this.safeFetch(loc.label, 'elevation', () => elev.getElevation(loc.latitude, loc.longitude))
+          ? get('elevation', () => elev.getElevation(loc.latitude, loc.longitude))
           : Promise.resolve(undefined),
       ]);
-      return assembleFutureLocationForecast(
+      const forecast = assembleFutureLocationForecast(
         loc.label,
         loc.latitude,
         loc.longitude,
@@ -295,6 +297,7 @@ export class CurrentTools {
         elevation,
         alerts
       );
+      return unavailable.length > 0 ? { ...forecast, unavailable } : forecast;
     } catch (e) {
       logWarn('CurrentTools', `Error fetching forecast for "${loc.label}"`, e);
       return null;
@@ -356,17 +359,12 @@ export class CurrentTools {
         },
       ];
     } else {
-      try {
-        const enabled = await this.intervals.getEnabledWeatherLocations();
-        baseLocations = enabled.map((loc) => ({
-          label: loc.label,
-          latitude: loc.latitude,
-          longitude: loc.longitude,
-        }));
-      } catch (e) {
-        logWarn('CurrentTools', 'Error fetching weather config from Intervals.icu', e);
-        return { current_time: currentDateTime, forecasts: [] };
-      }
+      const enabled = await this.intervals.getEnabledWeatherLocations();
+      baseLocations = enabled.map((loc) => ({
+        label: loc.label,
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+      }));
     }
 
     if (baseLocations.length === 0) {
@@ -497,31 +495,25 @@ export class CurrentTools {
    * Today's race (a single race, if any) merged across sources: Intervals.icu
    * provides single-discipline races with native A/B/C priority; TrainerRoad
    * provides triathlons. Each source is fetched independently and degrades to
-   * no race on failure, and the synchronous merge is guarded too, so a single
-   * upstream (or merge) error never rejects the calling tool. Shared by
+   * no race on failure, which `status` records, and the synchronous merge is
+   * guarded too, so a single error never rejects the calling tool. Shared by
    * getTodaysSummary and getTodaysActivities so both report the same race.
    */
-  private async getTodaysRace(timezone: string, today: string): Promise<Race | null> {
+  private async getTodaysRace(timezone: string, today: string, status: DataStatus): Promise<Race | null> {
+    const none = (source: string) => (e: unknown): Race[] => {
+      logWarn('CurrentTools', `Error fetching ${source} races for today`, e);
+      status.races = 'fetch_failed';
+      return [];
+    };
     try {
       const [icuRaces, trRaces] = await Promise.all([
-        this.intervals.getRaces(today, today).catch((e) => {
-          logWarn('CurrentTools', 'Error fetching Intervals.icu races for today', e);
-          return [] as Race[];
-        }),
-        this.trainerroad
-          ? this.trainerroad.getUpcomingRaces(timezone).catch((e) => {
-              logWarn('CurrentTools', 'Error fetching TrainerRoad races for today', e);
-              return [] as Race[];
-            })
-          : Promise.resolve([] as Race[]),
+        this.intervals.getRaces(today, today).catch(none('Intervals.icu')),
+        this.trainerroad ? this.trainerroad.getUpcomingRaces(timezone).catch(none('TrainerRoad')) : Promise.resolve([]),
       ]);
-      return (
-        mergeRaces(icuRaces, trRaces).find((race) =>
-          race.scheduled_for.startsWith(today)
-        ) ?? null
-      );
+      return mergeRaces(icuRaces, trRaces).find((race) => race.scheduled_for.startsWith(today)) ?? null;
     } catch (e) {
       logWarn('CurrentTools', "Error resolving today's race", e);
+      status.races = 'fetch_failed';
       return null;
     }
   }
@@ -546,37 +538,25 @@ export class CurrentTools {
     };
 
     const [completedResponse, plannedResponse, intervalsAnnotations, trainerroadAnnotations, trainerroadPhaseStarts, trainingPhase, todaysRace] = await Promise.all([
-      this.getTodaysCompletedWorkouts(fullDetail ? undefined : { skipExpensiveCalls: true })
+      this.getTodaysCompletedWorkouts(fullDetail && type !== 'races' ? undefined : { skipExpensiveCalls: true })
         .catch(failed('completed_workouts', 'completed workouts')),
       this.getTodaysPlannedWorkouts().catch(failed('planned_workouts', 'planned workouts')),
-      this.intervals.getAnnotations(today, today).catch((e) => {
-        logWarn('CurrentTools', 'Error fetching Intervals.icu annotations for today', e);
-        return [] as Annotation[];
-      }),
+      this.intervals.getAnnotations(today, today).catch(failed('annotations', 'Intervals.icu annotations')),
       this.trainerroad
-        ? this.trainerroad.getAnnotations(today, today, timezone).catch((e) => {
-            logWarn('CurrentTools', 'Error fetching TrainerRoad annotations for today', e);
-            return [] as Annotation[];
-          })
-        : Promise.resolve([] as Annotation[]),
+        ? this.trainerroad.getAnnotations(today, today, timezone).catch(failed('annotations', 'TrainerRoad annotations'))
+        : Promise.resolve(null),
       this.trainerroad
-        ? this.trainerroad.getTrainingPhaseStarts(today, today).catch((e) => {
-            logWarn('CurrentTools', 'Error fetching TrainerRoad phase starts for today', e);
-            return [] as Annotation[];
-          })
-        : Promise.resolve([] as Annotation[]),
+        ? this.trainerroad.getTrainingPhaseStarts(today, today).catch(failed('annotations', 'TrainerRoad phase starts'))
+        : Promise.resolve(null),
       this.trainerroad
-        ? this.trainerroad.getCurrentTrainingPhase(today).catch((e) => {
-            logWarn('CurrentTools', 'Error fetching current training phase for today', e);
-            return null as TrainingPhase | null;
-          })
-        : Promise.resolve(null as TrainingPhase | null),
-      this.getTodaysRace(timezone, today),
+        ? this.trainerroad.getCurrentTrainingPhase(today).catch(failed('training_phase', 'current training phase'))
+        : Promise.resolve(null),
+      this.getTodaysRace(timezone, today, status),
     ]);
 
-    const annotations = mergeAnnotations(intervalsAnnotations, [
-      ...trainerroadAnnotations,
-      ...trainerroadPhaseStarts,
+    const annotations = mergeAnnotations(intervalsAnnotations ?? [], [
+      ...(trainerroadAnnotations ?? []),
+      ...(trainerroadPhaseStarts ?? []),
     ]);
 
     const completedAll = completedResponse?.workouts ?? [];
@@ -777,7 +757,8 @@ export class CurrentTools {
    * Daily forecast summaries for the given dates at the athlete's weather
    * locations, using one daily-forecast call per location. Dates outside the
    * forecast window (today through today+9) are skipped. Returns [] when
-   * Google Weather isn't configured or nothing could be fetched.
+   * Google Weather isn't configured.
+   * @throws when no location's forecast could be fetched.
    */
   async getPlanWeather(dates: string[]): Promise<PlanDayWeather[]> {
     if (!this.googleWeather || dates.length === 0) return [];
@@ -788,13 +769,7 @@ export class CurrentTools {
     const inWindow = [...new Set(dates)].filter((d) => d >= today && d <= lastForecastDay).sort();
     if (inWindow.length === 0) return [];
 
-    let enabled: Awaited<ReturnType<IntervalsClient['getEnabledWeatherLocations']>>;
-    try {
-      enabled = await this.intervals.getEnabledWeatherLocations();
-    } catch (e) {
-      logWarn('CurrentTools', 'Error fetching weather config from Intervals.icu', e);
-      return [];
-    }
+    const enabled = await this.intervals.getEnabledWeatherLocations();
     const locations = await this.resolveLocationTimezones(
       enabled.map((loc) => ({ label: loc.label, latitude: loc.latitude, longitude: loc.longitude })),
       timezone
@@ -804,6 +779,10 @@ export class CurrentTools {
         this.safeFetch(loc.label, 'daily forecast', () => gw.getDailyForecast(loc.latitude, loc.longitude))
       )
     );
+
+    if (locations.length > 0 && dailies.every((d) => d === undefined)) {
+      throw new Error('No daily forecast could be fetched');
+    }
 
     return inWindow.flatMap((date) => {
       const perLocation = locations.flatMap((loc, i) => {
@@ -826,6 +805,8 @@ export class CurrentTools {
     try {
       const forecasts = await this.buildForecasts(timezone, new Date());
       if (forecasts.length === 0) status.weather = 'no_data';
+      const loaded = (f: LocationForecast) => f.current_conditions || f.daily_summary || f.hourly_forecast.length > 0;
+      if (forecasts.length > 0 && !forecasts.some(loaded)) status.weather = 'fetch_failed';
       return forecasts.map(compactLocationForecast);
     } catch (e) {
       logWarn('CurrentTools', 'Error building forecast for daily summary', e);
