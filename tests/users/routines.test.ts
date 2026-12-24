@@ -5,7 +5,7 @@ import { join } from 'path';
 import { migrate } from 'drizzle-orm/libsql/migrator';
 import { createDatabase, migrateDatabase, type Database } from '../../src/db/index.js';
 import { routine, user } from '../../src/db/schema.js';
-import { DEFAULT_ROUTINE_SPORTS, MAX_ROUTINES, RoutineStore, parseRoutineUrl, type RoutineInput } from '../../src/users/routines.js';
+import { DEFAULT_ROUTINE_SPORTS, RoutineStore, parseRoutineUrl, type RoutineInput } from '../../src/users/routines.js';
 
 const SECRET = 'a-long-random-test-secret-0123456789abcdef';
 const URL_1 = 'https://api.anthropic.com/v1/claude_code/routines/trig_123/fire';
@@ -63,17 +63,11 @@ describe('RoutineStore', () => {
     expect(await store.create('u1', { ...analysis, token: undefined })).toEqual({ status: 'no_token' });
   });
 
-  it(`stops at ${MAX_ROUTINES} routines per athlete`, async () => {
-    for (let i = 0; i < MAX_ROUTINES; i++) expect((await store.create('u1', analysis)).status).toBe('created');
-    expect(await store.create('u1', analysis)).toEqual({ status: 'limit' });
-    expect((await store.create('u2', analysis)).status).toBe('created');
-  });
-
-  it(`never goes past ${MAX_ROUTINES}, even with several adds at once`, async () => {
-    for (let i = 0; i < MAX_ROUTINES - 1; i++) await store.create('u1', analysis);
-    const results = await Promise.all([1, 2, 3].map(() => store.create('u1', analysis)));
-    expect(results.filter((r) => r.status === 'created')).toHaveLength(1);
-    expect(await store.list('u1')).toHaveLength(MAX_ROUTINES);
+  it('has no limit on routines per athlete, even with several adds at once', async () => {
+    const results = await Promise.all(Array.from({ length: 25 }, () => store.create('u1', analysis)));
+    expect(results.every((r) => r.status === 'created')).toBe(true);
+    expect(await store.list('u1')).toHaveLength(25);
+    expect(await store.list('u2')).toHaveLength(0);
   });
 
   it('updates a routine, keeping the saved token when none is given', async () => {

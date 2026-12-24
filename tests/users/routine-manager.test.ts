@@ -7,7 +7,7 @@ vi.mock('../../src/utils/redis.js', () => ({ getRedisClient: vi.fn(async () => r
 import { createDatabase, migrateDatabase } from '../../src/db/index.js';
 import { user } from '../../src/db/schema.js';
 import { RoutineManager, type RoutineManagerOptions } from '../../src/users/routine-manager.js';
-import { MAX_ROUTINES, RoutineStore } from '../../src/users/routines.js';
+import { RoutineStore } from '../../src/users/routines.js';
 import { recordRoutineRun, routineRunKey } from '../../src/webhooks/routine-last-run.js';
 
 const SECRET = 'a-long-random-test-secret-0123456789abcdef';
@@ -58,12 +58,6 @@ describe('RoutineManager', () => {
 
     const [overview] = await manager.list();
     expect(overview).toMatchObject({ status: 'needs_setup', lastRun: null });
-  });
-
-  it(`stops at ${MAX_ROUTINES} routines`, async () => {
-    const manager = make();
-    for (let i = 0; i < MAX_ROUTINES; i++) expect((await manager.save(null, upload)).status).toBe('saved');
-    expect(await manager.save(null, upload)).toEqual({ status: 'limit' });
   });
 
   it("keeps a trigger a routine already has, even once it's unavailable", async () => {

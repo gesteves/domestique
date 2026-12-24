@@ -1,6 +1,6 @@
 import type { WhoopClient } from '../clients/whoop.js';
 import { ApiError, ToolInputError } from '../errors/index.js';
-import { DEFAULT_ROUTINE_SPORTS, MAX_ROUTINES, type RoutineTrigger } from '../users/routines.js';
+import { DEFAULT_ROUTINE_SPORTS, type RoutineTrigger } from '../users/routines.js';
 import type { QuietHours } from '../users/quiet-hours.js';
 import type { RoutineManager, RoutineOverview, RoutineStatus, SaveRoutineResult, TriggerProblem } from '../users/routine-manager.js';
 import { parseTrainerRoadCalendarUrl } from '../users/settings.js';
@@ -147,8 +147,6 @@ export class SettingsTools {
         return result.routine;
       case 'not_found':
         throw this.notFound(id ?? '');
-      case 'limit':
-        throw new ToolInputError(`The athlete already has ${MAX_ROUTINES} routines, the most they can have. Delete one first.`);
       case 'unavailable':
         throw new ToolInputError(this.triggerProblemText(result.problem));
       case 'no_token':
@@ -159,9 +157,9 @@ export class SettingsTools {
   }
 
   /** The athlete's routines, oldest first. */
-  async listRoutines(): Promise<{ routines: RoutineSummary[]; max_routines: number; settings_url: string }> {
+  async listRoutines(): Promise<{ routines: RoutineSummary[]; settings_url: string }> {
     const routines = await this.config.routines.list();
-    return { routines: routines.map((r) => this.summary(r)), max_routines: MAX_ROUTINES, settings_url: this.settingsUrl() };
+    return { routines: routines.map((r) => this.summary(r)), settings_url: this.settingsUrl() };
   }
 
   /** Add a routine with no URL or token yet; the athlete finishes it on its page. */

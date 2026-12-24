@@ -26,7 +26,6 @@ export type SaveRoutineResult =
   /** No routine of this athlete's has that ID. */
   | { status: 'not_found' }
   /** The athlete already has as many routines as they can. */
-  | { status: 'limit' }
   /** A new routine with a URL but no token. */
   | { status: 'no_token' }
   /**

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import type { SavedRoutine, RoutineTrigger } from '../users/routines.js';
 import { INTERVALS_SPORTS, SPORT_GROUPS } from '../users/activity-types.js';
-import { MAX_ROUTINES } from '../users/routines.js';
 import { formatClockTime } from '../users/quiet-hours.js';
 import type { RoutineRun } from '../webhooks/routine-last-run.js';
 import type { TriggerAvailability } from '../web/task-availability.js';
@@ -268,8 +267,7 @@ export function RoutineList({
     );
   }
 
-  const canAdd = routines.length < MAX_ROUTINES && anyAvailable;
-  const add = canAdd && (
+  const add = anyAvailable && (
     <FormDialog trigger={{ label: 'Add task', icon: 'plus', variant: routines.length === 0 ? 'brand' : 'neutral' }} label="Add task">
       <RoutineForm unavailable={unavailable} whoopLinked={whoopLinked} timezoneNote={timezoneNote} />
     </FormDialog>
@@ -295,11 +293,7 @@ export function RoutineList({
               />
             ))}
           </RowList>
-          {routines.length >= MAX_ROUTINES ? (
-            <p className="text-muted">You've reached the limit of {MAX_ROUTINES} tasks. Delete one to add another.</p>
-          ) : (
-            add
-          )}
+          {add}
         </>
       )}
     </div>

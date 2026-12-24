@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache.js';
 import { redirect } from 'next/navigation.js';
 import { getConfig } from '../auth/middleware.js';
 import { parseTrainerRoadCalendarUrl } from '../users/settings.js';
-import { MAX_ROUTINES, type RoutineTrigger } from '../users/routines.js';
+import type { RoutineTrigger } from '../users/routines.js';
 import { RoutineManager, type TriggerProblem } from '../users/routine-manager.js';
 import { readRoutineForm } from './routine-form.js';
 import { isCalendarFeed } from './trainerroad-check.js';
@@ -152,8 +152,6 @@ export async function saveRoutine(_prev: SettingsFormState, form: FormData): Pro
       return { saved: true, error: null };
     case 'not_found':
       return { saved: false, error: 'This task was deleted. Reload the page.' };
-    case 'limit':
-      return { saved: false, error: `You can have up to ${MAX_ROUTINES} tasks. Delete one to add another.` };
     case 'no_token':
       return { saved: false, error: 'Paste the token.', field: 'token' };
     case 'token_needed': {

@@ -1,15 +1,15 @@
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import type { Database } from '../db/index.js';
 import { routine } from '../db/schema.js';
 import { logWarn } from '../utils/logger.js';
 import { sortSports } from './activity-types.js';
-import { MAX_ROUTINES, ROUTINE_TRIGGERS, type RoutineInput, type RoutineTrigger } from './routine-fields.js';
+import { ROUTINE_TRIGGERS, type RoutineInput, type RoutineTrigger } from './routine-fields.js';
 import { parseClockTime, type QuietHours } from './quiet-hours.js';
 
 // The routine's fields live apart from the store, so the browser's task form
 // can use them without bundling the database and crypto.
-export { DEFAULT_ROUTINE_SPORTS, MAX_ROUTINES, ROUTINE_TRIGGERS, parseRoutineUrl } from './routine-fields.js';
+export { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, parseRoutineUrl } from './routine-fields.js';
 export type { RoutineInput, RoutineTrigger } from './routine-fields.js';
 
 /** A routine the athlete set up, decrypted. */
@@ -53,7 +53,7 @@ export interface SavedRoutine {
 /** A routine that triggers can start: set up, with a token that could be read, and not paused. */
 export type ActiveRoutine = SavedRoutine & { url: string };
 
-export type CreateRoutineResult = { status: 'created'; id: string } | { status: 'limit' } | { status: 'no_token' };
+export type CreateRoutineResult = { status: 'created'; id: string } | { status: 'no_token' };
 
 /**
  * A routine's fields for a change. A blank or missing token keeps the saved
@@ -128,18 +128,11 @@ export class RoutineStore {
   }
 
   /**
-   * Add a routine, unless the athlete already has {@link MAX_ROUTINES}. Two
-   * adds at once can both pass the first count, so the new row is checked
-   * again once it's in: it stays only if it's among the athlete's first
-   * {@link MAX_ROUTINES} by rowid, which settles a race the same way for both.
-   *
-   * With no URL, it's a draft ({@link SavedRoutine.needsSetup}): the athlete
+   * Add a routine. With no URL, it's a draft ({@link SavedRoutine.needsSetup}): the athlete
    * adds the URL and token on its page. A URL needs its token.
    */
   async create(userId: string, input: RoutineChanges): Promise<CreateRoutineResult> {
     if (input.url && !input.token) return { status: 'no_token' };
-    const [{ total }] = await this.db.select({ total: count() }).from(routine).where(eq(routine.userId, userId));
-    if (total >= MAX_ROUTINES) return { status: 'limit' };
     const token = input.url && input.token ? await symmetricEncrypt({ key: this.secret, data: input.token }) : null;
     const [row] = await this.db
       .insert(routine)
@@ -154,15 +147,7 @@ export class RoutineStore {
         url: token ? input.url : null,
         token,
       })
-      .returning({ id: routine.id, rowid: sql<number>`rowid` });
-    const [{ upTo }] = await this.db
-      .select({ upTo: count() })
-      .from(routine)
-      .where(and(eq(routine.userId, userId), sql`rowid <= ${row.rowid}`));
-    if (upTo > MAX_ROUTINES) {
-      await this.db.delete(routine).where(eq(routine.id, row.id));
-      return { status: 'limit' };
-    }
+      .returning({ id: routine.id });
     return { status: 'created', id: row.id };
   }
 
