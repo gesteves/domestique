@@ -31,6 +31,17 @@ describe('GoogleElevationClient', () => {
   });
 
   describe('getElevation', () => {
+    it('reads a place once, but asks again after a failure', async () => {
+      mockFetch
+        .mockResolvedValueOnce(createMockResponse({ status: 'OVER_QUERY_LIMIT' }))
+        .mockResolvedValueOnce(createMockResponse({ status: 'OK', results: [{ elevation: 5 }] }));
+
+      await client.getElevation(1, 2);
+      await client.getElevation(1, 2);
+      expect((await client.getElevation(1, 2)).results?.[0].elevation).toBe(5);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
     it('GETs /elevation/json with the expected query params', async () => {
       mockFetch.mockResolvedValueOnce(
         createMockResponse({

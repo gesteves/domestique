@@ -7,7 +7,7 @@
  */
 import { ToolInputError } from '../errors/index.js';
 import { getCurrentUnitPreferences } from './unit-context.js';
-import { isStepLikeActivity } from './format-units.js';
+import { isStepLikeActivity, roundTo } from './format-units.js';
 import { recordedCadence } from './recorded-cadence.js';
 
 const KM_TO_MILES = 0.621371192;
@@ -104,8 +104,9 @@ export function availableChannels(streamTypes: string[] | undefined): StreamChan
 
 /**
  * Resolve the requested window to [start, end] elapsed seconds, clamped to
- * the recording. `last_minutes` counts back from the end and wins over
- * `from_minute`/`to_minute`.
+ * the recording. `last_minutes` counts back from the end, and can't be
+ * combined with `from_minute`/`to_minute`.
+ * @throws ToolInputError when both are given, or the window starts after the recording ends.
  */
 export function resolveStreamWindow(
   totalSeconds: number,
@@ -113,7 +114,13 @@ export function resolveStreamWindow(
 ): { start: number; end: number } {
   const clamp = (s: number) => Math.min(Math.max(s, 0), totalSeconds);
   if (window.last_minutes != null) {
+    if (window.from_minute != null || window.to_minute != null) {
+      throw new ToolInputError('Pass either last_minutes or from_minute/to_minute, not both.');
+    }
     return { start: clamp(totalSeconds - window.last_minutes * 60), end: totalSeconds };
+  }
+  if (window.from_minute != null && window.from_minute * 60 >= totalSeconds) {
+    throw new ToolInputError(`from_minute is past the end of the activity, which lasts ${roundTo(totalSeconds / 60, 1)} minutes.`);
   }
   const start = clamp((window.from_minute ?? 0) * 60);
   const end = clamp(window.to_minute != null ? window.to_minute * 60 : totalSeconds);

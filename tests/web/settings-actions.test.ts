@@ -24,7 +24,7 @@ vi.mock('../../src/web/garmin-check.js', () => garmin);
 const trainerroad = vi.hoisted(() => ({ isCalendarFeed: vi.fn() }));
 vi.mock('../../src/web/trainerroad-check.js', () => trainerroad);
 
-import { removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, saveTrainerRoadSettings, setRoutinePaused } from '../../src/web/settings-actions.js';
+import { disconnectApp, disconnectWhoop, removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, saveTrainerRoadSettings, setRoutinePaused } from '../../src/web/settings-actions.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -130,7 +130,37 @@ describe('TrainerRoad settings', () => {
   });
 });
 
+describe('disconnecting', () => {
+  it("disconnects only the signed-in athlete's Whoop and apps", async () => {
+    const whoopConnect = { disconnect: vi.fn() };
+    const apps = { disconnect: vi.fn() };
+    session.web = { whoopConnect, apps, invalidate: vi.fn() };
+
+    await disconnectWhoop();
+    await disconnectApp(form({ clientId: 'claude' }));
+    await disconnectApp(form({}));
+
+    expect(whoopConnect.disconnect).toHaveBeenCalledExactlyOnceWith(session.viewer!.principal);
+    expect(apps.disconnect).toHaveBeenCalledExactlyOnceWith('u1', 'claude');
+  });
+});
+
 describe('admin actions', () => {
+  it('lets only the owner invite, and says what is wrong with an ID', async () => {
+    const { inviteAthlete } = await import('../../src/web/admin-actions.js');
+    const directory = { addInvite: vi.fn() };
+    session.web = { directory };
+    const empty = { error: null, invited: null };
+    await expect(inviteAthlete(empty, form({ athleteId: 'i2' }))).rejects.toThrow('Only the owner');
+    expect(directory.addInvite).not.toHaveBeenCalled();
+
+    session.viewer!.principal.isOwner = true;
+    directory.addInvite.mockResolvedValueOnce('invalid');
+    expect(await inviteAthlete(empty, form({ athleteId: 'x' }))).toMatchObject({ field: 'athleteId', invited: null });
+    directory.addInvite.mockResolvedValueOnce('owner');
+    expect(await inviteAthlete(empty, form({ athleteId: 'i1' }))).toMatchObject({ field: 'athleteId', invited: null });
+  });
+
   it("drops a withdrawn athlete's cached tools", async () => {
     const { withdrawInvite } = await import('../../src/web/admin-actions.js');
     const invited = new Set(['i2']);

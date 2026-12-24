@@ -25,6 +25,8 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ## Available Tools
 
+Tools appear only when what they need is connected: `get_strain_history` and `get_recovery_trends` need Whoop, `sync_trainerroad_runs` needs a TrainerRoad calendar with runs, and `get_weather_forecast` needs a Google API key.
+
 ### Today's Data
 - `get_todays_summary` - Full snapshot of today, grouped into overview (training phase, race, calendar annotations, workout totals), readiness (recovery, sleep, HRV, wellness), load (CTL/ATL/TSB, strain), workouts, and a compact weather forecast, noting any data that's missing and why.
 - `get_todays_activities` - Today's completed and planned workouts with full per-workout detail, plus race and calendar annotations (sick/injured/holiday/notes).

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolRegistry } from '../../src/tools/index.js';
+import * as logger from '../../src/utils/logger.js';
 import { ApiError, DateParseError, IntervalsApiError, ToolInputError } from '../../src/errors/index.js';
 
 // Mock all clients
@@ -105,6 +106,27 @@ describe('Tool Response Wrapper', () => {
       };
 
       expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    });
+  });
+
+  describe('output that does not match the schema', () => {
+    it('is reported, and says whether the change was made', async () => {
+      const report = vi.spyOn(logger, 'logError').mockImplementation(() => {});
+      const call = async (group: 'currentTools' | 'planningTools', tool: string, method: string, args: unknown, result: unknown) => {
+        const tools = (registry as unknown as Record<string, Record<string, unknown>>)[group];
+        tools[method] = vi.fn().mockResolvedValue(result);
+        return (await registeredHandlers.get(tool)!(args)) as { isError?: boolean; structuredContent: { error: Record<string, unknown> } };
+      };
+
+      const read = await call('currentTools', 'get_athlete_profile', 'getAthleteProfile', {}, { id: 5 });
+      const write = await call('planningTools', 'delete_workout', 'deleteWorkout', { event_id: '1' }, { deleted: 'yes' });
+
+      expect(write.isError).toBe(true);
+      expect(write.structuredContent.error).toMatchObject({ can_retry: false, message: expect.stringContaining('made the change') });
+      expect(read.isError).toBe(true);
+      expect(read.structuredContent.error.message).toContain('read the data');
+      expect(report).toHaveBeenCalledWith('Tool', expect.stringContaining('delete_workout'), expect.anything());
+      report.mockRestore();
     });
   });
 

@@ -1,7 +1,7 @@
 <!-- Last audited: 2026-12-12 -->
 # Agent Instructions
 
-Domestique is a TypeScript MCP server integrating Intervals.icu, Whoop, and TrainerRoad, served by a Next.js (App Router) app. README.md holds the environment variable reference and the public tool list.
+Domestique is a TypeScript MCP server integrating Intervals.icu, Whoop, TrainerRoad, and Garmin Connect, served by a Next.js (App Router) app. README.md holds the environment variable reference and the public tool list.
 
 ## Development
 

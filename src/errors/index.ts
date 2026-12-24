@@ -187,7 +187,7 @@ export class CoachAccessError extends ApiError {
   }
 
   override getHowToFix(): string {
-    return "Tell the user to check that the coach account is still their coach in Intervals.icu, and that INTERVALS_COACH_API_KEY on the server is that account's current key. Don't post it with another tool instead: it would appear as the athlete's own words.";
+    return "The coach account has to still be the athlete's coach in Intervals.icu, and INTERVALS_COACH_API_KEY on the server has to be its current key. Text posted with other tools appears as the athlete's own words.";
   }
 }
 
@@ -534,4 +534,33 @@ export class TrainerRoadApiError extends ApiError {
 /** Whether an API refused the credentials: trying again won't help. */
 export function isAuthError(error: unknown): boolean {
   return error instanceof ApiError && (error.category === 'authentication' || error.category === 'authorization');
+}
+
+/** Error for a tool result that doesn't match the tool's output schema: a bug on our side. */
+export class OutputMismatchError extends ApiError {
+  public override readonly name = 'OutputMismatchError';
+
+  constructor(toolName: string, private readonly readOnly: boolean) {
+    super(
+      readOnly
+        ? `${toolName} read the data, but its result was malformed.`
+        : `${toolName} made the change, but its result was malformed.`,
+      'internal',
+      false,
+      { operation: toolName },
+      'tool'
+    );
+  }
+
+  override getWhatHappened(): string {
+    return this.readOnly
+      ? 'The result had an unexpected shape, so it was left out. The error was reported.'
+      : 'The change was saved, but the result describing it had an unexpected shape. The error was reported.';
+  }
+
+  override getHowToFix(): string {
+    return this.readOnly
+      ? 'Trying again is likely to give the same error.'
+      : 'Calling the tool again would repeat the change. Reading the data back shows what was saved.';
+  }
 }

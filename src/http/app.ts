@@ -170,6 +170,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
   // send `initialize` are served statelessly by the same factory (the SDK's
   // default `legacy: 'stateless'`).
   const MCP_MAX_BODY_BYTES = 1024 * 1024;
+  const CACHE_HINT_MS = 5 * 60 * 1000;
   const mcpHandler = createMcpHandler(
     async (ctx) => {
       const athlete = ctx.authInfo?.extra?.athlete as Athlete | undefined;
@@ -178,7 +179,16 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       // fresh server), so don't invite clients to listen for one.
       const server = new McpServer(
         { name: 'domestique', version: '1.0.0' },
-        { capabilities: { tools: { listChanged: false }, resources: { listChanged: false } } }
+        {
+          capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+          // The tool list is large and only changes with a deploy or the
+          // athlete's connections. Private: it depends on who's asking.
+          cacheHints: {
+            'tools/list': { ttlMs: CACHE_HINT_MS, cacheScope: 'private' },
+            'resources/list': { ttlMs: CACHE_HINT_MS, cacheScope: 'private' },
+            'resources/read': { ttlMs: CACHE_HINT_MS, cacheScope: 'private' },
+          },
+        }
       );
       // The views' sandbox origin is derived from the server's URL: the
       // configured one in sign-in mode, else the one the client connected to.

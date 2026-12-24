@@ -98,6 +98,17 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
     expect(registryConfigs[0].trainerroad).toBeNull();
   });
 
+  it('lets clients keep the tool list for a few minutes, for that athlete only', async () => {
+    await inviteFriend();
+    const token = await connectorToken(appFetch, 'friend');
+
+    const res = await appFetch(MCP_URL, mcpRequest('tools/list', `Bearer ${token}`));
+
+    const body = await res.text();
+    const json = JSON.parse(body.startsWith('{') ? body : body.split('\n').find((l) => l.startsWith('data:'))!.slice(5));
+    expect(json.result).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' });
+  });
+
   it("doesn't advertise list-changed notifications, which a stateless server never sends", async () => {
     await inviteFriend();
     const token = await connectorToken(appFetch, 'friend');

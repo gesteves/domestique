@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ToolRegistry } from '../../src/tools/index.js';
 import { IntervalsClient } from '../../src/clients/intervals.js';
@@ -64,6 +65,10 @@ function collectRegisteredTools(registry: ToolRegistry): string[] {
   registry.registerTools(mockServer as any);
   return names;
 }
+
+/** Phrases that tell the model what to do, rather than what a tool does. */
+const INSTRUCTIONS =
+  /without asking|ask (them|the athlete|first)|confirm with|offer (to|before)|always prefer|do not re-|never (estimate|infer)|tell the (athlete|user)|consider following/i;
 
 describe('ToolRegistry', () => {
   let registry: ToolRegistry;
@@ -142,8 +147,18 @@ describe('ToolRegistry', () => {
     for (const [name, description] of tools) {
       // Older Claude Code versions cut a description at 2,048 characters.
       expect(description.length, name).toBeLessThanOrEqual(2048);
-      expect(description, name).not.toMatch(/without asking|ask (them|the athlete|first)|confirm with|offer (to|before)|always prefer|do not re-|never (estimate|infer)/i);
+      expect(description, name).not.toMatch(INSTRUCTIONS);
     }
+  });
+
+  it("doesn't tell the model how to behave in field descriptions either", () => {
+    new ToolRegistry({ ...fullConfig, coach: { apiKey: 'coach-key' }, googleWeather: { apiKey: 'k' }, settings: {} as any }).registerTools({
+      registerTool: vi.fn((name: string, config: { inputSchema: z.ZodType; outputSchema: z.ZodType }) => {
+        for (const schema of [config.inputSchema, config.outputSchema]) {
+          expect(JSON.stringify(z.toJSONSchema(schema, { unrepresentable: 'any' })), name).not.toMatch(INSTRUCTIONS);
+        }
+      }),
+    } as any);
   });
 
   describe('registerTools', () => {

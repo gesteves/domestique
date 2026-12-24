@@ -42,14 +42,13 @@ const CREATES_EXTERNAL: ToolAnnotations = {
   openWorldHint: true,
 };
 // Any tool that overwrites what's there (an update, a replace) is
-// destructive; one that only fills empty fields or adds is not.
+// destructive; one that only adds is not.
 const MODIFIES_EXTERNAL: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,
   idempotentHint: true,
   openWorldHint: true,
 };
-const FILLS_EXTERNAL: ToolAnnotations = { ...MODIFIES_EXTERNAL, destructiveHint: false };
 
 // The same, for Domestique's own data (routines, settings): no outside
 // service is involved, so the world is closed.
@@ -91,8 +90,9 @@ const QUIET_HOURS = z
   .describe(
     "Times, in the athlete's Intervals.icu timezone, when the trigger doesn't start the routine. A trigger then skips that run, and the same trigger after quiet hours still starts it (Whoop scoring the recovery again, say). Run now ignores them"
   );
+const INTERVALS_SPORT = z.enum(INTERVALS_SPORTS.map((s) => s.type) as [string, ...string[]]);
 const ROUTINE_SPORTS = z
-  .array(z.enum(INTERVALS_SPORTS.map((s) => s.type) as [string, ...string[]]))
+  .array(INTERVALS_SPORT)
   .min(1)
   .describe(
     'For activity_uploaded: the Intervals.icu activity types it runs for. Each kind is separate (Ride, VirtualRide, GravelRide, MountainBikeRide, Run, VirtualRun, TrailRun, Swim, OpenWaterSwim, …). Defaults to every kind of ride, run and swim'
@@ -137,12 +137,16 @@ import {
   powerCurveProgressHint,
   paceCurveProgressHint,
 } from '../utils/hints/index.js';
-import { ApiError, DateParseError } from '../errors/index.js';
-import { logUnexpectedError, logToolCall, logWarn } from '../utils/logger.js';
+import { ApiError, DateParseError, OutputMismatchError } from '../errors/index.js';
+import { logError, logUnexpectedError, logToolCall, logWarn } from '../utils/logger.js';
 
 interface ResponseOptions<TResult = unknown> {
   /** Optional hint generators to provide actionable next steps. */
   hints?: HintGenerator<TResult>[];
+  /** The tool's output schema, checked before the SDK does, so a mismatch is reported. */
+  outputSchema?: z.ZodType;
+  /** Whether the tool changes nothing, for what a mismatch means. */
+  readOnly?: boolean;
 }
 
 /**
@@ -151,7 +155,7 @@ interface ResponseOptions<TResult = unknown> {
  * outputSchema — that object becomes structuredContent in the tool response per
  * the 2026-07-28 MCP spec.
  */
-interface ToolDef<TArgs, TResult> extends ResponseOptions<TResult> {
+interface ToolDef<TArgs, TResult> extends Pick<ResponseOptions<TResult>, 'hints'> {
   name: string;
   title: string;
   description: string;
@@ -238,7 +242,7 @@ function buildErrorResponse(error: unknown, toolName?: string): ErrorResponse {
   const structuredContent = { error: errorDetails };
 
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify(structuredContent, null, 2) }],
+    content: [{ type: 'text' as const, text: JSON.stringify(structuredContent) }],
     structuredContent,
     isError: true,
   };
@@ -283,11 +287,17 @@ function withToolResponse<TArgs, TResult>(
         // Generate hints from the response data if hint generators are provided
         const hints = options.hints ? generateHints(formattedData as TResult, options.hints) : undefined;
 
-        return await buildToolResponse({
+        const response = await buildToolResponse({
           data: formattedData as Record<string, unknown>,
           viewData,
           hints,
         });
+        const checked = options.outputSchema?.safeParse(response.structuredContent);
+        if (checked && !checked.success) {
+          logError('Tool', `${toolName} returned data that doesn't match its output schema`, checked.error);
+          return buildErrorResponse(new OutputMismatchError(toolName, options.readOnly ?? false), toolName);
+        }
+        return response;
       } catch (error) {
         return buildErrorResponse(error, toolName);
       }
@@ -402,10 +412,11 @@ export class ToolRegistry {
     getUnitPreferences: () => Promise<UnitPreferences>,
     def: ToolDef<TArgs, TResult>
   ): void {
+    const outputSchema = z.object(def.outputSchema);
     const wrapped = withToolResponse(
       def.name,
       def.handler,
-      { hints: def.hints },
+      { hints: def.hints, outputSchema, readOnly: def.annotations.readOnlyHint },
       getTimezone,
       getUnitPreferences
     );
@@ -418,7 +429,7 @@ export class ToolRegistry {
       // the model can fix, not silently ignored; the schema also says so
       // (`additionalProperties: false`).
       inputSchema: z.strictObject(def.inputSchema),
-      outputSchema: z.object(def.outputSchema),
+      outputSchema,
       annotations: def.annotations,
     };
     // The SDK expects args typed as the Zod shape's inferred output, but our
@@ -726,7 +737,7 @@ export class ToolRegistry {
         description: z.string().max(MAX_TEXT).optional().describe('New athlete-facing prose: goals, focus, rationale. NOT the structure — that goes in `structure`. Not for swims.'),
         structure: z.string().max(MAX_STRUCTURE).optional().describe('New plain-language description of the workout steps. NOT goals or rationale (those go in `description`). Converted server-side via Claude.'),
         scheduled_for: z.string().max(MAX_SHORT).optional().describe('New date (YYYY-MM-DD) or datetime. A date alone keeps the start time'),
-        type: z.string().max(MAX_SHORT).optional().describe('New event type (e.g., "Run", "Ride")'),
+        type: INTERVALS_SPORT.optional().describe('New Intervals.icu activity type (e.g., "Run", "Ride", "VirtualRide")'),
         start_time: z.string().max(MAX_SHORT).optional().describe('New start time, 24-hour HH:MM; keeps the date unless scheduled_for is also given'),
         indoor: z.boolean().optional().describe('Whether the workout is done indoors (trainer or treadmill)'),
         carbs_per_hour: z.number().min(0).optional().describe('Planned carbohydrate intake in grams per hour'),
@@ -1019,7 +1030,7 @@ Writing a note doesn't change any workout. There is one note per type and date (
         custom_fields: z.record(z.string().max(MAX_SHORT), z.union([z.string().max(MAX_SHORT), z.number(), z.boolean()])).optional().describe("Values for the athlete's custom wellness fields, keyed by display name"),
       },
       outputSchema: schemas.logWellnessOutputSchema,
-      annotations: FILLS_EXTERNAL,
+      annotations: MODIFIES_EXTERNAL,
       handler: async (args: LogWellnessInput) => this.planningTools.logWellness(args),
     });
 

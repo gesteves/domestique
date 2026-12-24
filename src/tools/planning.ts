@@ -260,7 +260,7 @@ function sportFromIntervalsType(type: string): 'cycling' | 'running' | 'swimming
  */
 const SWIM_DESCRIPTION_ERROR =
   "Swim workouts don't take a `description`: the event holds only the text to paste into FORM. " +
-  'Put the steps in `structure`, leave `description` out, and tell the athlete the goals in your reply.';
+  'The steps go in `structure`, and `description` has to be left out.';
 
 export class PlanningTools {
   constructor(

@@ -64,12 +64,12 @@ describe('response-builder', () => {
       expect(result.structuredContent).toEqual({ present: 'yes' });
     });
 
-    it('serializes structuredContent into the content text block (formatted JSON, no narration)', async () => {
+    it('serializes structuredContent into the content text block (compact JSON, no narration)', async () => {
       const data = { value: 123 };
 
       const result = await buildToolResponse({ data });
 
-      expect(result.content[0].text).toContain('"value": 123');
+      expect(result.content[0].text).toBe('{"value":123}');
       expect(JSON.parse(result.content[0].text)).toEqual(data);
     });
 
