@@ -85,7 +85,7 @@ async function IntervalsRow({ viewer, profile }: { viewer: Viewer; profile: Prom
   const { check } = await profile;
   if (check === 'revoked') {
     return (
-      <Row id="svc-intervals" name="Intervals.icu" status="attention">
+      <Row id="svc-intervals" name="Intervals.icu" status="broken">
         <SignedInAs viewer={viewer} />
         <p>
           Domestique can't read your Intervals.icu data anymore. Reconnect to allow it again.
@@ -254,7 +254,7 @@ interface TrainerRoadProps {
 async function TrainerRoadRow({ calendarUrl, sports, scope }: TrainerRoadProps) {
   const check = await checkTrainerRoad(calendarUrl, scope, sports);
   return (
-    <Row id="svc-trainerroad" name="TrainerRoad" status={check.ok ? 'connected' : check.problem === 'rejected' ? 'attention' : 'unchecked'}>
+    <Row id="svc-trainerroad" name="TrainerRoad" status={check.ok ? 'connected' : check.problem === 'rejected' ? 'broken' : 'unchecked'}>
       {!check.ok ? (
         check.problem === 'rejected' ? (
           <p>
@@ -331,7 +331,7 @@ async function GarminRow({ apiKey, scope }: { apiKey: string; scope: string | un
   const check = await checkGarmin(apiKey, scope);
   const rejected = !check.ok && check.problem === 'rejected';
   return (
-    <Row id="svc-garmin" name="Garmin" status={check.ok ? 'connected' : rejected ? 'attention' : 'unchecked'}>
+    <Row id="svc-garmin" name="Garmin" status={check.ok ? 'connected' : rejected ? 'broken' : 'unchecked'}>
       {!check.ok ? (
         rejected ? (
           <p>
