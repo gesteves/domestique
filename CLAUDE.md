@@ -26,6 +26,8 @@ nvm use && npx vitest run tests/path/to/file.test.ts    # one file
 
 Tests run on the host (or the test Docker target), not in the dev container: it mounts only `src/`, `tsconfig.json` and `next.config.ts`, not `tests/`.
 
+Test files share worker processes (`vmForks`). Change env vars with `vi.stubEnv`, or undo them with `restoreEnv` (`tests/helpers/env.ts`); never assign to `process.env` itself.
+
 ## Common Tasks
 
 ### Adding a tool

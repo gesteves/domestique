@@ -23,7 +23,8 @@ COPY scripts/build-web-awesome-css.mjs scripts/
 COPY src/ ./src/
 
 # Build the Next.js server (.next/standalone) and the operator scripts (dist/)
-RUN npm run build
+# The cache mount keeps Turbopack's cache between image builds, and out of the layer.
+RUN --mount=type=cache,target=/app/.next/cache npm run build
 
 # Test stage
 FROM builder AS test
@@ -55,16 +56,15 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # Copy the standalone Next.js server, its static assets, and the operator
 # scripts (npm run whoop:auth, npm run test:clients) from the builder
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder --chown=nodejs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nodejs:nodejs /app/.next/static ./.next/static
 COPY --from=builder /app/dist ./dist
 
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-
-# Set ownership to non-root user. The container starts as root only so the
-# entrypoint can hand the (root-owned) database volume to that user; the
-# server itself runs as nodejs.
-RUN chown -R nodejs:nodejs /app && chmod +x /usr/local/bin/docker-entrypoint.sh
+# The container starts as root only so the entrypoint can hand the (root-owned)
+# database volume to the non-root user; the server itself runs as nodejs. It
+# only writes to .next, which the COPY above gives it. Don't `chown -R /app`:
+# that copies all of node_modules into a new layer on each deploy (~40 s).
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Expose port. Docker sets HOSTNAME to the container ID, and the standalone
 # server binds to HOSTNAME, so listen on all interfaces explicitly.

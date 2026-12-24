@@ -60,8 +60,10 @@ jobs:
         run: npm test
 
       # Catches what only the Next.js build sees (server-only modules in a
-      # client bundle, route exports), before the deploy's image build does.
+      # client bundle, route exports) before the merge. Not on main: the
+      # deploy's image build runs the same build, and stops there if it fails.
       - name: Build
+        if: github.event_name == 'pull_request'
         run: npm run build
 
   notify-test:

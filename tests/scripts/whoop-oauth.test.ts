@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getRedirectUri } from '../../src/scripts/whoop-oauth.js';
+import { restoreEnv } from '../helpers/env.js';
 
 describe('getRedirectUri', () => {
-  const originalEnv = process.env;
+  const originalEnv = { ...process.env };
 
   beforeEach(() => {
     // Reset environment before each test
-    process.env = { ...originalEnv };
     delete process.env.FLY_APP_NAME;
     delete process.env.WHOOP_REDIRECT_URI;
     delete process.env.BETTER_AUTH_URL;
@@ -14,7 +14,7 @@ describe('getRedirectUri', () => {
 
   afterEach(() => {
     // Restore original environment
-    process.env = originalEnv;
+    restoreEnv(originalEnv);
   });
 
   it('should use FLY_APP_NAME when set', () => {

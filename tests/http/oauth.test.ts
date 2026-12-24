@@ -5,6 +5,7 @@ import { createDatabase, migrateDatabase } from '../../src/db/index.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, browser, signIn, stubFetch } from '../helpers/browser.js';
 import { MCP_URL, connectorToken, mcpRequest } from '../helpers/connector.js';
+import { restoreEnv } from '../helpers/env.js';
 
 // The registry records which Intervals.icu credentials it was built with, and
 // registers one tool so the real MCP handler can answer tools/list.
@@ -77,7 +78,7 @@ describe('Intervals.icu sign-in and MCP OAuth', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    process.env = { ...savedEnv };
+    restoreEnv(savedEnv);
   });
 
   const inviteFriend = () => app.web.directory.addInvite(FRIEND.id, 'Friend');
@@ -275,7 +276,7 @@ describe('without INTERVALS_WEBHOOK_SECRET', () => {
   const savedEnv = { ...process.env };
 
   afterEach(() => {
-    process.env = { ...savedEnv };
+    restoreEnv(savedEnv);
   });
 
   it('answers 404 for the Intervals.icu webhook and runs no analysis queue', async () => {

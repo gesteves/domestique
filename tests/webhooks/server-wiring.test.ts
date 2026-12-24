@@ -41,6 +41,7 @@ import { createDatabase } from '../../src/db/index.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, browser, signIn, stubFetch } from '../helpers/browser.js';
 import { connectorToken, mcpRequest } from '../helpers/connector.js';
+import { restoreEnv } from '../helpers/env.js';
 import { PENDING_KEY } from '../../src/webhooks/routine-queue.js';
 import { WHOOP_SYNC_KEY_PREFIX } from '../../src/webhooks/whoop-sync-queue.js';
 
@@ -65,7 +66,7 @@ describe('server wiring for the Whoop webhook', () => {
     app.routineQueue?.stop();
     app.whoopSyncQueue?.stop();
     vi.unstubAllGlobals();
-    process.env = { ...savedEnv };
+    restoreEnv(savedEnv);
   });
 
   /** Deliver a signed `workout.updated`; the odd spacing would break a re-serialized body's signature. */

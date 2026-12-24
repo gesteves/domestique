@@ -12,6 +12,7 @@ import { createDatabase } from '../src/db/index.js';
 import { createAppFetch } from './helpers/app-fetch.js';
 import { stubFetch } from './helpers/browser.js';
 import { connectorToken } from './helpers/connector.js';
+import { restoreEnv } from './helpers/env.js';
 
 const ENV = {
   INTERVALS_ATHLETE_ID: 'i1',
@@ -126,7 +127,7 @@ describe('Server', () => {
 
   afterAll(() => {
     vi.unstubAllGlobals();
-    process.env = { ...savedEnv };
+    restoreEnv(savedEnv);
   });
 
   describe('Health endpoint', () => {
