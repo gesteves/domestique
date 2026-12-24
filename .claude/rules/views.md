@@ -19,5 +19,5 @@ Five views (`workout`, `training-load`, `curve`, `today`, `weather`) render tool
 - **Air quality is drawn in ink over the US index's own band colors** (`US_AQI_BANDS` in the weather view), each band named in the plot. Other countries' indexes get no bands: their numbers differ.
 - **No dual axes.** Two units means two panels sharing the x-axis and crosshair.
 - **Inline limits** (Claude's guidelines): at most five readouts and two actions, no menus or nested scrolling, skeletons rather than spinners. Dense detail goes in fullscreen, which only views that offer it request.
-- **Gestures only.** `sendMessage`, `openLink` and `requestDisplayMode` run from a click, never on load. Name the assistant with `assistantName(app)` (Claude, ChatGPT, or nothing for other hosts); hide the button when the host can't take messages.
+- **Gestures only.** `sendMessage`, `openLink` and `requestDisplayMode` run from a click, never on load. A click or tap on a chart only selects a point; a button opens links, so exploring a chart never leaves the chat. Name the assistant with `assistantName(app)` (Claude, ChatGPT, or nothing for other hosts); hide the button when the host can't take messages.
 - **Copy:** sentence case; "Fitness", "Fatigue", "Form" and "Load" (not CTL/ATL/TSB/TSS, except spelled out once in tooltips); errors say what happened and offer "Try again".

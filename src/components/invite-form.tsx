@@ -1,13 +1,22 @@
 'use client';
 
-import { useActionState, useId } from 'react';
+import { useActionState, useId, useState } from 'react';
 import { inviteAthlete, type InviteFormState } from '../web/admin-actions.js';
-import { FormButtons } from './form-buttons.js';
+import { FormButtons, keepInput } from './form-buttons.js';
 import { Notice } from './ui.js';
 
 /** Form to invite an Intervals.icu athlete. */
 export function InviteForm() {
-  const [state, action, pending] = useActionState<InviteFormState, FormData>(inviteAthlete, { error: null, invited: null });
+  // Counts the invites sent: each starts an empty form, and a failed one keeps what was typed.
+  const [sent, setSent] = useState(0);
+  const [state, action, pending] = useActionState<InviteFormState, FormData>(
+    async (previous, form) => {
+      const next = await inviteAthlete(previous, form);
+      if (next.invited) setSent((n) => n + 1);
+      return next;
+    },
+    { error: null, invited: null }
+  );
   const formId = useId();
   return (
     <wa-card suppressHydrationWarning className="block">
@@ -20,7 +29,7 @@ export function InviteForm() {
             <span className="font-semibold break-all select-all">{state.invited.signInUrl}</span>
           </Notice>
         )}
-        <form id={formId} action={action} className="grid gap-4 sm:grid-cols-2">
+        <form key={sent} id={formId} action={action} onReset={keepInput} className="grid gap-4 sm:grid-cols-2">
           <wa-input
             suppressHydrationWarning
             label="Athlete ID"

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Nav } from '../../components/ui.js';
 
 /** Date shown as "Last updated" on the privacy policy. Bump it whenever the text changes. */
-const PRIVACY_POLICY_UPDATED = 'December 11, 2026';
+const PRIVACY_POLICY_UPDATED = 'December 24, 2026';
 
 const REPO_URL = 'https://github.com/gesteves/domestique';
 
@@ -54,6 +54,10 @@ export default function PrivacyPage() {
           <li>
             <strong>TrainerRoad</strong>: your private calendar feed (planned workouts, annotations, races).
           </li>
+          <li>
+            <strong>Garmin</strong>: your activities, for their Training Effect, stamina and running impact, and your
+            running and cycling VO2max.
+          </li>
         </ul>
         <p className="mt-3">
           Domestique writes to your Intervals.icu account (planned workouts, calendar entries, wellness entries,
@@ -72,10 +76,10 @@ export default function PrivacyPage() {
         <H2>What is stored</H2>
         <p>
           Domestique stores your name and Intervals.icu athlete ID, along with the access tokens and settings needed to
-          connect your accounts (such as OAuth tokens, encrypted, and your TrainerRoad calendar URL), on its server,
-          hosted on Fly.io. Training data is fetched when it is needed rather than copied into a database; a small
-          amount of derived data, such as training-phase markers and calendar-note categories, is cached so that it
-          does not have to be recomputed.
+          connect your accounts, on its server, hosted on Fly.io. Your Intervals.icu token, TrainerRoad calendar URL,
+          Garmin API key, and task tokens are stored encrypted. Training data is fetched when it is needed rather than
+          copied into a database; a small amount of derived data, such as training-phase markers and calendar-note
+          categories, is cached so that it does not have to be recomputed.
         </p>
 
         <H2>Third parties</H2>
@@ -105,10 +109,11 @@ export default function PrivacyPage() {
 
         <H2>Disconnecting and deletion</H2>
         <p>
-          You can disconnect Whoop, your TrainerRoad calendar, your connected AI apps, and your tasks at any time on
-          Domestique's settings page, or revoke Domestique's access from your Intervals.icu settings or your Whoop
-          account. Revoking access stops all further reads, writes, and webhooks for your account. To have your stored
-          tokens and settings deleted, contact the operator.
+          You can disconnect Whoop, your TrainerRoad calendar, Garmin, and your connected AI apps, and delete your
+          tasks, at any time on Domestique's settings page. You can also revoke Domestique's access from your
+          Intervals.icu settings or your Whoop account, and delete your API key in Garmin Connect. Revoking access stops
+          all further reads, writes, and webhooks for your account. To have your stored tokens and settings deleted,
+          contact the operator.
         </p>
 
         <H2>Contact</H2>

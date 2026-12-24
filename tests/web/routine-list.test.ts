@@ -133,6 +133,14 @@ describe('RoutineList', () => {
     expect(button(html, 'Edit')).toContain('variant="brand"');
   });
 
+  it('closes only confirmations on a click outside, never a form', () => {
+    const dialogs = render({ routines: [analysis] }).match(/<wa-dialog[^>]*>/g) ?? [];
+    const dismissable = (label: string) => dialogs.find((d) => d.includes(`label="${label}"`))?.includes('light-dismiss');
+    expect(dismissable('Delete Workout analysis?')).toBe(true);
+    expect(dismissable('Edit Workout analysis')).toBe(false);
+    expect(dismissable('Add a task')).toBe(false);
+  });
+
   it('offers to pause an active task', () => {
     const html = render({ routines: [analysis] });
     expect(html).toContain('Active');

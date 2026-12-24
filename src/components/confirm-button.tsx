@@ -23,12 +23,15 @@ function TriggeredDialog({
   label,
   defaultOpen = false,
   width,
+  lightDismiss = false,
   children,
 }: {
   trigger: DialogTrigger;
   label: string;
   defaultOpen?: boolean;
   width?: string;
+  /** Close on a click outside. Not for a form: a stray click would discard what was typed. */
+  lightDismiss?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -58,7 +61,7 @@ function TriggeredDialog({
         ref={ref}
         open={open}
         label={label}
-        light-dismiss
+        light-dismiss={lightDismiss}
         style={width ? { '--width': width } : undefined}
       >
         {opened > 0 && (
@@ -174,7 +177,7 @@ export function ConfirmButton({
   appearance?: ButtonProps['appearance'];
 }) {
   return (
-    <TriggeredDialog trigger={{ label, icon, appearance }} label={question}>
+    <TriggeredDialog trigger={{ label, icon, appearance }} label={question} lightDismiss>
       {(close) => <ConfirmForm action={action} confirmLabel={confirmLabel} detail={detail} fields={fields} done={done} close={close} />}
     </TriggeredDialog>
   );

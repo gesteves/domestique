@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type SyntheticEvent } from 'react';
 import type { IconName } from './icons.js';
 import { Button } from './ui.js';
 import { toast, useCloseDialog } from './wa.js';
@@ -41,6 +41,14 @@ export function FormButtons({
       {submit}
     </>
   );
+}
+
+/**
+ * A form's `onReset`: keeps what's in it. React resets a form once its action
+ * is done, even one that failed, which would clear the fields to correct.
+ */
+export function keepInput(event: SyntheticEvent): void {
+  event.preventDefault();
 }
 
 /**

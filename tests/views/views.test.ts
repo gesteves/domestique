@@ -111,6 +111,23 @@ describe('today view', () => {
     expect(html).toContain('Sweet Spot');
     expect(html).toContain('Planned');
   });
+
+  it('offers to connect Whoop only when nothing else has recovery or sleep', () => {
+    const show = (output: Record<string, unknown>) => {
+      state.current = viewState({ output });
+      return render(TodayView);
+    };
+    const data_status = { whoop_recovery: 'not_configured', whoop_sleep: 'not_configured' };
+    expect(show({ data_status })).toContain('Connect Whoop to see recovery and sleep.');
+    expect(show({ data_status, readiness: { wellness: { hrv: '60 ms', sleep_duration: '7:30:00' } } })).not.toContain('Connect Whoop');
+  });
+
+  it("says what couldn't be loaded, even without Whoop", () => {
+    state.current = viewState({ output: { data_status: { whoop_recovery: 'not_configured', wellness: 'fetch_failed', weather: 'fetch_failed' } } });
+    const html = render(TodayView);
+    expect(html).toContain('Couldn’t load wellness and the weather just now.');
+    expect(html).not.toContain('Connect Whoop');
+  });
 });
 
 describe('workout view', () => {

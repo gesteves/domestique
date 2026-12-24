@@ -256,8 +256,9 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
 
   const panels = altitude ? [...channels, altitude] : channels;
   return (
-    <div className="workout-layout" data-sidebar={intervals.length > 0 || undefined}>
-      <div style={{ display: 'grid', gap: 12 }}>
+    <div className="workout-layout" data-sidebar={intervals.length > 0 || section !== null || undefined}>
+      {/* minmax(0, …): the charts have to shrink when the section card appears beside them. */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
         {panels.map((c, index) => {
           const last = index === panels.length - 1;
           return (
@@ -297,9 +298,9 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
             </div>
           );
         })}
-        <p className="subtitle">Drag across a chart, or pick an interval, to see that section.</p>
+        <p className="subtitle">{intervals.some((b) => b.work) ? 'Drag across a chart, or pick an interval, to see that section.' : 'Drag across a chart to see that section.'}</p>
       </div>
-      {intervals.length > 0 && (
+      {(intervals.length > 0 || section) && (
         <aside aria-label="Section" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
           {section ? (
             <SectionCard
@@ -467,9 +468,11 @@ function SectionCard({ section, workout, app, onClear }: { section: Section; wor
           Clear
         </button>
       </div>
-      <p className="subtitle" style={{ marginTop: 0 }}>
-        {clock(section.from)} to {clock(section.to)}
-      </p>
+      {section.label && (
+        <p className="subtitle" style={{ marginTop: 0 }}>
+          {clock(section.from)} to {clock(section.to)}
+        </p>
+      )}
       {section.loading ? (
         <Skeleton height={96} />
       ) : section.error ? (
