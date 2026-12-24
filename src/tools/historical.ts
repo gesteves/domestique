@@ -206,6 +206,22 @@ function formatWellnessAverages(
 }
 
 /**
+ * Index of the distance closest to a target, or -1 when none is within 2%:
+ * the API may round one (1609 m comes back as 1600).
+ */
+function nearestDistanceIndex(distances: number[], target: number): number {
+  let nearest = -1;
+  distances.forEach((distance, i) => {
+    const gap = Math.abs(distance - target);
+    if (gap <= target * 0.02 && (nearest === -1 || gap < Math.abs(distances[nearest] - target))) nearest = i;
+  });
+  return nearest;
+}
+
+/** Parameter names of a comparison range, for its errors. */
+const COMPARE_RANGE_NAMES = { oldest: 'compare_to_oldest', newest: 'compare_to_newest' };
+
+/**
  * Intervals.icu activity type passed as the totals `type` for each sport. The
  * API widens it to the athlete's sport-settings group containing that type
  * (e.g. Ride also covers VirtualRide), so the activity counts are compared
@@ -316,9 +332,9 @@ export class HistoricalTools {
     // Use athlete's timezone for date parsing
     const timezone = await this.intervals.getAthleteTimezone();
     const today = getTodayInTimezone(timezone);
-    const startDate = parseDateStringInTimezone(params.oldest, timezone, 'oldest');
+    const startDate = parseDateStringInTimezone(params.oldest, timezone, 'oldest', { preferPast: true });
     const endDate = params.newest
-      ? parseDateStringInTimezone(params.newest, timezone, 'newest')
+      ? parseDateStringInTimezone(params.newest, timezone, 'newest', { preferPast: true })
       : addDaysToYMD(today, -1);
 
     // Reject any range that *includes* today, not just ranges that start or
@@ -795,8 +811,9 @@ export class HistoricalTools {
 
     // If comparison period provided, calculate comparison
     if (comparisonRange(params)) {
-      const compareStart = parseDateStringInTimezone(params.compare_to_oldest!, timezone, 'compare_to_oldest');
-      const compareEnd = parseDateStringInTimezone(params.compare_to_newest!, timezone, 'compare_to_newest');
+      const { startDate: compareStart, endDate: compareEnd } = parseDateRangeInTimezone(
+        params.compare_to_oldest!, params.compare_to_newest!, timezone, undefined, COMPARE_RANGE_NAMES
+      );
 
       const [{ durations: compareDurations, activities: compareActivities }, compareCurve] = await Promise.all([
         this.intervals.getPowerCurves(compareStart, compareEnd, 'Ride', durations),
@@ -1085,7 +1102,7 @@ export class HistoricalTools {
         ? {
             bests: params.distances.map((meters) => {
               // The API may round a distance (1609 m comes back as 1600).
-              const idx = apiDistances.findIndex((d) => Math.abs(d - meters) <= meters * 0.02);
+              const idx = nearestDistanceIndex(apiDistances, meters);
               const best = bestAt(activities, idx, (p) => p.time_seconds, 'lowest');
               return {
                 distance: this.formatDistanceLabel(meters),
@@ -1102,8 +1119,9 @@ export class HistoricalTools {
 
     // If comparison period provided, calculate comparison
     if (comparisonRange(params)) {
-      const compareStart = parseDateStringInTimezone(params.compare_to_oldest!, timezone, 'compare_to_oldest');
-      const compareEnd = parseDateStringInTimezone(params.compare_to_newest!, timezone, 'compare_to_newest');
+      const { startDate: compareStart, endDate: compareEnd } = parseDateRangeInTimezone(
+        params.compare_to_oldest!, params.compare_to_newest!, timezone, undefined, COMPARE_RANGE_NAMES
+      );
 
       const [{ distances: compareDistances, activities: compareActivities }, compareCurve] = await Promise.all([
         this.intervals.getPaceCurves(compareStart, compareEnd, type, distances, params.gap),
@@ -1174,9 +1192,7 @@ export class HistoricalTools {
         };
 
     for (const [key, targetMeters] of Object.entries(targetDistances)) {
-      // Use fuzzy matching - API may return slightly different distances (e.g., 1600 vs 1609 for mile)
-      const tolerance = targetMeters * 0.02; // 2% tolerance
-      const idx = distances.findIndex((d) => Math.abs(d - targetMeters) <= tolerance);
+      const idx = nearestDistanceIndex(distances, targetMeters);
       if (idx === -1) continue;
 
       let best: RawPaceBest | null = null;
@@ -1310,8 +1326,9 @@ export class HistoricalTools {
 
     // If comparison period provided, calculate comparison
     if (comparisonRange(params)) {
-      const compareStart = parseDateStringInTimezone(params.compare_to_oldest!, timezone, 'compare_to_oldest');
-      const compareEnd = parseDateStringInTimezone(params.compare_to_newest!, timezone, 'compare_to_newest');
+      const { startDate: compareStart, endDate: compareEnd } = parseDateRangeInTimezone(
+        params.compare_to_oldest!, params.compare_to_newest!, timezone, undefined, COMPARE_RANGE_NAMES
+      );
 
       const [{ durations: compareDurations, activities: compareActivities }, compareCurve] = await Promise.all([
         this.intervals.getHRCurves(compareStart, compareEnd, type, durations),
@@ -1460,8 +1477,13 @@ export class HistoricalTools {
     const kind = params.period;
     const timezone = await this.intervals.getAthleteTimezone();
     const today = getTodayInTimezone(timezone);
-    const anchor = parseDateStringInTimezone(params.date ?? 'today', timezone, 'date');
-    const { start, end } = periodRange(kind, anchor);
+    const date = params.date ?? 'today';
+    let { start, end } = periodRange(kind, parseDateStringInTimezone(date, timezone, 'date'));
+    // A review looks back, so "March" is the one that has passed, unless it's
+    // in the current period. A date that names its year is taken as it is.
+    if (start > today) {
+      ({ start, end } = periodRange(kind, parseDateStringInTimezone(date, timezone, 'date', { preferPast: true })));
+    }
     const hasPast = start <= today;
     const completedEnd = end < today ? end : today;
     const elapsedDays = hasPast ? daysBetween(start, completedEnd) : 0;
@@ -1516,7 +1538,7 @@ export class HistoricalTools {
         ? this.fetchHeadlineTotals(comparisonRange(yearEarlier).start, comparisonRange(yearEarlier).end)
         : Promise.resolve(null),
       hasPast
-        ? this.intervals.getTrainingLoadTrends(start, completedEnd).catch(missing('fitness', 'training load'))
+        ? this.intervals.getTrainingLoadTrends(addDaysToYMD(start, -1), completedEnd).catch(missing('fitness', 'training load'))
         : Promise.resolve(null),
       this.intervals.getAnnotations(start, end).catch(none('intervals.icu', 'annotations', [] as Annotation[])),
       this.trainerroad
@@ -1567,9 +1589,11 @@ export class HistoricalTools {
     const previousPeriod = compare(previousHeadline);
     const sameLastYear = compare(yearEarlierHeadline);
 
-    const loadData = load?.data ?? [];
-    const first = loadData[0];
+    // The change is measured from the day before, so the first day's training counts.
+    const loadData = (load?.data ?? []).filter((d) => d.date >= start);
+    const before = (load?.data ?? []).find((d) => d.date < start) ?? loadData[0];
     const last = loadData[loadData.length - 1];
+    const peak = loadData.reduce((best, d) => (d.ctl > best.ctl ? d : best), last);
 
     const review: PeriodReview = {
       period: buildPeriod(start, end),
@@ -1591,16 +1615,16 @@ export class HistoricalTools {
             },
           }
         : {}),
-      ...(first && last && load
+      ...(last
         ? {
             fitness: {
-              start_ctl: first.ctl,
+              start_ctl: before.ctl,
               end_ctl: last.ctl,
-              ctl_change: roundTo(last.ctl - first.ctl, 1) ?? 0,
+              ctl_change: roundTo(last.ctl - before.ctl, 1) ?? 0,
               end_atl: last.atl,
               end_tsb: last.tsb,
-              peak_ctl: load.summary.peak_ctl,
-              peak_ctl_date: load.summary.peak_ctl_date,
+              peak_ctl: peak.ctl,
+              peak_ctl_date: peak.date,
             },
           }
         : {}),
@@ -1679,7 +1703,7 @@ export class HistoricalTools {
 
     // Calculate period stats
     const uniqueDates = new Set(
-      filteredActivities.map((a) => a.start_time.split('T')[0])
+      filteredActivities.map((a) => (a.local_start_time ?? a.start_time).slice(0, 10))
     );
     const activeDays = uniqueDates.size;
 
@@ -1723,7 +1747,7 @@ export class HistoricalTools {
           return type ? [type] : [];
         })
       : null;
-    const breakdown = await this.fetchTotalsBreakdown(startDate, endDate, params.group_by, sportTypes);
+    const breakdown = await this.fetchTotalsBreakdown(startDate, endDate, params.group_by, sportTypes, filteredActivities);
 
     return {
       period: {
@@ -1741,13 +1765,16 @@ export class HistoricalTools {
    * Wellness averages for the range and, with `groupBy`, one row per week,
    * month or year, from Intervals.icu's totals (which include Strava imports).
    * With a sports filter, row activity figures are summed over one call per
-   * sport-settings group. Best-effort: logs and returns nothing on failure.
+   * sport-settings group. A group can hold several of the sports, or others
+   * too: when the counts differ from the activity list's, the list is summed
+   * instead. Best-effort: logs and returns nothing on failure.
    */
   private async fetchTotalsBreakdown(
     startDate: string,
     endDate: string,
     groupBy: 'week' | 'month' | 'year' | undefined,
-    sportTypes: string[] | null
+    sportTypes: string[] | null,
+    activities: NormalizedWorkout[]
   ): Promise<{ wellness?: WellnessAverages; rows?: ActivityTotalsRow[] }> {
     try {
       const [base, ...perType] = await Promise.all([
@@ -1785,6 +1812,18 @@ export class HistoricalTools {
           entry.stats = sumScalarStats([entry.stats, applyIntervalsTotals(zero, row)]);
           byDate.set(row.date, entry);
         }
+      }
+      const counted = [...byDate.values()].reduce((sum, entry) => sum + entry.activities, 0);
+      if (sportTypes && counted !== activities.length) {
+        const starts = [...new Set([...byDate.keys(), ...(base?.rows ?? []).flatMap((r) => r.date ?? [])])].sort();
+        const byStart = new Map<string, NormalizedWorkout[]>();
+        for (const activity of activities) {
+          const date = (activity.local_start_time ?? activity.start_time).slice(0, 10);
+          const start = starts.filter((s) => s <= date).at(-1) ?? starts[0] ?? startDate;
+          byStart.set(start, [...(byStart.get(start) ?? []), activity]);
+        }
+        byDate.clear();
+        for (const [start, list] of byStart) byDate.set(start, { activities: list.length, stats: this.accumulateActivityStats(list) });
       }
       const wellnessByDate = new Map((base?.rows ?? []).filter((r) => r.date).map((r) => [r.date!, r.wellness]));
       const dates = Array.from(new Set([...byDate.keys(), ...wellnessByDate.keys()])).sort();

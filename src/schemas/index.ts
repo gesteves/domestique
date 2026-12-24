@@ -1124,7 +1124,7 @@ export const periodReviewOutputSchema = {
     same_period_last_year: PeriodTotalsComparisonZ.optional().describe('The same week (52 weeks earlier) or month a year earlier. Not given for years'),
   }).passthrough().optional().describe('Headline totals of comparable periods. For a period in progress, each covers the same number of days as have elapsed'),
   fitness: z.object({
-    start_ctl: z.number().describe('CTL on the first day of the period'),
+    start_ctl: z.number().describe('CTL going into the period, at the end of the day before it'),
     end_ctl: z.number().describe('CTL on the last day of the period (or today)'),
     ctl_change: z.number().describe('Change in CTL over the period'),
     end_atl: z.number().describe('ATL on the last day of the period (or today)'),

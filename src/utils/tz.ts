@@ -73,13 +73,12 @@ export function buildPeriod(startDate: string, endDate: string): Period {
 
 /**
  * Add (or subtract) a number of calendar months to a YYYY-MM-DD string.
- * Day overflow is handled by Date.setUTCMonth (e.g. Jan 31 + 1 month -> Mar 3).
+ * A day the target month doesn't have becomes its last one (Jan 31 + 1 month -> Feb 28).
  */
 export function addMonthsToYMD(ymd: string, months: number): string {
   const [y, m, d] = ymd.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  date.setUTCMonth(date.getUTCMonth() + months);
-  return ymdFromUTC(date);
+  const lastDay = new Date(Date.UTC(y, m + months, 0)).getUTCDate();
+  return ymdFromUTC(new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))));
 }
 
 /**
@@ -126,14 +125,14 @@ export function parseDateStringInTimezone(
 
   const c = parseWithChrono(normalized, todayYMD);
   if (c) {
-    let year = c.get('year')!;
-    // chrono takes the nearest year, so "March 1" asked in December is next
-    // March; a history range means the one that has passed.
-    if (options.preferPast && !c.isCertain('year')) {
-      const candidate = ymd(year, c.get('month')!, c.get('day')!);
-      if (candidate > todayYMD) year -= 1;
-    }
-    return ymd(year, c.get('month')!, c.get('day')!);
+    const date = ymd(c.get('year')!, c.get('month')!, c.get('day')!);
+    if (!options.preferPast || date <= todayYMD) return date;
+    // chrono takes the nearest one, so "March 1" asked in December is next
+    // March, and "Friday" asked on a Thursday is tomorrow. A range that looks
+    // back means the one that has passed.
+    if (c.isCertain('month') && !c.isCertain('year')) return ymd(c.get('year')! - 1, c.get('month')!, c.get('day')!);
+    if (c.isCertain('weekday') && !c.isCertain('day') && !/\bnext\b/i.test(normalized)) return addDaysToYMD(date, -7);
+    return date;
   }
 
   throw new DateParseError(input, parameterName);
@@ -221,23 +220,33 @@ export function parseDateRangeInTimezone(
   oldest: string,
   newest: string | undefined,
   timezone: string,
-  limit?: RangeLimit
+  limit?: RangeLimit,
+  names: { oldest: string; newest: string } = { oldest: 'oldest', newest: 'newest' }
 ): { startDate: string; endDate: string } {
   // These ranges look back (newest defaults to today), so a date without a
   // year means the one that has passed.
-  const startDate = parseDateStringInTimezone(oldest, timezone, 'oldest', { preferPast: true });
+  const startDate = parseDateStringInTimezone(oldest, timezone, names.oldest, { preferPast: true });
   const endDate = newest
-    ? parseDateStringInTimezone(newest, timezone, 'newest', { preferPast: true })
+    ? parseDateStringInTimezone(newest, timezone, names.newest, { preferPast: true })
     : getTodayInTimezone(timezone);
-  if (startDate > endDate) {
-    throw new DateParseError(
-      oldest,
-      'oldest',
-      `"oldest" (${startDate}) is after "newest" (${endDate}). Swap them, or move oldest earlier.`
-    );
-  }
+  assertRangeOrder(startDate, endDate, oldest, names);
   if (limit) assertRangeWithin(startDate, endDate, limit, oldest);
   return { startDate, endDate };
+}
+
+/** Throw when a range starts after it ends. */
+export function assertRangeOrder(
+  startDate: string,
+  endDate: string,
+  oldest = startDate,
+  names: { oldest: string; newest: string } = { oldest: 'oldest', newest: 'newest' }
+): void {
+  if (startDate <= endDate) return;
+  throw new DateParseError(
+    oldest,
+    names.oldest,
+    `"${names.oldest}" (${startDate}) is after "${names.newest}" (${endDate}). Swap them, or move ${names.oldest} earlier.`
+  );
 }
 
 /** The longest range a tool takes in one call, and what to suggest instead. */
@@ -311,6 +320,7 @@ export const RANGE_LIMITS = {
     maxDays: 56,
     instead: 'With include_comments, split it into shorter ranges, or leave include_comments out.',
   },
+  upcoming: { maxDays: 366, instead: 'Split it into ranges of a year or less.' },
   dailyWhoop: { maxDays: 366, instead: 'Split it into ranges of a year or less.' },
   dailyIntervals: { maxDays: 731, instead: 'Split it into ranges of two years or less.' },
   totals: { maxDays: 1827, instead: 'Split it into ranges of five years or less.' },

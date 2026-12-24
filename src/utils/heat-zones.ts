@@ -65,7 +65,8 @@ export function calculateHeatZones(
 
   // For each data point (each second), determine which zone it belongs to
   for (let i = 0; i < heatStrainData.length; i++) {
-    const hsi = heatStrainData[i];
+    const hsi: number | null = heatStrainData[i];
+    if (hsi == null) continue; // A gap: nothing was recorded
 
     // Find the appropriate zone for this HSI value
     for (let zoneIndex = 0; zoneIndex < HEAT_ZONE_DEFINITIONS.length; zoneIndex++) {

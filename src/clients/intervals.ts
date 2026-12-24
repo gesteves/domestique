@@ -2287,7 +2287,8 @@ export class IntervalsClient {
 
       for (let i = 0; i < heatStreamData.time.length; i++) {
         const time = heatStreamData.time[i];
-        const hsi = heatStreamData.heat_strain_index[i];
+        const hsi: number | null = heatStreamData.heat_strain_index[i];
+        if (hsi == null) continue; // A gap: nothing was recorded
 
         if (time >= raw.start_time && time <= raw.end_time) {
           intervalHSI.push(hsi);
@@ -2348,7 +2349,8 @@ export class IntervalsClient {
 
       for (let i = 0; i < tempStreamData.time.length; i++) {
         const time = tempStreamData.time[i];
-        const temp = tempStreamData.temp[i];
+        const temp: number | null = tempStreamData.temp[i];
+        if (temp == null) continue;
 
         if (time >= raw.start_time && time <= raw.end_time) {
           intervalTemp.push(temp);
@@ -3400,7 +3402,7 @@ export class IntervalsClient {
       // icu_intensity is a percentage (e.g. 85 = IF 0.85), as on activities;
       // normalize to the ratio TrainerRoad workouts use.
       expected_if: event.icu_intensity != null ? event.icu_intensity / 100 : undefined,
-      expected_duration: durationSeconds !== undefined
+      expected_duration: durationSeconds != null
         ? formatDuration(durationSeconds)
         : undefined,
       sport: this.activityTypeToSport(event.type),

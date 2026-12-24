@@ -119,8 +119,10 @@ describe('addMonthsToYMD', () => {
     expect(addMonthsToYMD('2024-02-15', -3)).toBe('2023-11-15');
   });
 
-  it('overflows day-of-month per setUTCMonth (Jan 31 + 1 month -> Mar 3)', () => {
-    expect(addMonthsToYMD('2024-01-31', 1)).toBe('2024-03-02'); // 2024 is leap (Feb has 29 days)
+  it("uses the target month's last day when it has no such day", () => {
+    expect(addMonthsToYMD('2024-01-31', 1)).toBe('2024-02-29');
+    expect(addMonthsToYMD('2025-03-31', -1)).toBe('2025-02-28');
+    expect(addMonthsToYMD('2024-12-31', 2)).toBe('2025-02-28');
   });
 });
 
@@ -186,6 +188,15 @@ describe('parseDateStringInTimezone', () => {
     // Denver clock reads Dec 14 19:00, so "today" in Denver is Dec 14
     expect(parseDateStringInTimezone('today', 'America/Denver')).toBe('2024-12-14');
     expect(parseDateStringInTimezone('yesterday', 'America/Denver')).toBe('2024-12-13');
+  });
+
+  it('looks back with preferPast, but leaves dates that are explicit', () => {
+    const past = (input: string) => parseDateStringInTimezone(input, 'UTC', 'date', { preferPast: true });
+    expect(past('March 1')).toBe('2024-03-01');
+    // Dec 15 2024 is a Sunday
+    expect(past('Monday')).toBe('2024-12-09');
+    expect(past('March 1, 2025')).toBe('2025-03-01');
+    expect(past('2025-03-01')).toBe('2025-03-01');
   });
 
   it('falls back to chrono for absolute / named dates', () => {
