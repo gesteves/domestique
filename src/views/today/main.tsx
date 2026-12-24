@@ -81,7 +81,7 @@ export function TodayView() {
     : phase
       ? `${phase.name}, week ${phase.week}${phase.weeks_remaining != null ? ` of ${phase.week + phase.weeks_remaining}` : ''}`
       : undefined;
-  const missing = missingNotes(data.data_status ?? {});
+  const missing = missingNotes(data);
 
   return (
     <ViewRoot mode="inline">
@@ -246,13 +246,17 @@ const SOURCE_NAMES: Record<string, string> = {
   weather: 'the weather',
 };
 
-function missingNotes(status: Record<string, string>): string | null {
-  const whoop = ['whoop_recovery', 'whoop_sleep'].some((k) => status[k] === 'not_configured');
-  if (whoop) return 'Connect Whoop to see recovery and sleep.';
+/** What failed to load, and an offer to connect Whoop only when no other source has recovery or sleep. */
+function missingNotes(data: Output): string | null {
+  const status = data.data_status ?? {};
+  const notConnected = ['whoop_recovery', 'whoop_sleep'].some((k) => status[k] === 'not_configured');
+  const wellness = data.readiness?.wellness;
+  const covered = sleepSeconds(data) != null || wellness?.readiness != null || wellness?.hrv != null;
+  const offer = notConnected && !covered && status.wellness !== 'fetch_failed' ? 'Connect Whoop to see recovery and sleep.' : null;
   const failed = [...new Set(Object.entries(status).filter(([, v]) => v === 'fetch_failed').map(([k]) => SOURCE_NAMES[k] ?? k.replace(/_/g, ' ')))];
-  if (failed.length === 0) return null;
+  if (failed.length === 0) return offer;
   const list = failed.length === 1 ? failed[0] : `${failed.slice(0, -1).join(', ')} and ${failed[failed.length - 1]}`;
-  return `Couldn’t load ${list} just now. Ask again in a moment.`;
+  return [`Couldn’t load ${list} just now. Ask again in a moment.`, offer].filter(Boolean).join(' ');
 }
 
 mountView(TodayView);

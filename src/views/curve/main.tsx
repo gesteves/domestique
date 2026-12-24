@@ -81,6 +81,8 @@ const DISPLAY_MODES = ['inline', 'fullscreen'] as const;
 export function CurveView() {
   const view = useView<Record<string, unknown>, Output>('curve', [...DISPLAY_MODES]);
   const [hover, setHover] = useState<number | null>(null);
+  // The point clicked or tapped, whose activity the button opens.
+  const [picked, setPicked] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const output = view.output;
   const data = view.viewData as CurveViewData | null;
@@ -119,12 +121,11 @@ export function CurveView() {
   const title = kind === 'power' ? 'Power curve' : kind === 'hr' ? 'Heart rate curve' : output.sport === 'swimming' ? 'Swim pace curve' : 'Run pace curve';
   const yFormat = (v: number) => (kind === 'pace' ? clock(v) : round(v, 0));
   const xFormat = (v: number) => (kind === 'pace' ? axisDistance(v) : spanLabel(v));
+  const xName = (v: number) => (kind === 'pace' ? distanceLabel(v) : spanLabel(v));
   const hasComparison = curve.comparison.some((v) => v != null);
 
-  const open = (i: number | null) => {
-    const id = i != null ? curve.activities[i] : null;
-    if (id) void view.app?.openLink({ url: `https://intervals.icu/activities/${id}` });
-  };
+  const pickedActivity = picked != null ? curve.activities[picked] : undefined;
+  const pickedValue = picked != null ? curve.current[picked] : null;
 
   const tooltip = (i: number) => (
     <CurveTooltip curve={curve} i={i} kind={kind} color={metric.color} currentName={hasComparison ? currentName : 'Best'} previousName={hasComparison ? previousName : null} yFormat={yFormat} />
@@ -189,11 +190,7 @@ export function CurveView() {
       ) : table ? (
         <CurveTable curve={curve} kind={kind} currentName={currentName} previousName={hasComparison ? previousName : null} yFormat={yFormat} />
       ) : (
-        <div
-          onClick={() => open(hover)}
-          onKeyDown={(e) => e.key === 'Enter' && open(hover)}
-          style={{ cursor: hover != null && curve.activities[hover] ? 'pointer' : undefined }}
-        >
+        <div style={{ cursor: hover != null && curve.activities[hover] ? 'pointer' : undefined }}>
           <LineChart
             label={`${title}: ${curve.marks.map((m) => `${m.name} ${yFormat(m.y)} ${curve.unit}`).join(', ')}.`}
             x={curve.x}
@@ -208,8 +205,9 @@ export function CurveView() {
             xTicks={(kind === 'pace' ? DISTANCE_TICKS : DURATION_TICKS).filter((t) => t >= curve.x[0] && t <= curve.x[curve.x.length - 1])}
             formatX={xFormat}
             formatY={yFormat}
-            hover={hover}
+            hover={hover ?? picked}
             onHover={setHover}
+            onPick={(i) => setPicked(curve.activities[i] ? i : null)}
             tooltip={tooltip}
             over={labels}
             topSpace={10}
@@ -220,9 +218,19 @@ export function CurveView() {
           </div>
         </div>
       )}
-      {view.canFullscreen && (
+      {!table && picked != null && pickedActivity && pickedValue != null && (
+        <p className="subtitle" role="status">
+          Selected: {xName(curve.x[picked])}, {yFormat(pickedValue)} {curve.unit}
+        </p>
+      )}
+      {(view.canFullscreen || (!table && pickedActivity)) && (
         <div className="actions">
-          <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />
+          {view.canFullscreen && <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />}
+          {!table && pickedActivity && (
+            <Button icon="external" onClick={() => void view.app?.openLink({ url: `https://intervals.icu/activities/${pickedActivity}` })}>
+              Open in Intervals.icu
+            </Button>
+          )}
         </div>
       )}
     </ViewRoot>
@@ -256,7 +264,7 @@ export function CurveTooltip({
       <div className="when">{kind === 'pace' ? distanceLabel(curve.x[i]) : spanLabel(curve.x[i])}</div>
       <TooltipRow color={color} label={currentName} value={value(curve.current[i])} />
       {previousName && curve.comparison[i] != null && <TooltipRow color="var(--ink-3)" label={previousName} value={value(curve.comparison[i])} />}
-      {curve.activities[i] && <div className="when" style={{ marginTop: 4, marginBottom: 0 }}>Click to open in Intervals.icu</div>}
+      {curve.activities[i] && <div className="when" style={{ marginTop: 4, marginBottom: 0 }}>Select for the activity</div>}
     </>
   );
 }

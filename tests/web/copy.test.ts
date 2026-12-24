@@ -31,4 +31,9 @@ describe('privacy page', () => {
     expect(html).toContain('https://github.com/gesteves/domestique/issues');
     expect(html).not.toContain('cdn.tailwindcss.com');
   });
+
+  it('covers every service an athlete can connect', () => {
+    const html = renderToStaticMarkup(PrivacyPage());
+    for (const service of ['Intervals.icu', 'Whoop', 'TrainerRoad', 'Garmin']) expect(html).toContain(`<strong>${service}</strong>`);
+  });
 });

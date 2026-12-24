@@ -7,7 +7,7 @@ import { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '.
 import type { QuietHours } from '../users/quiet-hours.js';
 import { SPORT_GROUPS } from '../users/activity-types.js';
 import { MAX_NAME_LENGTH, SAVED_TOKEN_MASK } from '../web/routine-form.js';
-import { FormButtons, useDone } from './form-buttons.js';
+import { FormButtons, keepInput, useDone } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
 import { Notice } from './ui.js';
 import { useWaEvents } from './wa.js';
@@ -98,7 +98,7 @@ export function RoutineForm({
 
   return (
     <>
-      <form id={formId} action={action} className="space-y-6">
+      <form id={formId} action={action} onReset={keepInput} className="space-y-6">
         {routine && <input type="hidden" name="routineId" value={routine.id} />}
         {state.error && <Notice tone="error">{state.error}</Notice>}
 
@@ -243,7 +243,7 @@ export function RunRoutineForm({ routineId, trigger }: { routineId: string; trig
 
   return (
     <>
-      <form id={formId} action={action} className="space-y-5">
+      <form id={formId} action={action} onReset={keepInput} className="space-y-5">
         <input type="hidden" name="routineId" value={routineId} />
         <p className="text-muted">{intro}</p>
         {state.error && (

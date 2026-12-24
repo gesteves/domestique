@@ -10,7 +10,7 @@ import {
   type WhoopFieldsFormState,
 } from '../web/settings-actions.js';
 import { TRAINERROAD_SPORTS, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
-import { FormButtons, useDone } from './form-buttons.js';
+import { FormButtons, keepInput, useDone } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
 import { Button, Notice } from './ui.js';
 import { useWaEvents } from './wa.js';
@@ -24,7 +24,7 @@ export function TrainerRoadForm() {
   const formId = useId();
   return (
     <>
-      <form id={formId} action={action} className="space-y-4">
+      <form id={formId} action={action} onReset={keepInput} className="space-y-4">
         {state.error && <Notice tone="error">{state.error}</Notice>}
         <wa-input
           suppressHydrationWarning
@@ -64,8 +64,7 @@ export function TrainerRoadSettingsForm({ sports }: { sports: TrainerRoadSport[]
   const hintId = useId();
   return (
     <>
-      {/* React resets a form once its action is done, even one that failed: that would clear the boxes and the link to correct. */}
-      <form id={formId} action={action} onReset={(event) => event.preventDefault()} className="space-y-6">
+      <form id={formId} action={action} onReset={keepInput} className="space-y-6">
         {state.error && <Notice tone="error">{state.error}</Notice>}
         <wa-input
           suppressHydrationWarning
@@ -104,7 +103,7 @@ export function GarminForm({ configured }: { configured: boolean }) {
   const formId = useId();
   return (
     <>
-      <form id={formId} action={action} className="space-y-4">
+      <form id={formId} action={action} onReset={keepInput} className="space-y-4">
         {state.error && <Notice tone="error">{state.error}</Notice>}
         <p className="text-muted">
           Create a key on the{' '}

@@ -58,6 +58,8 @@ export interface LineChartProps {
   over?: (scales: Scales) => ReactNode;
   /** Dragging across the plot selects an x range. */
   onSelect?: (from: number, to: number) => void;
+  /** A point clicked, tapped, or reached with the arrow keys and chosen with Enter. */
+  onPick?: (index: number) => void;
   selection?: [number, number] | null;
   /** Extra room above the plot, for a strip drawn at negative y (the intervals). */
   topSpace?: number;
@@ -108,6 +110,7 @@ export function LineChart(props: LineChartProps) {
     under,
     over,
     onSelect,
+    onPick,
     selection,
     topSpace = 0,
   } = props;
@@ -185,6 +188,7 @@ export function LineChart(props: LineChartProps) {
     else if (event.key === 'Home') onHover(0);
     else if (event.key === 'End') onHover(x.length - 1);
     else if (event.key === 'Escape') onHover(null);
+    else if (event.key === 'Enter' && onPick && hover != null) onPick(hover);
     else return;
     event.preventDefault();
   };
@@ -227,6 +231,11 @@ export function LineChart(props: LineChartProps) {
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onKeyDown={onKeyDown}
+      // From the click itself: a tap may come with no pointer move before it.
+      onClick={(event) => {
+        const i = onPick ? indexAt(event.clientX) : null;
+        if (i != null) onPick?.(i);
+      }}
       onBlur={() => {
         setOwner(false);
         setKeyboard(false);
