@@ -56,7 +56,7 @@ export interface LineChartProps {
   under?: (scales: Scales) => ReactNode;
   /** Drawn over the lines: today, markers, direct labels. */
   over?: (scales: Scales) => ReactNode;
-  /** Dragging across the plot selects an x range. */
+  /** Dragging across the plot selects an x range, or Enter at its start and at its end. */
   onSelect?: (from: number, to: number) => void;
   /** A point clicked, tapped, or reached with the arrow keys and chosen with Enter. */
   onPick?: (index: number) => void;
@@ -122,6 +122,8 @@ export function LineChart(props: LineChartProps) {
   // Stepping with the arrow keys: the point reached is read out.
   const [keyboard, setKeyboard] = useState(false);
   const [dragging, setDragging] = useState<[number, number] | null>(null);
+  // Where a section selected with the keyboard starts, until its end is chosen.
+  const [anchor, setAnchor] = useState<number | null>(null);
 
   const margin = { ...MARGIN, top: MARGIN.top + topSpace, bottom: showXAxis ? MARGIN.bottom : 4 };
   const innerWidth = Math.max(width - margin.left - margin.right, 10);
@@ -166,6 +168,7 @@ export function LineChart(props: LineChartProps) {
     if (drag.current != null && i != null) setDragging([Math.min(drag.current, i), Math.max(drag.current, i)]);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    setAnchor(null);
     if (!onSelect || event.button !== 0) return;
     // Keep the drag when the pointer leaves the chart, and end it on release anywhere.
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -187,8 +190,18 @@ export function LineChart(props: LineChartProps) {
     else if (event.key === 'ArrowLeft') onHover(Math.max(0, (hover ?? x.length) - step));
     else if (event.key === 'Home') onHover(0);
     else if (event.key === 'End') onHover(x.length - 1);
-    else if (event.key === 'Escape') onHover(null);
-    else if (event.key === 'Enter' && onPick && hover != null) onPick(hover);
+    else if (event.key === 'Escape') {
+      // A section being selected goes first, then the crosshair.
+      if (anchor != null) setAnchor(null);
+      else onHover(null);
+    } else if (event.key === 'Enter' && onPick && hover != null) onPick(hover);
+    else if (event.key === 'Enter' && onSelect && hover != null) {
+      if (anchor == null) setAnchor(hover);
+      else {
+        if (Math.abs(hover - anchor) >= 2) onSelect(x[Math.min(anchor, hover)], x[Math.max(anchor, hover)]);
+        setAnchor(null);
+      }
+    }
     else return;
     event.preventDefault();
   };
@@ -201,7 +214,8 @@ export function LineChart(props: LineChartProps) {
     (t) => formatX(t)
   );
   const hoverX = hover != null && x[hover] != null ? scales.x(x[hover]) : null;
-  const shownSelection = dragging ? ([x[dragging[0]], x[dragging[1]]] as [number, number]) : selection;
+  const selecting = dragging ?? (anchor != null && hover != null ? [Math.min(anchor, hover), Math.max(anchor, hover)] : null);
+  const shownSelection = selecting ? ([x[selecting[0]], x[selecting[1]]] as [number, number]) : selection;
   const readout =
     keyboard && hover != null && x[hover] != null
       ? `${formatX(x[hover])}: ${[...series]
@@ -211,7 +225,7 @@ export function LineChart(props: LineChartProps) {
             const v = s.values[hover];
             return `${s.label} ${v == null ? 'no value' : `${formatY(v)}${s.unit ? ` ${s.unit}` : ''}`}`;
           })
-          .join(', ')}`
+          .join(', ')}${anchor != null ? `. Section starts at ${formatX(x[anchor])}. Press Enter at its end.` : ''}`
       : '';
 
   return (
@@ -221,7 +235,7 @@ export function LineChart(props: LineChartProps) {
       tabIndex={0}
       role="group"
       aria-roledescription="chart"
-      aria-label={`${label} Use the arrow keys to read the values.`}
+      aria-label={`${label} Use the arrow keys to read the values.${onSelect ? ' To select a section, press Enter at its start and at its end.' : ''}`}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
         setOwner(false);
@@ -239,6 +253,7 @@ export function LineChart(props: LineChartProps) {
       onBlur={() => {
         setOwner(false);
         setKeyboard(false);
+        setAnchor(null);
         onHover(null);
       }}
     >

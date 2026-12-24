@@ -307,6 +307,7 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
               section={section}
               workout={workout}
               app={app}
+              onRetry={() => selectRange(section.from, section.to)}
               onClear={() => {
                 latest.current++;
                 setSection(null);
@@ -429,7 +430,19 @@ function IntervalList({ blocks, onPick, active }: { blocks: Block[]; onPick: (fr
   );
 }
 
-function SectionCard({ section, workout, app, onClear }: { section: Section; workout: Workout; app: App; onClear: () => void }) {
+function SectionCard({
+  section,
+  workout,
+  app,
+  onRetry,
+  onClear,
+}: {
+  section: Section;
+  workout: Workout;
+  app: App;
+  onRetry: () => void;
+  onClear: () => void;
+}) {
   const [asked, setAsked] = useState(false);
   const assistant = assistantName(app);
   const stats = section.stats;
@@ -476,7 +489,9 @@ function SectionCard({ section, workout, app, onClear }: { section: Section; wor
       {section.loading ? (
         <Skeleton height={96} />
       ) : section.error ? (
-        <Notice tone="error">Couldn’t load this section from Intervals.icu. {section.error}</Notice>
+        <Notice tone="error" onRetry={onRetry}>
+          Couldn’t load this section from Intervals.icu. {section.error}
+        </Notice>
       ) : (
         <dl className="section-stats">
           {shown.map(([label, value]) => (

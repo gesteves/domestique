@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps';
 
 /** The view's root: safe-area padding, and a container for container queries. */
@@ -69,14 +69,16 @@ export function Segmented<T extends string>({
   value: T | null;
   onChange: (value: T) => void;
 }) {
-  const move = (delta: number) => {
-    const i = choices.findIndex((c) => c.value === value);
-    const next = choices[(i + delta + choices.length) % choices.length];
-    onChange(next.value);
+  // Focus goes along with the choice, as in any radio group.
+  const move = (event: KeyboardEvent<HTMLButtonElement>, from: number, delta: number) => {
+    event.preventDefault();
+    const next = (from + delta + choices.length) % choices.length;
+    onChange(choices[next].value);
+    (event.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
-      {choices.map((choice) => {
+      {choices.map((choice, index) => {
         const checked = choice.value === value;
         return (
           <button
@@ -88,13 +90,8 @@ export function Segmented<T extends string>({
             tabIndex={checked || (value == null && choice === choices[0]) ? 0 : -1}
             onClick={() => onChange(choice.value)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-                e.preventDefault();
-                move(1);
-              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                move(-1);
-              }
+              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(e, index, 1);
+              else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(e, index, -1);
             }}
           >
             {choice.color && <i className="swatch" style={{ color: choice.color }} aria-hidden="true" />}
