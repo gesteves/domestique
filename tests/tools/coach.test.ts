@@ -23,6 +23,7 @@ interface StoredEvent {
   for_week?: boolean;
   tags?: string[];
   color?: string;
+  updated?: string;
 }
 
 /** An Intervals.icu that behaves as docs/intervals-icu-coach-account.md says. */
@@ -61,14 +62,14 @@ function fakeIntervals() {
       const [event] = JSON.parse(String(init.body)) as StoredEvent[];
       const day = event.start_date_local.slice(0, 10);
       const existing = state.events.find((e) => e.external_id === event.external_id && e.created_by_id === author);
-      if (existing) Object.assign(existing, event);
-      else state.events.push({ ...event, id: nextId++, created_by_id: author, end_date_local: `${nextDay(day)}T00:00:00` });
+      if (existing) Object.assign(existing, event, { updated: new Date().toISOString() });
+      else state.events.push({ ...event, id: nextId++, created_by_id: author, end_date_local: `${nextDay(day)}T00:00:00`, updated: new Date().toISOString() });
       return reply([existing ?? state.events.at(-1)]);
     }
     const put = path.match(/\/events\/(\d+)$/);
     if (put && method === 'PUT') {
       const event = state.events.find((e) => e.id === Number(put[1]))!;
-      Object.assign(event, JSON.parse(String(init.body)));
+      Object.assign(event, JSON.parse(String(init.body)), { updated: new Date().toISOString() });
       return reply(event);
     }
     if (path.endsWith('/messages')) {
@@ -154,6 +155,7 @@ describe('CoachTools', () => {
         date: '2026-12-22',
         end_date: undefined,
         body: review.body,
+        last_updated: '2026-12-22T12:00:00.000Z',
         intervals_icu_url: 'https://intervals.icu/calendar/2026-12-22',
       });
       expect(state.events).toMatchObject([
@@ -180,6 +182,15 @@ describe('CoachTools', () => {
       expect(state.events).toHaveLength(1);
       expect(state.events[0].description).toBe('New');
       expect(writes()[1]).toMatchObject({ method: 'PUT', auth: COACH_AUTH });
+    });
+
+    it('says when a note was last updated', async () => {
+      await tools.createCoachNote(review);
+      vi.setSystemTime(new Date('2026-12-24T09:30:00Z'));
+      const again = { ...review, date: '2026-12-22' };
+      expect(await tools.createCoachNote(again)).toMatchObject({ status: 'already_existed', last_updated: '2026-12-22T12:00:00.000Z' });
+      expect(await tools.createCoachNote({ ...again, body: 'New', replace: true })).toMatchObject({ last_updated: '2026-12-24T09:30:00.000Z' });
+      expect((await tools.getCoachNotes({})).notes[0].last_updated).toBe('2026-12-24T09:30:00.000Z');
     });
 
     it('finds a note the athlete moved, and leaves it where they put it', async () => {

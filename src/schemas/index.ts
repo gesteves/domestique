@@ -1512,6 +1512,7 @@ const CoachNoteFields = {
   original_date: z.string().optional().describe('Day the note was written for, when it has since been moved to `date`. To replace its text, pass this to create_coach_note as its date'),
   end_date: z.string().optional().describe('Last day, inclusive; absent for single-day notes'),
   body: z.string().optional().describe('Full text of the note, as it stands on the calendar. The athlete may have edited it'),
+  last_updated: z.string().optional().describe('When the note was last changed, whoever changed it; when it was written, if nobody has changed it since'),
   intervals_icu_url: z.string().describe('URL to view the note on the Intervals.icu calendar'),
 };
 
