@@ -492,6 +492,15 @@ const FEEL_LABELS: Record<number, string> = {
   5: 'Weak',
 };
 
+/** Intervals.icu's default coach's ticks, by ID. Unlike feel, 5 is the best. */
+const COACH_TICK_LABELS: Record<number, string> = {
+  1: 'WTF?',
+  2: 'Poor',
+  3: 'Seen',
+  4: 'Good',
+  5: 'Amazing',
+};
+
 // ──────────────────────────────────────────────────────────────────────────
 // Wellness 1–10 / 1–4 scale formatters (RPE, feel, soreness, mood, …)
 // ──────────────────────────────────────────────────────────────────────────
@@ -514,6 +523,15 @@ export function formatFeel(value: number): string | undefined {
   const n = Math.round(value);
   const label = FEEL_LABELS[n];
   return label ? `${n} - ${label}` : undefined;
+}
+
+/**
+ * Format a coach's tick (1–5; 1=WTF?, 5=Amazing) as "[number] - label".
+ * Returns undefined for values outside 1–5.
+ */
+export function formatCoachTick(value: number): string | undefined {
+  const label = COACH_TICK_LABELS[value];
+  return label ? `${value} - ${label}` : undefined;
 }
 
 const SORENESS_LABELS: Record<number, string> = {

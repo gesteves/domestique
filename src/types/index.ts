@@ -69,6 +69,7 @@ export interface NormalizedWorkout {
   // Subjective feel
   rpe?: string; // e.g., "7 - Hard"
   feel?: string; // e.g., "2 - Good"
+  coach_rating?: string; // e.g., "4 - Good"; 5 is the best, unlike feel
 
   // Sweetspot
   ss_score?: number;
@@ -2131,6 +2132,7 @@ export interface PeriodReviewDay {
     sport?: ActivityType;
     duration?: string;
     load?: number;
+    coach_rating?: string;
     planned: boolean;
   }>;
 }

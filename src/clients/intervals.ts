@@ -79,6 +79,7 @@ import {
   formatPoolLength,
   formatStrokeLength,
   formatRpe,
+  formatCoachTick,
   formatFeel,
   formatSoreness,
   formatFatigue,
@@ -438,6 +439,7 @@ interface IntervalsActivity {
   rpe?: number;
   icu_rpe?: number; // Intervals.icu RPE (may differ from rpe)
   feel?: number;
+  coach_tick?: number | null; // Coach's rating: 1 (WTF?) to 5 (Amazing)
 
   // Activity context flags
   trainer?: boolean;
@@ -3219,6 +3221,7 @@ export class IntervalsClient {
         return v != null ? formatRpe(v) : undefined;
       })(),
       feel: activity.feel != null ? formatFeel(activity.feel) : undefined,
+      coach_rating: activity.coach_tick != null ? formatCoachTick(activity.coach_tick) : undefined,
       compliance: activity.compliance != null ? formatPercent(activity.compliance) : undefined,
       interval_summary: activity.interval_summary,
 
@@ -3985,6 +3988,12 @@ export class IntervalsClient {
       operation: 'fetch activity tags',
     });
     return activity?.tags ?? [];
+  }
+
+  /** The coach's tick on an activity: 1 (WTF?) to 5 (Amazing), or null when it has none. */
+  async getCoachTick(activityId: string): Promise<number | null> {
+    const { coach_tick } = await this.fetchActivity<IntervalsActivity>(activityId, '', { operation: "fetch the coach's tick" });
+    return coach_tick ?? null;
   }
 
   /**

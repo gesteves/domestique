@@ -2,6 +2,8 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { IntervalsClient, IntervalsNote } from '../clients/intervals.js';
 import { ApiError, CoachAccessError, ToolInputError } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
+import { formatCoachTick } from '../utils/format-units.js';
+import { logWarn } from '../utils/logger.js';
 import { mondayOf, type CALENDAR_COLORS } from '../utils/calendar-events.js';
 import { coachNoteId, parseCoachNoteId, type CoachNoteType } from '../utils/coach-notes.js';
 import { addDaysToYMD, assertRangeWithin, getTodayInTimezone, parseDateStringInTimezone, RANGE_LIMITS } from '../utils/tz.js';
@@ -20,10 +22,17 @@ const DEFAULT_LIMIT = 20;
 /** Sets the coach's notes apart on the calendar, since the web app doesn't say who wrote a note. */
 const NOTE_COLOR: (typeof CALENDAR_COLORS)[number] = 'blue';
 
+/** The coach's ticks a tool can give, as Intervals.icu stores them. Its lowest, 1 (WTF?), is left out on purpose. */
+const RATING_TO_API = { amazing: 5, good: 4, seen: 3, poor: 2 } as const;
+export type CoachRating = keyof typeof RATING_TO_API;
+export const COACH_RATINGS = Object.keys(RATING_TO_API) as [CoachRating, ...CoachRating[]];
+
 export interface PostCoachCommentInput {
   activity_id: string;
   comment: string;
   post_another?: boolean;
+  rating?: CoachRating;
+  replace_rating?: boolean;
 }
 
 export interface CreateCoachNoteInput {
@@ -61,6 +70,8 @@ export interface CoachComment {
   activity_id: string;
   comment_id?: string;
   comment: string;
+  rating?: string;
+  rating_status?: 'set' | 'already_existed' | 'failed';
   intervals_icu_url: string;
 }
 
@@ -81,7 +92,11 @@ export class CoachTools {
     this.athleteId = normalizeAthleteId(athleteId);
   }
 
-  /** Post a comment on an activity as the coach, unless it already has one there. */
+  /**
+   * Post a comment on an activity as the coach, unless it already has one
+   * there, and rate the activity if asked. The rating is handled either way,
+   * so a rerun fills in one that's missing.
+   */
   async postCoachComment(input: PostCoachCommentInput): Promise<CoachComment> {
     const comment = input.comment.trim();
     if (!comment) throw new ToolInputError('The comment is empty.');
@@ -98,6 +113,7 @@ export class CoachTools {
           activity_id: input.activity_id,
           comment_id: existing.id,
           comment: existing.content,
+          ...(await this.rate(input)),
           intervals_icu_url,
         };
       }
@@ -109,8 +125,29 @@ export class CoachTools {
       activity_id: input.activity_id,
       ...(posted?.id != null ? { comment_id: String(posted.id) } : {}),
       comment,
+      ...(await this.rate(input)),
       intervals_icu_url,
     };
+  }
+
+  /**
+   * Set the coach's tick, unless the activity has one. A failure is reported
+   * in the result, not thrown: the comment is on the activity by now.
+   */
+  private async rate({ activity_id, rating, replace_rating }: PostCoachCommentInput): Promise<Pick<CoachComment, 'rating' | 'rating_status'>> {
+    if (!rating) return {};
+    const tick = RATING_TO_API[rating];
+    try {
+      const existing = await this.athlete.getCoachTick(activity_id);
+      if (existing !== null && !replace_rating) {
+        return { rating: formatCoachTick(existing), rating_status: 'already_existed' };
+      }
+      await this.coach.updateActivity(activity_id, { coach_tick: tick });
+      return { rating: formatCoachTick(tick), rating_status: 'set' };
+    } catch (error) {
+      logWarn('CoachTools', `Couldn't rate activity ${activity_id}`, error);
+      return { rating_status: 'failed' };
+    }
   }
 
   /** Put a note on the calendar as the coach, or return the one a previous run wrote. */

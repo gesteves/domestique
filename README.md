@@ -52,7 +52,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - `set_workout_intervals` - Set intervals on a completed activity.
 - `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
 - `add_activity_comment` - Add a comment to a completed activity.
-- `post_coach_comment` - Comment on a completed activity from the coach's own account (needs a coach account).
+- `post_coach_comment` - Comment on a completed activity, and rate it, from the coach's own account (needs a coach account).
 - `log_activity` - Log a completed workout that wasn't recorded, such as a gym session.
 - `log_wellness` - Log how you feel, sleep, nutrition, comments, custom wellness fields, or a CORE heat adaptation score for today or the past week, without overwriting device data.
 

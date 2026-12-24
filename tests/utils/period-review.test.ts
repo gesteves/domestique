@@ -61,6 +61,9 @@ describe('pairPlannedWithCompleted', () => {
     expect(days[0].completed[0]).toEqual({ id: 'i1', name: 'Pettit', sport: 'Cycling', duration: '1:00:00', load: 45, planned: true });
     expect(days[1].planned[0].status).toBe('missed');
     expect(days[1].completed[0].planned).toBe(false);
+
+    const rated = pairPlannedWithCompleted('2024-12-09', '2024-12-09', '2024-12-11', [], [{ ...completed[0], coach_rating: '4 - Good' }]);
+    expect(rated[0].completed[0].coach_rating).toBe('4 - Good');
     expect(days[2].planned[0].status).toBe('today');
     expect(days[3].planned[0].status).toBe('upcoming');
   });

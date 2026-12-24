@@ -35,6 +35,7 @@ import {
   formatPoolLength,
   formatStrokeLength,
   formatRpe,
+  formatCoachTick,
   formatFeel,
   formatSoreness,
   formatFatigue,
@@ -583,6 +584,14 @@ describe('format-units', () => {
       expect(formatRpe(0)).toBeUndefined();
       expect(formatRpe(11)).toBeUndefined();
       expect(formatRpe(-1)).toBeUndefined();
+    });
+  });
+
+  describe('formatCoachTick', () => {
+    it('labels 1 (worst) to 5 (best), and nothing else', () => {
+      expect([1, 2, 3, 4, 5].map(formatCoachTick)).toEqual(['1 - WTF?', '2 - Poor', '3 - Seen', '4 - Good', '5 - Amazing']);
+      expect(formatCoachTick(0)).toBeUndefined();
+      expect(formatCoachTick(6)).toBeUndefined();
     });
   });
 

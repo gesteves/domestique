@@ -48,6 +48,26 @@ describe('IntervalsClient', () => {
     },
   ];
 
+  describe("the coach's tick", () => {
+    const withTick = (coach_tick: number | null) =>
+      mockFetch.mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          String(url).includes('/activities?')
+            ? [{ id: 'i5', start_date_local: '2026-12-22T10:00:00', type: 'Run', moving_time: 1800, coach_tick }]
+            : String(url).includes('/profile') ? { athlete: { timezone: 'UTC' } } : [],
+      }));
+
+    it('is shown on an activity as coach_rating, and left out when unset', async () => {
+      withTick(4);
+      const [rated] = await client.getActivities('2026-12-22', '2026-12-22', undefined, { skipExpensiveCalls: true });
+      expect(rated.coach_rating).toBe('4 - Good');
+      withTick(null);
+      const [unrated] = await client.getActivities('2026-12-22', '2026-12-22', undefined, { skipExpensiveCalls: true });
+      expect(unrated.coach_rating).toBeUndefined();
+    });
+  });
+
   describe('getActivities', () => {
     // Realistic mock based on actual Intervals.icu API response
     const mockActivities = [
