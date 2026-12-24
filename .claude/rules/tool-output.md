@@ -3,12 +3,24 @@ paths:
   - "src/tools/**"
   - "src/schemas/**"
   - "src/utils/format-units.ts"
+  - "src/utils/hints/**"
   - "src/utils/streams.ts"
   - "src/utils/race-*.ts"
   - "tests/tools/**"
 ---
 
 # Tool output
+
+## Descriptions
+
+Tool, field and hint text says what a tool does, not how the model should behave. Policy belongs to the user or their skills, and Anthropic's connector review criteria reject descriptions that tell Claude how to behave.
+
+- Do say: what it does and returns, when it fits and which tool fits better, limits, side effects (what it deletes or overwrites, whose name it writes under), and what a call needs to work (e.g. a TrainerRoad name verbatim).
+- Don't say: when to ask or not ask the user, what to offer or recommend, how to coach, or how to present the reply. State the fact behind the rule instead ("appears under the athlete's name", not "never post without asking").
+- Confirmation is the client's job: set `destructiveHint` and `readOnlyHint` correctly.
+- Hints (`src/utils/hints/`) report a finding and may name the relevant tool; they don't tell the model to act on it.
+- Name other tools exactly (`get_todays_summary`), and only when they're always registered or the text is conditional.
+- Put the most important facts first, and keep a description under 2,048 characters: older Claude Code versions cut it there.
 
 ## Units
 

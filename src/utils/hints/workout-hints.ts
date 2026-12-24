@@ -41,15 +41,14 @@ function unsyncedRunsHint(workouts: PlannedWorkout[]): string | undefined {
   if (unsyncedRuns.length === 0) return undefined;
 
   return (
-    `Found ${unsyncedRuns.length} TrainerRoad running workout(s) that could be synced to Intervals.icu ` +
-    `for structured execution on Zwift/Garmin. You can offer to sync these using the sync_trainerroad_runs ` +
-    `or create_workout (sport: "running") tools. First fetch the user's running pace zones via get_sports_settings.`
+    `Found ${unsyncedRuns.length} TrainerRoad running workout(s) with no copy in Intervals.icu, which is what syncs ` +
+    `runs to Zwift and Garmin. sync_trainerroad_runs compares the two calendars, and create_workout (sport: "running") adds a copy.`
   );
 }
 
 /**
  * Hint for syncing TR runs to ICU.
- * Guides LLM to offer syncing unsynced TrainerRoad runs.
+ * Says which TrainerRoad runs aren't in Intervals.icu, and leaves what to do about it to the user or a skill.
  */
 export const trainerroadSyncHint: HintGenerator<TodaysPlannedWorkoutsResponse | UpcomingActivitiesResponse> = (
   data
