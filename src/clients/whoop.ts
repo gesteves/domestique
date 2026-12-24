@@ -36,7 +36,9 @@ import {
 } from '../utils/tz.js';
 import { whoopCycleDate } from '../utils/whoop-cycle.js';
 import { memoize } from '../utils/memo.js';
+import { trackWork } from '../utils/pending-work.js';
 import { describeFetchError, requestTimeoutSignal } from './http.js';
+import { revokeWhoopAccess } from './whoop-oauth.js';
 import {
   getRecoveryLevel,
   getRecoveryLevelDescription,
@@ -253,6 +255,16 @@ export class WhoopApiError extends ApiError {
       'service_unavailable',
       true,
       { operation: 'refresh authentication token' }
+    );
+  }
+
+  /** Create an error for saved tokens that can't be read right now. */
+  static tokensUnavailableError(): WhoopApiError {
+    return new WhoopApiError(
+      "Whoop is temporarily unavailable: its saved access couldn't be read. Please try again in a few moments.",
+      'service_unavailable',
+      true,
+      { operation: 'read authentication tokens' }
     );
   }
 
@@ -506,10 +518,19 @@ export class WhoopClient {
       logInfo('Whoop', 'Persisted previously unsaved tokens to Redis');
     }
 
-    const [access, refresh] = await Promise.all([
-      getWhoopAccessToken(this.config.tokenScope),
-      getWhoopRefreshToken(this.config.tokenScope),
-    ]);
+    let access: Awaited<ReturnType<typeof getWhoopAccessToken>>;
+    let refresh: Awaited<ReturnType<typeof getWhoopRefreshToken>>;
+    try {
+      [access, refresh] = await Promise.all([
+        getWhoopAccessToken(this.config.tokenScope),
+        getWhoopRefreshToken(this.config.tokenScope),
+      ]);
+    } catch (error) {
+      // An outage, not a lost link: the tokens in memory do while they last.
+      if (Date.now() < this.tokens.tokenExpiresAt - 5 * 60 * 1000) return { access: true, refresh: false };
+      logWarn('Whoop', "Couldn't read the saved tokens", error);
+      throw WhoopApiError.tokensUnavailableError();
+    }
 
     if (!access && !refresh) {
       return { access: false, refresh: false };
@@ -522,6 +543,16 @@ export class WhoopClient {
       loadedAt: Date.now(),
     };
     return { access: !!access, refresh: !!refresh };
+  }
+
+  /**
+   * End the app's access to the athlete's Whoop account. An access token
+   * lasts an hour, so it's refreshed first if it has to be.
+   * @throws when Whoop can't be reached or refuses.
+   */
+  async revokeAccess(): Promise<void> {
+    await this.ensureValidToken();
+    await revokeWhoopAccess(this.tokens.accessToken);
   }
 
   /**
@@ -590,7 +621,7 @@ export class WhoopClient {
       await this.refreshPromise;
       return;
     }
-    this.refreshPromise = this.refreshWithLock().finally(() => {
+    this.refreshPromise = trackWork(this.refreshWithLock()).finally(() => {
       this.refreshPromise = null;
     });
     await this.refreshPromise;
@@ -951,17 +982,19 @@ export class WhoopClient {
       parameters: params,
     };
 
+    const usedToken = this.tokens.accessToken;
     let response = await this.doFetch(url.toString(), fullErrorContext);
 
     // Handle 401 with token refresh
     if (response.status === 401) {
       logDebug('Whoop', `Got 401 on ${endpoint}, invalidating token and retrying...`);
 
-      // Invalidate the cached access token to force refresh
-      await invalidateWhoopAccessToken(this.config.tokenScope);
-
-      // Reset in-memory token expiry to force refresh
-      this.tokens = { ...this.tokens, tokenExpiresAt: 0 };
+      // Force a refresh, unless a parallel request got a 401 too and has
+      // already replaced the token.
+      if (this.tokens.accessToken === usedToken) {
+        this.tokens = { ...this.tokens, tokenExpiresAt: 0 };
+        await invalidateWhoopAccessToken(this.config.tokenScope, usedToken);
+      }
 
       // Get a fresh token
       await this.ensureValidToken();

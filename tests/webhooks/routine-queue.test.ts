@@ -6,6 +6,7 @@ vi.mock('../../src/utils/redis.js', () => ({
   getRedisClient: vi.fn(async () => redis),
 }));
 
+import { ApiError } from '../../src/errors/index.js';
 import {
   RoutineQueue,
   PENDING_KEY,
@@ -614,9 +615,20 @@ describe('RoutineQueue', () => {
         expect(t.routine.fire).toHaveBeenCalledExactlyOnceWith(rideText(t.now()), 'activity i100');
       });
 
-      it("doesn't wait when Whoop can't be read", async () => {
+      it('tries again after a passing Whoop error, so the task starts with its strain', async () => {
         const t = setup();
-        t.whoop.getWorkouts.mockRejectedValue(new Error('Whoop is down'));
+        t.whoop.getWorkouts.mockRejectedValueOnce(new Error('Whoop is down'));
+        await t.queue.enqueueActivity('owner', 'i100');
+        await t.queue.sweep();
+        expect(t.routine.fire).not.toHaveBeenCalled();
+
+        await sweepWhenDue(t, member);
+        expect(t.routine.fire).toHaveBeenCalledTimes(1);
+      });
+
+      it("doesn't wait when Whoop refuses the link", async () => {
+        const t = setup();
+        t.whoop.getWorkouts.mockRejectedValue(new ApiError('Reconnect Whoop', 'authentication', false, { operation: 'test' }, 'whoop'));
         await t.queue.enqueueActivity('owner', 'i100');
         await t.queue.sweep();
 

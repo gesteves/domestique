@@ -402,10 +402,29 @@ export async function storeTokens(
 }
 
 /**
+ * Read a token's stored value.
+ * @throws when Redis can't be read, so an outage isn't taken for a lost link.
+ */
+async function readToken(key: string): Promise<string | null> {
+  const client = await getRedisClient();
+  return client ? client.get(key) : null;
+}
+
+function parseJson<T>(value: string | null): T | null {
+  if (!value) return null;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The cached access token, if it's still valid for 5 more minutes.
+ * @throws when Redis can't be read.
  */
 export async function getAccessToken(keys: TokenKeys): Promise<{ token: string; expiresAt: number } | null> {
-  const data = await redisGetJson<{ token: string; expiresAt: number }>(keys.accessToken);
+  const data = parseJson<{ token: string; expiresAt: number }>(await readToken(keys.accessToken));
   if (!data) return null;
 
   // Double-check expiry (should already be expired in Redis, but be safe)
@@ -418,30 +437,30 @@ export async function getAccessToken(keys: TokenKeys): Promise<{ token: string; 
 
 /**
  * The stored refresh token with its version.
+ * @throws when Redis can't be read.
  */
 export async function getRefreshToken(keys: TokenKeys): Promise<StoredRefreshToken | null> {
-  const data = await redisGetJson<StoredRefreshToken>(keys.refreshToken);
-  if (!data) {
-    // Fallback: try to read as plain string (legacy Whoop format)
-    const legacyToken = await redisGet(keys.refreshToken);
-    if (legacyToken && !legacyToken.startsWith('{')) {
-      // Plain string token, return with version 0
-      return { token: legacyToken, version: 0, updatedAt: 0 };
-    }
-    return null;
-  }
-  return data;
+  const value = await readToken(keys.refreshToken);
+  const data = parseJson<StoredRefreshToken>(value);
+  if (data) return data;
+  // A plain string is the legacy Whoop format: version 0.
+  return value && !value.startsWith('{') ? { token: value, version: 0, updatedAt: 0 } : null;
 }
 
 /**
- * Invalidate the cached access token.
- * Call this when a 401 is received to force a token refresh on next request.
+ * Forget the cached access token after a 401, to force a refresh. With
+ * `refused`, only if it's still that one: a parallel request may have
+ * refreshed it since.
  */
-export async function invalidateAccessToken(keys: TokenKeys): Promise<boolean> {
+export async function invalidateAccessToken(keys: TokenKeys, refused?: string): Promise<boolean> {
   try {
     const client = await getRedisClient();
     if (!client) return false;
 
+    if (refused !== undefined) {
+      const stored = parseJson<{ token: string }>(await client.get(keys.accessToken));
+      if (stored && stored.token !== refused) return false;
+    }
     await client.del(keys.accessToken);
     logDebug('Redis', 'Access token invalidated');
     return true;
@@ -490,8 +509,8 @@ export async function getWhoopRefreshToken(scope?: string): Promise<StoredRefres
 }
 
 /** Invalidate the cached Whoop access token; see {@link invalidateAccessToken}. */
-export async function invalidateWhoopAccessToken(scope?: string): Promise<boolean> {
-  return invalidateAccessToken(whoopTokenKeys(scope));
+export async function invalidateWhoopAccessToken(scope?: string, refused?: string): Promise<boolean> {
+  return invalidateAccessToken(whoopTokenKeys(scope), refused);
 }
 
 /** Forget a Whoop account's tokens; see {@link deleteTokens}. */

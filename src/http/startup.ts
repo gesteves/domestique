@@ -1,6 +1,7 @@
 import { validateEnvironment, getConfig } from '../auth/middleware.js';
 import { initBugsnag, logInfo, logError } from '../utils/logger.js';
 import { getApp } from './app.js';
+import { installGracefulShutdown } from './shutdown.js';
 
 /**
  * Process startup: error reporting, environment validation, a summary of the
@@ -44,6 +45,7 @@ export async function startServer(): Promise<void> {
       app.whoopSyncQueue.start();
       logInfo('Server', 'Whoop sync queue started');
     }
+    installGracefulShutdown(() => Promise.all([app.routineQueue?.stop(), app.whoopSyncQueue?.stop()]));
     logInfo('Server', `MCP endpoint: http://localhost:${config.port}/mcp`);
   } catch (error) {
     logError('Startup', 'Failed to start server', error);

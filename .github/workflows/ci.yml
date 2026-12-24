@@ -11,7 +11,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Only for pull requests: on main, a second push would cancel a running deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PRODUCTION_URL: ${{ secrets.PRODUCTION_URL || 'https://domestiqueai.com' }}

@@ -531,3 +531,7 @@ export class TrainerRoadApiError extends ApiError {
   }
 }
 
+/** Whether an API refused the credentials: trying again won't help. */
+export function isAuthError(error: unknown): boolean {
+  return error instanceof ApiError && (error.category === 'authentication' || error.category === 'authorization');
+}

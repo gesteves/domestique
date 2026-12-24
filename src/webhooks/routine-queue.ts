@@ -6,6 +6,7 @@ import type { RoutineTrigger } from '../users/routines.js';
 import { isQuietTime, type QuietHours } from '../users/quiet-hours.js';
 import { sportGroupOf } from '../users/activity-types.js';
 import { findMatchingIntervalsActivity, findMatchingWhoopActivity } from '../utils/activity-matcher.js';
+import { isAuthError } from '../errors/index.js';
 import { RedisRetryQueue, requireRedis, type RetryMeta, type RetryOutcome } from './redis-retry-queue.js';
 import { recordRoutineRun, type RoutineRun } from './routine-last-run.js';
 import { activityUploadedMessage, whoopRecoveryMessage, whoopSleepMessage, type RoutineClock, type ScoredSleep } from './routine-messages.js';
@@ -255,12 +256,12 @@ export class RoutineQueue {
     this.queue.start();
   }
 
-  /** Stop the periodic sweep. */
-  stop(): void {
-    this.queue.stop();
+  /** Stop sweeping; resolves when the attempt in progress is done. */
+  stop(): Promise<void> {
+    return this.queue.stop();
   }
 
-  /** Run a sweep in the background, unless one is already running. */
+  /** Run a sweep in the background, or once more after the one that's running. */
   kick(): void {
     this.queue.kick();
   }
@@ -367,8 +368,9 @@ export class RoutineQueue {
   }
 
   /**
-   * Whether Whoop has scored a workout matching the activity. A Whoop error
-   * counts as scored: the routines shouldn't wait on a broken Whoop link.
+   * Whether Whoop has scored a workout matching the activity. A refused link
+   * counts as scored: the routines shouldn't wait for one that can't recover.
+   * Any other error is worth another try, until the wait runs out.
    */
   private async whoopHasScored(whoop: NonNullable<RoutineTarget['whoop']>, activity: NormalizedWorkout): Promise<boolean> {
     // start_time is in the athlete's timezone, so its date is the local date.
@@ -377,8 +379,9 @@ export class RoutineQueue {
       const scored = await whoop.getWorkouts(addDaysToYMD(date, -1), addDaysToYMD(date, 1));
       return findMatchingWhoopActivity(activity, scored) !== null;
     } catch (error) {
-      logWarn(SCOPE, `Couldn't check Whoop for activity ${activity.id}; not waiting for it`, error);
-      return true;
+      const refused = isAuthError(error);
+      logWarn(SCOPE, `Couldn't check Whoop for activity ${activity.id}; ${refused ? 'not waiting for it' : 'trying again'}`, error);
+      return refused;
     }
   }
 

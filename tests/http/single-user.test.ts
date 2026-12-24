@@ -13,7 +13,8 @@ const fakeWhoop = {
   getWorkoutById: vi.fn(async () => ({ status: 'not_found' })),
 };
 
-vi.mock('../../src/utils/redis.js', () => ({
+vi.mock('../../src/utils/redis.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/utils/redis.js')>()),
   getRedisClient: vi.fn(async () => redis),
 }));
 

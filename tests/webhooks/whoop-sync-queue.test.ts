@@ -9,6 +9,7 @@ vi.mock('../../src/utils/redis.js', () => ({
 const syncWhoopEvent = vi.hoisted(() => vi.fn());
 vi.mock('../../src/webhooks/whoop-intervals-sync.js', () => ({ syncWhoopEvent }));
 
+import { ApiError } from '../../src/errors/index.js';
 import {
   WhoopSyncQueue,
   WHOOP_SYNC_KEY_PREFIX,
@@ -69,6 +70,19 @@ describe('WhoopSyncQueue', () => {
     await q.sweep();
     expect(syncWhoopEvent).not.toHaveBeenCalled();
     expect(await redis.zScore(PENDING, 'gone|sleep.updated|sleep-1')).toBeNull();
+  });
+
+  it('drops an event when Whoop refuses the link, and retries other errors', async () => {
+    const q = queue();
+    syncWhoopEvent.mockRejectedValueOnce(new ApiError('Reconnect Whoop', 'authentication', false, { operation: 'test' }, 'whoop'));
+    await q.enqueue('owner', 'recovery.updated', 'sleep-1');
+    await q.sweep();
+    expect(redis.zsets.get(PENDING)?.size).toBe(0);
+
+    syncWhoopEvent.mockRejectedValueOnce(new ApiError('Down', 'service_unavailable', true, { operation: 'test' }, 'whoop'));
+    await q.enqueue('owner', 'recovery.updated', 'sleep-1');
+    await q.sweep();
+    expect(redis.zsets.get(PENDING)?.size).toBe(1);
   });
 
   it('drops a malformed member', async () => {
