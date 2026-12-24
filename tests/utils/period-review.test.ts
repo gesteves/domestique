@@ -79,6 +79,14 @@ describe('pairPlannedWithCompleted', () => {
     pairPlannedWithCompleted(date, date, '2026-12-23', plans, activities)[0];
   const matches = (day: ReturnType<typeof pair>) => Object.fromEntries(day.planned.map((p) => [p.name, p.activity_id]));
 
+  it('puts a workout done while traveling on the day it was where it happened', () => {
+    const day = pair([plan('Navetta')], [done('i1', 'Navetta', undefined, {
+      start_time: '2026-12-21T23:30:00-07:00', local_start_time: '2026-12-22T07:30:00+01:00',
+    })]);
+
+    expect(day.planned[0].status).toBe('completed');
+  });
+
   it('pairs the rides of December 22, 2026 by name, and marks the one cut short as partial', () => {
     const day = pair(
       [plan('Navetta', '1:30:00', { expected_tss: 59 }), plan('Hannan', '2:00:00', { expected_tss: 123 })],

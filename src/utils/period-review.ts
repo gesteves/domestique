@@ -147,7 +147,7 @@ export function pairPlannedWithCompleted(
       .filter((p) => p.scheduled_for.slice(0, 10) === date)
       .sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for));
     const dayCompleted = (completed ?? [])
-      .filter((c) => c.start_time.slice(0, 10) === date)
+      .filter((c) => (c.local_start_time ?? c.start_time).slice(0, 10) === date)
       .sort((a, b) => a.start_time.localeCompare(b.start_time));
     const matches = matchDay(dayPlanned, dayCompleted);
     const matched = new Set(matches.values());

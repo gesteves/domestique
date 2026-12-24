@@ -840,6 +840,7 @@ describe('HistoricalTools', () => {
           avg_ramp_rate: 2, peak_ctl: 52, peak_ctl_date: '2024-12-15', acwr: 1.15, acwr_status: 'optimal',
         },
         data: [
+          { date: '2024-12-08', ctl: 49, atl: 48, tsb: 1 },
           { date: '2024-12-09', ctl: 50, atl: 50, tsb: 0 },
           { date: '2024-12-15', ctl: 52, atl: 60, tsb: -8 },
         ],
@@ -887,12 +888,19 @@ describe('HistoricalTools', () => {
       });
       expect(result.compared_to?.previous_period?.change.distance).toMatch(/^\+50(\.0)? km$/);
       expect(result.fitness).toEqual({
-        start_ctl: 50, end_ctl: 52, ctl_change: 2, end_atl: 60, end_tsb: -8, peak_ctl: 52, peak_ctl_date: '2024-12-15',
+        start_ctl: 49, end_ctl: 52, ctl_change: 3, end_atl: 60, end_tsb: -8, peak_ctl: 52, peak_ctl_date: '2024-12-15',
       });
+      expect(mockIntervalsClient.getTrainingLoadTrends).toHaveBeenCalledWith('2024-12-08', '2024-12-15');
       expect(result.days).toHaveLength(7);
       expect(result.days![0].planned[0]).toMatchObject({ name: 'Pettit', status: 'completed', activity_id: 'i1' });
       expect(result.days![1].planned[0]).toMatchObject({ name: 'Easy run', status: 'missed' });
       expect(result.weeks).toBeUndefined();
+    });
+
+    it('reviews the last March, not the next one, and explicit future dates as given', async () => {
+      expect((await tools.getPeriodReview({ period: 'month', date: 'March' })).period.start_date).toBe('2024-03-01');
+      expect((await tools.getPeriodReview({ period: 'month', date: '2025-03-01' })).period.start_date).toBe('2025-03-01');
+      expect((await tools.getPeriodReview({ period: 'week', date: 'next week' })).period.start_date).toBe('2024-12-16');
     });
 
     it("doesn't call plans missed when the completed workouts couldn't be read", async () => {
@@ -1343,6 +1351,33 @@ describe('HistoricalTools', () => {
       // 400 m / 800 m are swim distances too; null here because the curve lacks them.
       expect(result.summary.best_400m).toBeNull();
       expect(result.summary.best_800m).toBeNull();
+    });
+
+    it('matches the closest distance, not the first one near it', async () => {
+      vi.mocked(mockIntervalsClient.getPaceCurves).mockResolvedValue({
+        distances: [1600, 1609],
+        gap_adjusted: false,
+        activities: [{
+          activity_id: 'i1', date: '2024-12-10', weight_kg: 75,
+          curve: [
+            { distance_meters: 1600, distance_label: '1600m', time_seconds: 400, pace: '4:10/km' },
+            { distance_meters: 1609, distance_label: '1 mile', time_seconds: 403, pace: '4:10/km' },
+          ],
+        }],
+      });
+
+      const result = await tools.getPaceCurve({ oldest: '2024-12-01', sport: 'running', distances: [1600, 1609] });
+
+      expect(result.summary.best_mile?.time).toBe('0:06:43');
+      expect(result.bests?.map((b) => b.time)).toEqual(['0:06:40', '0:06:43']);
+    });
+
+    it('rejects a comparison range that ends before it starts', async () => {
+      vi.mocked(mockIntervalsClient.getPaceCurves).mockResolvedValue({ distances: [], gap_adjusted: false, activities: [] });
+
+      await expect(
+        tools.getPaceCurve({ oldest: '2024-12-01', sport: 'running', compare_to_oldest: '2024-11-30', compare_to_newest: '2024-11-01' })
+      ).rejects.toMatchObject({ parameterName: 'compare_to_oldest' });
     });
 
     it('reports swim 400 m and 800 m bests from the default distances', async () => {
@@ -1951,6 +1986,28 @@ describe('HistoricalTools', () => {
 
         expect(result.rows).toEqual([
           { start_date: '2024-12-01', activities: 3, duration: '4:15:00', distance: '0.0 km', load: 0 },
+        ]);
+      });
+
+      it('counts sports that share a settings group once per row', async () => {
+        vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue([
+          { id: 'a', start_time: '2024-12-03T10:00:00+00:00', activity_type: 'Hiking', duration: '1:00:00', source: 'intervals.icu' },
+          { id: 'b', start_time: '2024-12-10T10:00:00+00:00', activity_type: 'Skiing', duration: '2:00:00', source: 'intervals.icu' },
+        ]);
+        // Both types widen to one group, so each call returns both activities.
+        vi.mocked(mockIntervalsClient.getTotals).mockImplementation(async ({ groupBy }) =>
+          groupBy === 'week'
+            ? { rows: ['2024-12-02', '2024-12-09'].map((date, i) => ({ date, activities: 1, activity: { moving_time: { total: 3600 * (i + 1) } } })) }
+            : { totals: undefined }
+        );
+
+        const result = await tools.getActivityTotals({
+          oldest: '2024-12-02', newest: '2024-12-15', sports: ['hiking', 'skiing'], group_by: 'week',
+        });
+
+        expect(result.rows).toMatchObject([
+          { start_date: '2024-12-02', activities: 1, duration: '1:00:00' },
+          { start_date: '2024-12-09', activities: 1, duration: '2:00:00' },
         ]);
       });
 

@@ -3,7 +3,17 @@ import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { IntervalsClient } from '../clients/intervals.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
-import { addDaysToYMD, getTodayInTimezone, parseDateStringInTimezone, parseDateTimeInTimezone, buildPeriod, type Period } from '../utils/tz.js';
+import {
+  addDaysToYMD,
+  assertRangeOrder,
+  assertRangeWithin,
+  buildPeriod,
+  getTodayInTimezone,
+  parseDateStringInTimezone,
+  parseDateTimeInTimezone,
+  RANGE_LIMITS,
+  type Period,
+} from '../utils/tz.js';
 import { formatDistance, formatDuration, formatPercent } from '../utils/format-units.js';
 import {
   LOG_ACTIVITY_SPORT_TYPES,
@@ -280,6 +290,8 @@ export class PlanningTools {
     } else {
       endDateStr = addDaysToYMD(startDateStr, 7);
     }
+    assertRangeOrder(startDateStr, endDateStr, oldest);
+    assertRangeWithin(startDateStr, endDateStr, RANGE_LIMITS.upcoming, oldest);
 
     // Each fetch is best effort, but a calendar that fails is named in the
     // response: an empty list must not read as "nothing planned".
@@ -898,6 +910,8 @@ export class PlanningTools {
       // Pure calendar arithmetic: `new Date('YYYY-MM-DD')` is UTC midnight and
       // `format` reads local time, which made this start+29 on hosts west of UTC.
       : addDaysToYMD(startDate, 30);
+    assertRangeOrder(startDate, endDate, params.oldest);
+    assertRangeWithin(startDate, endDate, RANGE_LIMITS.upcoming, params.oldest);
 
     // 1. Get TR running workouts
     const trWorkouts = await this.trainerroad.getPlannedWorkouts(startDate, endDate, timezone);

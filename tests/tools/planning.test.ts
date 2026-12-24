@@ -105,6 +105,11 @@ describe('PlanningTools', () => {
       expect(result.unavailable_sources).toEqual(['intervals.icu']);
     });
 
+    it('rejects a range that ends before it starts, or is too long', async () => {
+      await expect(tools.getUpcomingActivities({ oldest: '2024-12-20', newest: '2024-12-15' })).rejects.toThrow(/is after "newest"/);
+      await expect(tools.getUpcomingActivities({ oldest: '2024-12-20', newest: '2027-12-15' })).rejects.toThrow(/at most 366/);
+    });
+
     it('names a calendar whose races failed, also when only races are asked for', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trainerroadWorkouts);
       vi.mocked(mockIntervalsClient.getPlannedEvents).mockResolvedValue(intervalsWorkouts);

@@ -3,6 +3,12 @@ import { calculateHeatZones, calculateHeatMetrics, parseHeatStrainStreams } from
 
 describe('heat-zones', () => {
   describe('calculateHeatZones', () => {
+    it('leaves out gaps in the recording, rather than counting them as no strain', () => {
+      const zones = calculateHeatZones([0, 1, 2, 3], [2, null, null, 2] as unknown as number[]);
+
+      expect(zones.map((z) => z.time_in_zone)).toEqual(['0:00:00', '0:00:02', '0:00:00', '0:00:00']);
+    });
+
     it('should calculate time in each heat zone correctly', () => {
       // Mock stream data: 10 seconds total
       const timeData = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
