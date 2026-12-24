@@ -94,38 +94,55 @@ export function Section({ id, title, description, children }: { id: string; titl
 export type Status =
   | 'connected'
   | 'off'
+  | 'broken'
   | 'attention'
   | 'unchecked'
   | 'unavailable'
+  | 'stranded'
   | 'checking'
   | 'active'
+  | 'retrying'
   | 'paused'
   | 'owner'
   | 'joined'
   | 'invited'
   | 'no_access';
 
-const STATUS: Record<Status, { label: string; variant: 'success' | 'warning' | 'neutral'; icon?: IconName }> = {
+/**
+ * danger: it stopped working until the athlete fixes it; warning: it won't
+ * run, or might not be working; success: it works; neutral: nothing to do.
+ */
+const STATUS: Record<Status, { label: string; variant: 'success' | 'warning' | 'danger' | 'neutral'; icon?: IconName }> = {
   connected: { label: 'Connected', variant: 'success', icon: 'circle-check' },
   off: { label: 'Not connected', variant: 'neutral', icon: 'circle-dashed' },
+  // It was set up, and its access, link, key or token doesn't work anymore.
+  broken: { label: 'Not working', variant: 'danger', icon: 'circle-exclamation' },
   attention: { label: 'Needs attention', variant: 'warning', icon: 'triangle-exclamation' },
-  // Set up, but the service didn't answer: nothing for the athlete to fix.
-  unchecked: { label: "Couldn't check", variant: 'neutral', icon: 'circle-info' },
+  // Set up, but the service didn't answer, so it might not be working.
+  unchecked: { label: "Couldn't check", variant: 'warning', icon: 'circle-info' },
   unavailable: { label: 'Not available', variant: 'neutral', icon: 'ban' },
+  // A task that was set up, but whose trigger this server no longer has.
+  stranded: { label: 'Not available', variant: 'warning', icon: 'ban' },
   checking: { label: 'Checking…', variant: 'neutral' },
   active: { label: 'Active', variant: 'success', icon: 'circle-check' },
-  paused: { label: 'Paused', variant: 'neutral', icon: 'circle-pause' },
+  // Its last run failed, and Domestique is still trying: nothing to fix yet.
+  retrying: { label: 'Retrying', variant: 'neutral', icon: 'rotate' },
+  paused: { label: 'Paused', variant: 'warning', icon: 'circle-pause' },
   owner: { label: 'Owner', variant: 'neutral', icon: 'key' },
   joined: { label: 'Joined', variant: 'success', icon: 'circle-check' },
   invited: { label: 'Invited', variant: 'neutral', icon: 'circle-dashed' },
-  no_access: { label: 'No access', variant: 'warning', icon: 'ban' },
+  no_access: { label: 'No access', variant: 'neutral', icon: 'ban' },
 };
 
-/** A row's status, as an icon and a word (never color alone). */
+/**
+ * A row's status, as an icon and a word (never color alone). Problems are
+ * solid and the rest are pale: the pale fills are too alike to tell apart.
+ */
 export function StatusBadge({ status }: { status: Status }) {
   const { label, variant, icon } = STATUS[status];
+  const appearance = variant === 'danger' || variant === 'warning' ? 'accent' : 'filled-outlined';
   return (
-    <wa-badge suppressHydrationWarning variant={variant} appearance="filled-outlined" pill className="text-sm">
+    <wa-badge suppressHydrationWarning variant={variant} appearance={appearance} pill className="text-sm">
       {icon ? <Icon name={icon} slot="start" /> : <wa-spinner suppressHydrationWarning slot="start"></wa-spinner>}
       {label}
     </wa-badge>

@@ -32,6 +32,13 @@ const analysis: SavedRoutine = {
 };
 const morning: SavedRoutine = { ...analysis, id: 'r2', name: 'Morning check-in', trigger: 'whoop_recovery', sports: [] };
 
+/** The opening tag of the `<wa-badge>` with this label. */
+function badge(html: string, label: string): string {
+  const match = [...html.matchAll(/<wa-badge[^>]*>.*?<\/wa-badge>/g)].find((m) => m[0].replace(/<[^>]+>/g, '') === label);
+  if (!match) throw new Error(`No ${label} badge`);
+  return match[0].slice(0, match[0].indexOf('>') + 1);
+}
+
 /** The opening tag of the `<wa-button>` with this label. */
 function button(html: string, label: string): string {
   const match = [...html.matchAll(/<wa-button[^>]*>.*?<\/wa-button>/g)].find((m) => m[0].replace(/<[^>]+>/g, '') === label);
@@ -110,13 +117,30 @@ describe('RoutineList', () => {
     const html = render({ runs });
     expect(html).toContain(': you uploaded it during quiet hours.');
     expect(html).toContain(': Whoop scored your recovery during quiet hours.');
+    expect(badge(html, 'Active')).toContain('variant="success"');
     expect(html).not.toContain('Needs attention');
+  });
+
+  it('flags a failed run only once Domestique stops retrying it', () => {
+    const failed = (retryUntil: string) =>
+      render({ routines: [analysis], runs: new Map<string, RoutineRun>([['r1', { activityId: 'i100', at: '2026-12-11T14:00:00Z', outcome: 'failed', status: 500, retryUntil }]]) });
+    const retrying = failed(new Date(Date.now() + 3_600_000).toISOString());
+    expect(badge(retrying, 'Retrying')).toContain('variant="neutral" appearance="filled-outlined"');
+    expect(retrying).toContain('Domestique keeps trying until');
+    const gaveUp = failed('2026-12-11T15:00:00Z');
+    expect(badge(gaveUp, 'Needs attention')).toContain('variant="warning"');
+    expect(gaveUp).toContain('so Domestique stopped trying.');
+  });
+
+  it("warns about a task whose trigger the server no longer has", () => {
+    const html = render({ routines: [analysis], unavailable: { ...ALL, activity_uploaded: 'Not available on this server.' } });
+    expect(badge(html, 'Not available')).toContain('variant="warning"');
   });
 
   it('flags a rejected task and makes Edit the button to press', () => {
     const runs = new Map<string, RoutineRun>([['r1', { activityId: 'i100', at: '2026-12-11T14:00:00Z', outcome: 'rejected', status: 401 }]]);
     const html = render({ runs });
-    expect(html).toContain('Needs attention');
+    expect(badge(html, 'Not working')).toContain('variant="danger" appearance="accent"');
     expect(html).toContain('the task rejected its token. Paste a new token under Edit.');
     expect(button(html, 'Edit')).toContain('variant="brand"');
     expect(button(html, 'Run now')).toContain('variant="neutral"');
@@ -126,7 +150,7 @@ describe('RoutineList', () => {
 
   it("flags a task whose token can't be read and makes Edit the button to press", () => {
     const html = render({ routines: [{ ...analysis, token: '', tokenUnreadable: true }] });
-    expect(html).toContain('Needs attention');
+    expect(badge(html, 'Not working')).toContain('variant="danger"');
     expect(html).toContain("Domestique can't read the saved token, so this task won't run. Paste the token again under Edit.");
     expect(button(html, 'Edit')).toContain('variant="brand"');
   });
@@ -155,10 +179,10 @@ describe('RoutineList', () => {
   it("marks a paused task, says it won't run, and makes Resume the button to press", () => {
     const runs = new Map<string, RoutineRun>([['r1', { activityId: 'i100', at: '2026-12-11T14:00:00Z', outcome: 'rejected', status: 401 }]]);
     const html = render({ routines: [{ ...analysis, paused: true }], runs, whoopLinked: false });
-    expect(html).toContain('Paused');
+    expect(badge(html, 'Paused')).toContain('variant="warning" appearance="accent"');
     expect(html).toContain("It won't run until you resume it.");
     // Being paused outranks the problems it would have if it ran.
-    expect(html).not.toContain('Needs attention');
+    expect(html).not.toContain('Not working');
     expect(button(html, 'Resume')).toContain('variant="brand"');
     expect(button(html, 'Edit')).toContain('variant="neutral"');
     expect(html).not.toContain('>Pause<');

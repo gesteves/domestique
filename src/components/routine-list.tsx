@@ -93,6 +93,11 @@ function rejectionReason(status: number | undefined): string {
   return `the task refused it${status ? ` (HTTP ${status})` : ''}. Check it under Edit.`;
 }
 
+/** Whether a run failed and Domestique is still trying it. */
+function isRetrying(run: RoutineRun, now: number): boolean {
+  return run.outcome === 'failed' && !!run.retryUntil && Date.parse(run.retryUntil) > now;
+}
+
 /** The latest run, in words. */
 function LastRun({ trigger, run, now }: { trigger: RoutineTrigger; run: RoutineRun | undefined; now: number }) {
   if (!run) return <p>{WAITING[trigger]}</p>;
@@ -111,10 +116,10 @@ function LastRun({ trigger, run, now }: { trigger: RoutineTrigger; run: RoutineR
         </p>
       );
     case 'failed':
-      return run.retryUntil && Date.parse(run.retryUntil) > now ? (
+      return isRetrying(run, now) ? (
         <p>
           Didn't start for <Subject run={run} />
-          {httpStatus}. Domestique keeps trying until <LocalDate iso={run.retryUntil} time />.
+          {httpStatus}. Domestique keeps trying until <LocalDate iso={run.retryUntil!} time />.
         </p>
       ) : (
         <p>
@@ -159,6 +164,7 @@ function RoutineRow({
   timezoneNote: ReactNode;
 }) {
   const isWhoop = routine.trigger !== 'activity_uploaded';
+  const now = Date.now();
   let status: Status = 'active';
   let problem: ReactNode = null;
   if (routine.paused) {
@@ -168,23 +174,25 @@ function RoutineRow({
     status = 'attention';
     problem = <p>Claude added this task. To finish setting it up, add its trigger URL and token under Edit.</p>;
   } else if (routine.tokenUnreadable) {
-    status = 'attention';
+    status = 'broken';
     problem = <p>Domestique can't read the saved token, so this task won't run. Paste the token again under Edit.</p>;
   } else if (isWhoop && !whoopLinked) {
     status = 'attention';
     problem = <p>This task needs Whoop. Connect it under Services.</p>;
   } else if (unavailable[routine.trigger]) {
-    status = 'unavailable';
+    status = 'stranded';
     problem = <p>This task's trigger isn't available on this server anymore, so it won't run.</p>;
-  } else if (run?.outcome === 'rejected' || run?.outcome === 'failed') {
-    status = 'attention';
+  } else if (run?.outcome === 'rejected') {
+    status = 'broken';
+  } else if (run?.outcome === 'failed') {
+    status = isRetrying(run, now) ? 'retrying' : 'attention';
   }
   const headingId = `task-${routine.id}`;
 
   return (
     <Row id={headingId} name={routine.name} status={status}>
       <p className="text-muted">{triggerSentence(routine, whoopLinked)}</p>
-      {problem ?? <LastRun trigger={routine.trigger} run={run} now={Date.now()} />}
+      {problem ?? <LastRun trigger={routine.trigger} run={run} now={now} />}
       <Actions>
         {!routine.needsSetup && (
           <FormDialog trigger={{ label: 'Run now', icon: 'play' }} label={`Run ${routine.name}`}>
