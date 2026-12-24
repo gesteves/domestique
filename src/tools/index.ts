@@ -14,7 +14,7 @@ import {
 } from '../clients/index.js';
 import { CurrentTools } from './current.js';
 import { COACH_NOTE_TYPES } from '../utils/coach-notes.js';
-import { CoachTools, type CreateCoachNoteInput, type GetCoachNotesInput, type PostCoachCommentInput } from './coach.js';
+import { COACH_RATINGS, CoachTools, type CreateCoachNoteInput, type GetCoachNotesInput, type PostCoachCommentInput } from './coach.js';
 import { SettingsTools, type CreateRoutineArgs, type SettingsToolsConfig, type UpdateRoutineArgs } from './settings.js';
 import { ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routine-fields.js';
 import { INTERVALS_SPORTS } from '../users/activity-types.js';
@@ -917,14 +917,17 @@ Options for other categories are refused. Only enter values the athlete gave. Pl
       register({
         name: 'post_coach_comment',
         title: 'Post Coach Comment',
-        description: `Posts your own coaching feedback on a completed activity (how it went against the plan, what it means for what's next) as a comment from the coach's Intervals.icu account, not the athlete's. Post without asking first; changing a workout still needs the athlete's yes. Never put words in the athlete's mouth: what they said about the session goes through add_activity_comment. If the coach has already commented on the activity, that comment comes back and nothing is posted; set \`post_another\` only to add something new to it, such as an answer to the athlete.`,
+        description: `Posts your own coaching feedback on a completed activity (how it went against the plan, what it means for what's next) as a comment from the coach's Intervals.icu account, not the athlete's. Post without asking first; changing a workout still needs the athlete's yes. Never put words in the athlete's mouth: what they said about the session goes through add_activity_comment. If the coach has already commented on the activity, that comment comes back and nothing is posted; set \`post_another\` only to add something new to it, such as an answer to the athlete. Pass \`rating\` with your first comment to rate how well the athlete performed; it shows as the coach's tick on their calendar. An activity that already has a rating keeps it, unless you set \`replace_rating\`.`,
         inputSchema: {
           activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID'),
           comment: z.string().max(MAX_TEXT).min(1).describe('Comment text, written to the athlete'),
           post_another: z.boolean().optional().describe('Post even though the coach has already commented on this activity'),
+          rating: z.enum(COACH_RATINGS).optional().describe('How well the athlete carried out the session, not how hard or fast it was. good: did what it asked, the usual rating for a session done as planned. amazing: rare, for an exceptional performance. seen: neutral, for a session with nothing to judge, or one cut short or changed for a good reason such as illness, heat or tiredness. poor: avoidable mistakes in execution, such as bad pacing or ignoring the targets; never for a bad day'),
+          replace_rating: z.boolean().optional().describe('Overwrite the rating the activity already has: only to correct it, or when the athlete asks'),
         },
         outputSchema: schemas.postCoachCommentOutputSchema,
-        annotations: CREATES_EXTERNAL,
+        // replace_rating overwrites; post_another adds a comment each time.
+        annotations: { ...MODIFIES_EXTERNAL, idempotentHint: false },
         handler: async (args: PostCoachCommentInput) => coachTools.postCoachComment(args),
       });
 

@@ -33,6 +33,9 @@ function fakeIntervals() {
     messages: [] as Array<{ id: number; athlete_id: string; name: string; content: string; created: string; type: string; deleted: string | null }>,
     coachKeyOwner: COACH,
     activityOwner: ATHLETE,
+    coachTick: null as number | null,
+    /** Status setting the coach's tick gets. */
+    refuseTick: 0,
     /** Status every request with the coach's key gets, except the ID lookup. */
     refuseCoach: 0,
     /** Status the coach's ID lookup gets. */
@@ -80,7 +83,13 @@ function fakeIntervals() {
       });
       return reply({ id });
     }
-    if (path.startsWith('/activity/')) return reply({ icu_athlete_id: state.activityOwner });
+    if (path.startsWith('/activity/')) {
+      if (method === 'PUT') {
+        if (state.refuseTick) return reply({ error: 'no' }, state.refuseTick);
+        state.coachTick = JSON.parse(String(init.body)).coach_tick;
+      }
+      return reply({ icu_athlete_id: state.activityOwner, coach_tick: state.coachTick });
+    }
     throw new Error(`Unexpected request: ${method} ${path}`);
   });
   return { state, fetch };
@@ -136,6 +145,38 @@ describe('CoachTools', () => {
     it("doesn't take the athlete's comment for the coach's", async () => {
       state.messages.push({ id: 1, athlete_id: ATHLETE, name: 'A', content: 'Felt good', created: '2026-12-22T00:00:00Z', type: 'TEXT', deleted: null });
       expect((await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' })).status).toBe('posted');
+    });
+
+    it.each([['amazing', 5, '5 - Amazing'], ['good', 4, '4 - Good'], ['seen', 3, '3 - Seen'], ['poor', 2, '2 - Poor']] as const)(
+      'rates an activity %s with the coach key',
+      async (rating, tick, label) => {
+        expect(await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice', rating })).toMatchObject({ status: 'posted', rating: label, rating_status: 'set' });
+        expect(writes().at(-1)).toMatchObject({ method: 'PUT', path: '/activity/i5', auth: COACH_AUTH, body: { coach_tick: tick } });
+      }
+    );
+
+    it('leaves the rating alone when none is passed', async () => {
+      expect(await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' })).not.toHaveProperty('rating_status');
+      expect(writes().map((r) => r.method)).toEqual(['POST']);
+    });
+
+    it('fills in a missing rating on a rerun, and replaces one only when told', async () => {
+      await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice' });
+      const again = { activity_id: 'i5', comment: 'Nice' };
+      expect(await tools.postCoachComment({ ...again, rating: 'good' })).toMatchObject({ status: 'already_existed', rating_status: 'set' });
+      expect(await tools.postCoachComment({ ...again, rating: 'poor' })).toMatchObject({ rating: '4 - Good', rating_status: 'already_existed' });
+      expect(state.coachTick).toBe(4);
+      expect(await tools.postCoachComment({ ...again, rating: 'poor', replace_rating: true })).toMatchObject({ rating: '2 - Poor', rating_status: 'set' });
+      expect(state.messages).toHaveLength(1);
+    });
+
+    it.each([403, 422])('keeps the comment when the rating gets a %i, and never rates as the athlete', async (status) => {
+      state.refuseTick = status;
+      const result = await tools.postCoachComment({ activity_id: 'i5', comment: 'Nice', rating: 'good' });
+      expect(result).toMatchObject({ status: 'posted', rating_status: 'failed' });
+      expect(result.rating).toBeUndefined();
+      expect(state.messages).toHaveLength(1);
+      expect(writes().every((r) => r.auth === COACH_AUTH)).toBe(true);
     });
 
     it("refuses another athlete's activity", async () => {
