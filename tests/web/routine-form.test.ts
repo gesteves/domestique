@@ -33,10 +33,10 @@ describe('readRoutineForm', () => {
   });
 
   it.each([
-    ['a missing time', { quietStart: '22:00', quietEnd: '' }, 'Pick when quiet hours start and end.'],
-    ['the same start and end', { quietStart: '07:00', quietEnd: '07:00' }, "Quiet hours can't start and end at the same time."],
-  ])('says what to fix for quiet hours with %s', (_label, times, message) => {
-    expect(readRoutineForm(form({ ...valid, ...times, quietHours: 'on' }))).toBe(message);
+    ['a missing time', { quietStart: '22:00', quietEnd: '' }, 'Pick when quiet hours start and end.', 'quietStart'],
+    ['the same start and end', { quietStart: '07:00', quietEnd: '07:00' }, "Quiet hours can't start and end at the same time.", 'quietEnd'],
+  ])('says what to fix for quiet hours with %s', (_label, times, message, field) => {
+    expect(readRoutineForm(form({ ...valid, ...times, quietHours: 'on' }))).toEqual({ error: message, field });
   });
 
   it('reads the Wait for Whoop Strain box, for upload tasks only', () => {
@@ -54,12 +54,12 @@ describe('readRoutineForm', () => {
   });
 
   it('refuses a token typed into the masked field, and one far too long', () => {
-    expect(readRoutineForm(form({ ...valid, token: `${SAVED_TOKEN_MASK}abc` }))).toMatch(/^That isn't a token\./);
-    expect(readRoutineForm(form({ ...valid, token: 'x'.repeat(1001) }))).toMatch(/^That isn't a token\./);
+    expect(readRoutineForm(form({ ...valid, token: `${SAVED_TOKEN_MASK}abc` }))).toEqual({ error: "That isn't a token. Clear the field, then paste the token from Claude Code.", field: 'token' });
+    expect(readRoutineForm(form({ ...valid, token: 'x'.repeat(1001) }))).toEqual({ error: "That isn't a token. Clear the field, then paste the token from Claude Code.", field: 'token' });
   });
 
   it('refuses a trigger URL far too long to be real', () => {
-    expect(readRoutineForm(form({ ...valid, url: `${URL_.replace('/fire', '')}/${'x'.repeat(500)}/fire` }))).toMatch(/^That isn't a trigger URL/);
+    expect(readRoutineForm(form({ ...valid, url: `${URL_.replace('/fire', '')}/${'x'.repeat(500)}/fire` }))).toMatchObject({ error: expect.stringMatching(/^That isn't a trigger URL/), field: 'url' });
   });
 
   it("doesn't need sports for a Whoop trigger, and drops unknown ones", () => {
@@ -70,13 +70,13 @@ describe('readRoutineForm', () => {
   });
 
   it.each([
-    ['no name', { name: '  ' }, 'Give the task a name.'],
-    ['a long name', { name: 'x'.repeat(61) }, 'Keep the name under 60 characters.'],
-    ['an unknown trigger', { trigger: 'WELLNESS_UPDATED' }, 'Choose what starts the task.'],
-    ['no sports for an upload task', { sports: [] }, 'Pick at least one sport.'],
-    ['another URL', { url: 'https://example.com/fire' }, "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code; it ends in /fire."],
-  ])('says what to fix for %s', (_label, overrides, message) => {
-    expect(readRoutineForm(form({ ...valid, ...overrides }))).toBe(message);
+    ['no name', { name: '  ' }, 'Give the task a name.', 'name'],
+    ['a long name', { name: 'x'.repeat(61) }, 'Keep the name under 60 characters.', 'name'],
+    ['an unknown trigger', { trigger: 'WELLNESS_UPDATED' }, 'Choose what starts the task.', 'trigger'],
+    ['no sports for an upload task', { sports: [] }, 'Pick at least one sport.', 'sports'],
+    ['another URL', { url: 'https://example.com/fire' }, "That isn't a trigger URL. Copy it from the task's API trigger in Claude Code. It ends in /fire.", 'url'],
+  ])('says what to fix for %s', (_label, overrides, message, field) => {
+    expect(readRoutineForm(form({ ...valid, ...overrides }))).toEqual({ error: message, field });
   });
 });
 
@@ -93,10 +93,10 @@ describe('validateRoutineFields', () => {
     });
     // Only upload tasks wait for Whoop.
     expect(validateRoutineFields({ name: 'Check-in', trigger: 'whoop_recovery', sports: [], waitForWhoop: true, quietHours: null })).toMatchObject({ waitForWhoop: false });
-    expect(validateRoutineFields({ name: ' ', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: false, quietHours: null })).toBe('Give the task a name.');
-    expect(validateRoutineFields({ name: 'X', trigger: 'activity_uploaded', sports: ['Nope'], waitForWhoop: false, quietHours: null })).toBe('Pick at least one sport.');
+    expect(validateRoutineFields({ name: ' ', trigger: 'activity_uploaded', sports: ['Ride'], waitForWhoop: false, quietHours: null })).toEqual({ error: 'Give the task a name.', field: 'name' });
+    expect(validateRoutineFields({ name: 'X', trigger: 'activity_uploaded', sports: ['Nope'], waitForWhoop: false, quietHours: null })).toEqual({ error: 'Pick at least one sport.', field: 'sports' });
     expect(
       validateRoutineFields({ name: 'X', trigger: 'whoop_recovery', sports: [], waitForWhoop: false, quietHours: { start: '22:00', end: '7:00' } })
-    ).toBe('Pick when quiet hours start and end.');
+    ).toEqual({ error: 'Pick when quiet hours start and end.', field: 'quietStart' });
   });
 });

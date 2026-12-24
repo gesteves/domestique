@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import type { IconName } from './icons.js';
-import { SignOutButton } from './sign-out-button.js';
 
 /** A Font Awesome icon (components/icons.ts). Decorative unless it has a `label`. */
 export function Icon({ name, label, slot, className }: { name: IconName; label?: string; slot?: string; className?: string }) {
@@ -67,33 +66,6 @@ export function Button({
   );
 }
 
-/** The site header: the wordmark, and for a signed-in athlete, their pages and sign-out. */
-export function Nav({ current, signedIn, isOwner }: { current?: 'settings' | 'admin'; signedIn?: boolean; isOwner?: boolean }) {
-  const link = (href: string, label: string, page: 'settings' | 'admin') => (
-    <a
-      href={href}
-      aria-current={current === page ? 'page' : undefined}
-      className="rounded-sm py-2 text-muted hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink"
-    >
-      {label}
-    </a>
-  );
-  return (
-    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-6">
-      <a href="/" className="text-xl font-black tracking-tight font-stretch-expanded">
-        Domestique
-      </a>
-      {signedIn && (
-        <nav aria-label="Account" className="flex items-center gap-5 text-[0.9375rem]">
-          {link('/settings', 'Settings', 'settings')}
-          {isOwner && link('/admin', 'Athletes', 'admin')}
-          <SignOutButton />
-        </nav>
-      )}
-    </header>
-  );
-}
-
 /** A page's title and an optional line about it. */
 export function PageHeading({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
@@ -119,21 +91,37 @@ export function Section({ id, title, description, children }: { id: string; titl
   );
 }
 
-export type Status = 'connected' | 'active' | 'paused' | 'off' | 'attention' | 'unverified' | 'invalid' | 'unavailable' | 'checking';
+export type Status =
+  | 'connected'
+  | 'off'
+  | 'attention'
+  | 'unchecked'
+  | 'unavailable'
+  | 'checking'
+  | 'active'
+  | 'paused'
+  | 'owner'
+  | 'joined'
+  | 'invited'
+  | 'no_access';
 
-const STATUS: Record<Status, { label: string; variant: 'success' | 'warning' | 'danger' | 'neutral'; icon?: IconName }> = {
+const STATUS: Record<Status, { label: string; variant: 'success' | 'warning' | 'neutral'; icon?: IconName }> = {
   connected: { label: 'Connected', variant: 'success', icon: 'circle-check' },
-  active: { label: 'Active', variant: 'success', icon: 'circle-check' },
-  paused: { label: 'Paused', variant: 'neutral', icon: 'circle-pause' },
   off: { label: 'Not connected', variant: 'neutral', icon: 'circle-dashed' },
   attention: { label: 'Needs attention', variant: 'warning', icon: 'triangle-exclamation' },
-  unverified: { label: 'Unverified', variant: 'warning', icon: 'triangle-exclamation' },
-  invalid: { label: 'Invalid', variant: 'danger', icon: 'circle-xmark' },
+  // Set up, but the service didn't answer: nothing for the athlete to fix.
+  unchecked: { label: "Couldn't check", variant: 'neutral', icon: 'circle-info' },
   unavailable: { label: 'Not available', variant: 'neutral', icon: 'ban' },
   checking: { label: 'Checking…', variant: 'neutral' },
+  active: { label: 'Active', variant: 'success', icon: 'circle-check' },
+  paused: { label: 'Paused', variant: 'neutral', icon: 'circle-pause' },
+  owner: { label: 'Owner', variant: 'neutral', icon: 'key' },
+  joined: { label: 'Joined', variant: 'success', icon: 'circle-check' },
+  invited: { label: 'Invited', variant: 'neutral', icon: 'circle-dashed' },
+  no_access: { label: 'No access', variant: 'warning', icon: 'ban' },
 };
 
-/** A service's or task's status, as an icon and a word (never color alone). */
+/** A row's status, as an icon and a word (never color alone). */
 export function StatusBadge({ status }: { status: Status }) {
   const { label, variant, icon } = STATUS[status];
   return (
@@ -144,8 +132,8 @@ export function StatusBadge({ status }: { status: Status }) {
   );
 }
 
-/** Rows in one card, divided by rules: services, tasks, connected apps. */
-export function ServiceList({ children }: { children: ReactNode }) {
+/** Rows in one card, divided by rules: apps, services, tasks, athletes. */
+export function RowList({ children }: { children: ReactNode }) {
   return (
     <wa-card suppressHydrationWarning className="block [--spacing:0]">
       <div className="divide-y divide-line">{children}</div>
@@ -153,34 +141,23 @@ export function ServiceList({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * One service or task: its name and status, what's set up, and what can be
- * done. With `href`, the name links to its own page.
- */
-export function ServiceRow({
+/** One app, service, task or athlete: its name and status, what's set up, and what can be done. */
+export function Row({
   id,
   name,
   status,
-  href,
   children,
 }: {
   id: string;
   name: string;
   status: Status;
-  href?: string;
   children?: ReactNode;
 }) {
   return (
     <div role="group" aria-labelledby={id} className="px-5 py-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 id={id} className="text-lg font-bold">
-          {href ? (
-            <a href={href} className="hover:underline">
-              {name}
-            </a>
-          ) : (
-            name
-          )}
+          {name}
         </h3>
         <StatusBadge status={status} />
       </div>
@@ -189,9 +166,9 @@ export function ServiceRow({
   );
 }
 
-/** A row of buttons. */
+/** A row of buttons. One that starts with a plain button lines its label up with the text above. */
 export function Actions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-2 pt-1">{children}</div>;
+  return <div className="flex flex-wrap items-center gap-2 pt-1 [&>wa-button[appearance=plain]:first-child]:-ms-4">{children}</div>;
 }
 
 type Tone = 'warn' | 'error' | 'info';

@@ -173,7 +173,7 @@ export class SettingsTools {
       waitForWhoop: args.wait_for_whoop ?? true,
       quietHours: args.quiet_hours ?? null,
     });
-    if (typeof fields === 'string') throw new ToolInputError(fields);
+    if ('error' in fields) throw new ToolInputError(fields.error);
     const routine = this.saved(await this.config.routines.save(null, fields), null);
     const setupUrl = this.routineUrl(routine.id);
     return {
@@ -195,7 +195,7 @@ export class SettingsTools {
       waitForWhoop: args.wait_for_whoop ?? (before.trigger === 'activity_uploaded' ? before.waitForWhoop : true),
       quietHours: args.quiet_hours === undefined ? before.quietHours : args.quiet_hours,
     });
-    if (typeof fields === 'string') throw new ToolInputError(fields);
+    if ('error' in fields) throw new ToolInputError(fields.error);
     this.saved(await this.config.routines.save(args.id, fields), args.id);
     return { routine: await this.overview(args.id) };
   }

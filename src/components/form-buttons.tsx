@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type SyntheticEvent } from 'react';
+import { useActionState, type SyntheticEvent } from 'react';
 import type { IconName } from './icons.js';
 import { Button } from './ui.js';
 import { toast, useCloseDialog } from './wa.js';
@@ -52,17 +52,20 @@ export function keepInput(event: SyntheticEvent): void {
 }
 
 /**
- * Once a form's action has worked (`done` turns true for a new state), says
- * so in a toast and closes the dialog it's in.
+ * `useActionState` for a form that says it worked in a toast and closes the
+ * dialog it's in. `done` gives the message for a state that worked, or null.
+ * It runs as soon as the action answers, not in an effect: the refreshed page
+ * can replace the form (Connect becomes a connected row) before one would run.
  */
-export function useDone(state: object, done: boolean, message: string | (() => string)) {
+export function useFormAction<State>(action: (state: Awaited<State>, form: FormData) => Promise<State>, initial: Awaited<State>, done: (state: State) => string | null) {
   const close = useCloseDialog();
-  const seen = useRef(state);
-  useEffect(() => {
-    if (state === seen.current) return;
-    seen.current = state;
-    if (!done) return;
-    toast(typeof message === 'function' ? message() : message);
-    close?.();
-  }, [state, done, message, close]);
+  return useActionState<State, FormData>(async (previous, form) => {
+    const next = await action(previous, form);
+    const message = done(next);
+    if (message !== null) {
+      toast(message);
+      close?.();
+    }
+    return next;
+  }, initial);
 }

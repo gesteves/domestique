@@ -1,13 +1,14 @@
 'use client';
 
-import { Fragment, useActionState, useEffect, useId, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation.js';
 import { runRoutine, saveRoutine, type RunRoutineFormState, type SettingsFormState } from '../web/settings-actions.js';
 import { DEFAULT_ROUTINE_SPORTS, ROUTINE_TRIGGERS, type RoutineTrigger } from '../users/routine-fields.js';
 import type { QuietHours } from '../users/quiet-hours.js';
 import { SPORT_GROUPS } from '../users/activity-types.js';
 import { MAX_NAME_LENGTH, SAVED_TOKEN_MASK } from '../web/routine-form.js';
-import { FormButtons, keepInput, useDone } from './form-buttons.js';
+import { FormError, useFieldErrors } from './form-errors.js';
+import { FormButtons, keepInput, useFormAction } from './form-buttons.js';
 import { SignInButton } from './sign-in-button.js';
 import { Notice } from './ui.js';
 import { useWaEvents } from './wa.js';
@@ -16,7 +17,7 @@ import { useWaEvents } from './wa.js';
 const TRIGGERS: Record<RoutineTrigger, { label: string; hint: string }> = {
   activity_uploaded: {
     label: 'You upload an activity to Intervals.icu',
-    hint: 'Once per activity, for activities from the last 2 days.',
+    hint: 'Once per activity from the last 2 days.',
   },
   whoop_recovery: {
     label: 'Whoop scores your recovery',
@@ -30,6 +31,19 @@ const TRIGGERS: Record<RoutineTrigger, { label: string; hint: string }> = {
 
 /** What a new task's quiet hours start at: overnight. */
 const DEFAULT_QUIET_HOURS: QuietHours = { start: '22:00', end: '07:00' };
+
+/** Where athletes find their tasks, and each one's API trigger, in Claude Code. */
+const CLAUDE_CODE_TASKS = 'https://claude.ai/code/routines';
+
+/** A titled part of the task form. */
+function FormPart({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className="space-y-5 border-t border-line pt-5">
+      <legend className="float-left w-full text-lg font-bold">{title}</legend>
+      <div className="clear-both space-y-5">{children}</div>
+    </fieldset>
+  );
+}
 
 /** A task as the edit form shows it: everything but the token. */
 export interface RoutineFormValues {
@@ -74,9 +88,8 @@ export function RoutineForm({
   /** Where to go once it's saved, when the form isn't in a dialog. */
   returnTo?: string;
 }) {
-  const [state, action, pending] = useActionState(saveRoutine, INITIAL);
+  const [state, action, pending] = useFormAction(saveRoutine, INITIAL, (s) => (s.saved ? (routine ? 'Task updated.' : 'Task added.') : null));
   const router = useRouter();
-  useDone(state, state.saved, routine ? 'Task updated.' : 'Task added.');
   useEffect(() => {
     if (state.saved && returnTo) router.push(returnTo);
   }, [state, returnTo, router]);
@@ -92,6 +105,7 @@ export function RoutineForm({
   });
   const quietHours = routine?.quietHours ?? DEFAULT_QUIET_HOURS;
   const formId = useId();
+  const field = useFieldErrors(state, formId);
   const sports = routine?.trigger === 'activity_uploaded' ? routine.sports : DEFAULT_ROUTINE_SPORTS;
   // New upload tasks wait, as they always did, for athletes with Whoop.
   const waitForWhoop = routine?.trigger === 'activity_uploaded' ? routine.waitForWhoop : whoopLinked;
@@ -100,12 +114,12 @@ export function RoutineForm({
     <>
       <form id={formId} action={action} onReset={keepInput} className="space-y-6">
         {routine && <input type="hidden" name="routineId" value={routine.id} />}
-        {state.error && <Notice tone="error">{state.error}</Notice>}
+        <FormError state={state} />
 
         <wa-input
           suppressHydrationWarning
           label="Name"
-          hint="Just for you, so you can tell your tasks apart."
+          {...field('name', 'Only you see it.')}
           name="name"
           required
           maxlength={MAX_NAME_LENGTH}
@@ -114,106 +128,124 @@ export function RoutineForm({
           placeholder="Workout analysis"
         ></wa-input>
 
-        <wa-radio-group suppressHydrationWarning ref={triggers} label="Runs when" name="trigger" value={trigger} required>
-          {ROUTINE_TRIGGERS.map((t) => {
-            const reason = t === routine?.trigger ? null : unavailable[t];
-            return (
-              <wa-radio suppressHydrationWarning key={t} value={t} disabled={Boolean(reason)} className="py-1">
-                <span className="font-semibold">{TRIGGERS[t].label}</span>
-                <span className="mt-0.5 block text-sm text-muted">{reason ?? TRIGGERS[t].hint}</span>
-              </wa-radio>
-            );
-          })}
-        </wa-radio-group>
+        <FormPart title="When it runs">
+          <wa-radio-group suppressHydrationWarning ref={triggers} label="Run when" {...field('trigger')} name="trigger" value={trigger} required>
+            {ROUTINE_TRIGGERS.map((t) => {
+              const reason = t === routine?.trigger ? null : unavailable[t];
+              return (
+                <wa-radio suppressHydrationWarning key={t} value={t} disabled={Boolean(reason)} className="py-1">
+                  <span className="font-semibold">{TRIGGERS[t].label}</span>
+                  <span className="mt-0.5 block text-sm text-muted">{reason ?? TRIGGERS[t].hint}</span>
+                </wa-radio>
+              );
+            })}
+          </wa-radio-group>
 
-        {trigger === 'activity_uploaded' && (
-          <>
-            <wa-combobox
-              suppressHydrationWarning
-              label="Sports"
-              hint="Type to find a sport. Each kind of ride or run is its own sport, like Virtual ride or Trail run."
-              name="sports"
-              multiple
-              with-clear
-              max-options-visible={4}
-              placeholder="Pick one or more"
-              className="[--tag-max-size:20ch]"
-              required
-            >
-              {SPORT_GROUPS.map((group, i) => (
-                <Fragment key={group.name}>
-                  {i > 0 && <wa-divider suppressHydrationWarning></wa-divider>}
-                  <small className="block px-3 pt-1 pb-0.5 text-xs font-semibold text-muted">{group.name}</small>
-                  {group.sports.map((s) => (
-                    <wa-option suppressHydrationWarning key={s.type} value={s.type} selected={sports.includes(s.type)}>
-                      {s.label}
-                    </wa-option>
-                  ))}
-                </Fragment>
-              ))}
-            </wa-combobox>
+          {trigger === 'activity_uploaded' && (
+            <>
+              <wa-combobox
+                suppressHydrationWarning
+                label="Sports"
+                {...field('sports', 'Virtual rides, trail runs and the like are separate sports.')}
+                name="sports"
+                multiple
+                with-clear
+                max-options-visible={4}
+                placeholder="Pick one or more"
+                className="[--tag-max-size:20ch]"
+                required
+              >
+                {SPORT_GROUPS.map((group, i) => (
+                  <Fragment key={group.name}>
+                    {i > 0 && <wa-divider suppressHydrationWarning></wa-divider>}
+                    <small className="block px-3 pt-1 pb-0.5 text-xs font-semibold text-muted">{group.name}</small>
+                    {group.sports.map((s) => (
+                      <wa-option suppressHydrationWarning key={s.type} value={s.type} selected={sports.includes(s.type)}>
+                        {s.label}
+                      </wa-option>
+                    ))}
+                  </Fragment>
+                ))}
+              </wa-combobox>
+              <wa-checkbox
+                suppressHydrationWarning
+                name="waitForWhoop"
+                checked={waitForWhoop}
+                disabled={!whoopLinked}
+                // The hint lines up with the label, as the radios' hints do: past the
+                // box (1.25em) and its gap (0.5em), in the control's 1rem.
+                className="[&::part(hint)]:ps-[1.75rem]"
+                hint={whoopLinked ? "Runs once Whoop scores the workout, or after an hour if it doesn't." : 'Connect Whoop first.'}
+              >
+                Wait for Whoop Strain
+              </wa-checkbox>
+              {/* A disabled box sends nothing, so keep the saved choice for when Whoop is back. */}
+              {!whoopLinked && waitForWhoop && <input type="hidden" name="waitForWhoop" value="on" />}
+            </>
+          )}
+
+          <div className="space-y-4">
             <wa-checkbox
               suppressHydrationWarning
-              name="waitForWhoop"
-              checked={waitForWhoop}
-              disabled={!whoopLinked}
-              // The hint lines up with the label, as the radios' hints do: past the
-              // box (1.25em) and its gap (0.5em), in the control's 1rem.
+              ref={quietBox}
+              name="quietHours"
+              checked={quiet}
               className="[&::part(hint)]:ps-[1.75rem]"
-              hint={whoopLinked ? "Runs once Whoop scores the workout, or after an hour if it doesn't." : 'Connect Whoop first.'}
+              hint="Hours when the task won't run."
             >
-              Wait for Whoop Strain
+              Set quiet hours
             </wa-checkbox>
-            {/* A disabled box sends nothing, so keep the saved choice for when Whoop is back. */}
-            {!whoopLinked && waitForWhoop && <input type="hidden" name="waitForWhoop" value="on" />}
-          </>
-        )}
-
-        <div className="space-y-4">
-          <wa-checkbox
-            suppressHydrationWarning
-            ref={quietBox}
-            name="quietHours"
-            checked={quiet}
-            className="[&::part(hint)]:ps-[1.75rem]"
-            hint="Hours when the task won't run."
-          >
-            Set quiet hours
-          </wa-checkbox>
-          {quiet && (
-            // Indented under the box, like its hint.
-            <div className="space-y-2 ps-[1.75rem]">
-              <div className="grid grid-cols-2 gap-4">
-                <wa-time-input suppressHydrationWarning label="From" name="quietStart" required value={quietHours.start}></wa-time-input>
-                <wa-time-input suppressHydrationWarning label="Until" name="quietEnd" required value={quietHours.end}></wa-time-input>
+            {quiet && (
+              // Indented under the box, like its hint.
+              <div className="space-y-2 ps-[1.75rem]">
+                <div className="grid grid-cols-2 gap-4">
+                  <wa-time-input suppressHydrationWarning label="From" {...field('quietStart')} name="quietStart" required value={quietHours.start}></wa-time-input>
+                  <wa-time-input suppressHydrationWarning label="Until" {...field('quietEnd')} name="quietEnd" required value={quietHours.end}></wa-time-input>
+                </div>
+                <p className="text-sm text-muted">{timezoneNote}</p>
               </div>
-              <p className="text-sm text-muted">{timezoneNote}</p>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        </FormPart>
 
-        <wa-input
-          suppressHydrationWarning
-          label="Trigger URL"
-          hint="From the task's API trigger in Claude Code. It ends in /fire."
-          name="url"
-          type="url"
-          required
-          autocomplete="off"
-          spellcheck={false}
-          value={routine?.url ?? ''}
-          placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire"
-        ></wa-input>
-        <wa-input
-          suppressHydrationWarning
-          label="Token"
-          hint={tokenSaved ? 'Saved. To replace it, clear the field and paste the new token.' : "The trigger's token. It's stored encrypted."}
-          name="token"
-          type="password"
-          required={!tokenSaved}
-          autocomplete="off"
-          value={tokenSaved ? SAVED_TOKEN_MASK : ''}
-        ></wa-input>
+        <FormPart title="Claude Code connection">
+          <div className="text-[0.9375rem] leading-relaxed text-muted">
+            <p>To get the URL and token:</p>
+            <ol className="mt-1 list-decimal space-y-1 pl-5">
+              <li>
+                Edit the task in{' '}
+                <a href={CLAUDE_CODE_TASKS} target="_blank" rel="noreferrer" className="underline">
+                  Claude Code
+                </a>
+                , and add an API trigger to it.
+              </li>
+              <li>Copy the fire URL.</li>
+              <li>Generate a token and copy it. Claude Code shows it only once.</li>
+            </ol>
+          </div>
+          <wa-input
+            suppressHydrationWarning
+            label="Trigger URL"
+            {...field('url', 'It ends in /fire.')}
+            name="url"
+            type="url"
+            required
+            autocomplete="off"
+            spellcheck={false}
+            value={routine?.url ?? ''}
+            placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire"
+          ></wa-input>
+          <wa-input
+            suppressHydrationWarning
+            label="Token"
+            {...field('token', tokenSaved ? 'Saved. To replace it, clear the field and paste the new one.' : "It's stored encrypted.")}
+            name="token"
+            type="password"
+            required={!tokenSaved}
+            autocomplete="off"
+            value={tokenSaved ? SAVED_TOKEN_MASK : ''}
+          ></wa-input>
+        </FormPart>
       </form>
       <FormButtons formId={formId} label={routine ? 'Save changes' : 'Add task'} pending={pending} />
     </>
@@ -222,31 +254,29 @@ export function RoutineForm({
 
 /** Start a task now, even if it already ran for that activity or day, to try out changes. */
 export function RunRoutineForm({ routineId, trigger }: { routineId: string; trigger: RoutineTrigger }) {
-  const [state, action, pending] = useActionState<RunRoutineFormState, FormData>(runRoutine, {
-    error: null,
-    needsPermission: false,
-    started: null,
-  });
-  const started = state.started;
-  useDone(state, started !== null, () =>
-    started === null
-      ? ''
-      : 'activityId' in started
+  const [state, action, pending] = useFormAction<RunRoutineFormState>(
+    runRoutine,
+    { error: null, needsPermission: false, started: null },
+    ({ started }) => {
+      if (started === null) return null;
+      return 'activityId' in started
         ? `Task started for ${started.latest ? 'your latest activity, ' : 'activity '}${started.activityId}.`
-        : `Task started for ${dayText(started.date)}.`,
+        : `Task started for ${dayText(started.date)}.`;
+    }
   );
   const formId = useId();
+  const field = useFieldErrors(state, formId);
   const intro =
     trigger === 'activity_uploaded'
-      ? 'Run this task on any activity, even one it already ran for, to try out changes.'
-      : `Run this task for ${trigger === 'whoop_recovery' ? 'your latest recovery' : 'your latest sleep'}, even if it already ran for it, to try out changes.`;
+      ? 'Try the task on any activity, even one it already ran for.'
+      : `Try the task on your latest ${trigger === 'whoop_recovery' ? 'recovery' : 'sleep'}, even if it already ran for it.`;
 
   return (
     <>
       <form id={formId} action={action} onReset={keepInput} className="space-y-5">
         <input type="hidden" name="routineId" value={routineId} />
         <p className="text-muted">{intro}</p>
-        {state.error && (
+        {state.error && !state.field && (
           <Notice tone="error">
             <span className="block">{state.error}</span>
             {state.needsPermission && (
@@ -260,7 +290,7 @@ export function RunRoutineForm({ routineId, trigger }: { routineId: string; trig
           <wa-input
             suppressHydrationWarning
             label="Activity ID (optional)"
-            hint="An ID like i12345678, or the activity's Intervals.icu link. Leave blank for your latest activity."
+            {...field('activityId', 'An ID or an Intervals.icu link. Leave blank for your latest activity.')}
             name="activityId"
             autocomplete="off"
             spellcheck={false}

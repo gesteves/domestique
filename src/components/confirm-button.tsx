@@ -75,7 +75,7 @@ function TriggeredDialog({
 }
 
 /**
- * A form in a dialog: Add task, Edit, Run now, Settings. The form closes
+ * A form in a dialog: Connect Garmin, Add task, Edit, Run now. The form closes
  * the dialog itself when it's done (useCloseDialog), and puts its submit
  * button in the dialog's footer.
  */
@@ -104,6 +104,7 @@ function ConfirmForm({
   detail,
   fields,
   done,
+  failure,
   close,
 }: {
   action: (form: FormData) => void | Promise<void>;
@@ -111,6 +112,7 @@ function ConfirmForm({
   detail?: ReactNode;
   fields: Record<string, string>;
   done?: string;
+  failure: string;
   close: () => void;
 }) {
   const id = useId();
@@ -133,7 +135,7 @@ function ConfirmForm({
           <input key={name} type="hidden" name={name} value={value} />
         ))}
         {detail && <p className="leading-relaxed text-muted">{detail}</p>}
-        {failed && <Notice tone="error">That didn't work. Try again, or reload the page.</Notice>}
+        {failed && <Notice tone="error">{failure}</Notice>}
       </form>
       <Button slot="footer" appearance="plain" onClick={close}>
         Cancel
@@ -157,8 +159,8 @@ export function ConfirmButton({
   detail,
   fields = {},
   done,
+  failure,
   icon,
-  appearance,
 }: {
   action: (form: FormData) => void | Promise<void>;
   /** The button that opens the dialog, e.g. "Disconnect". */
@@ -173,12 +175,14 @@ export function ConfirmButton({
   fields?: Record<string, string>;
   /** A toast once it's done, e.g. "Task deleted." */
   done?: string;
+  /** What to say when it fails, e.g. "Couldn't delete the task. Try again, or reload the page." */
+  failure: string;
   icon?: IconName;
-  appearance?: ButtonProps['appearance'];
 }) {
   return (
-    <TriggeredDialog trigger={{ label, icon, appearance }} label={question} lightDismiss>
-      {(close) => <ConfirmForm action={action} confirmLabel={confirmLabel} detail={detail} fields={fields} done={done} close={close} />}
+    // Plain, so it stays quieter than the row's other buttons.
+    <TriggeredDialog trigger={{ label, icon, appearance: 'plain' }} label={question} lightDismiss>
+      {(close) => <ConfirmForm action={action} confirmLabel={confirmLabel} detail={detail} fields={fields} done={done} failure={failure} close={close} />}
     </TriggeredDialog>
   );
 }
@@ -192,6 +196,7 @@ export function ActionButton({
   label,
   fields = {},
   done,
+  failure,
   icon,
   variant,
 }: {
@@ -201,6 +206,8 @@ export function ActionButton({
   fields?: Record<string, string>;
   /** A toast once it's done, e.g. "Task paused." */
   done?: string;
+  /** What to say when it fails. */
+  failure: string;
   icon?: IconName;
   variant?: ButtonProps['variant'];
 }) {
@@ -218,7 +225,7 @@ export function ActionButton({
             await action(form);
           } catch (error) {
             unstable_rethrow(error);
-            toast(`${label} didn't work. Try again, or reload the page.`, 'danger');
+            toast(failure, 'danger');
             return;
           }
           if (done) toast(done);

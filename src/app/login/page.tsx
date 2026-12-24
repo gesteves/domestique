@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation.js';
-import { Nav, Notice, PageHeading } from '../../components/ui.js';
+import { Notice, PageHeading } from '../../components/ui.js';
 import { SignInButton } from '../../components/sign-in-button.js';
 import { oauthClientName } from '../../web/oauth-client.js';
 import { signInErrorMessage, webServices } from '../../web/session.js';
@@ -25,26 +25,23 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const connecting = params.sig ? ((await oauthClientName(web, param(params.client_id))) ?? 'your app') : null;
 
   return (
-    <>
-      <Nav />
-      <main className="max-w-prose">
-        <PageHeading title={connecting ? `Sign in to connect ${connecting}` : 'Sign in to Domestique'}>
-          {connecting ? (
-            <p>Sign in with Intervals.icu, then allow {connecting} to use your training data.</p>
-          ) : (
-            <p>
-              Domestique lets Claude and ChatGPT use your training data from Intervals.icu, Whoop and TrainerRoad.
-              Sign-in is by invitation.
-            </p>
-          )}
-        </PageHeading>
-        {error && (
-          <div className="mb-6">
-            <Notice tone="error">{error}</Notice>
-          </div>
+    <main className="max-w-prose">
+      <PageHeading title={connecting ? `Sign in to connect ${connecting}` : 'Sign in to Domestique'}>
+        {connecting ? (
+          <p>Sign in with Intervals.icu, then allow {connecting} to use your training data.</p>
+        ) : (
+          <p>
+            Domestique lets Claude and ChatGPT use your training data from Intervals.icu, Whoop, TrainerRoad and
+            Garmin. Sign-in is by invitation.
+          </p>
         )}
-        <SignInButton callbackURL={next} />
-      </main>
-    </>
+      </PageHeading>
+      {error && (
+        <div className="mb-6">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
+      <SignInButton callbackURL={next} />
+    </main>
   );
 }

@@ -8,7 +8,7 @@ import { MAX_ROUTINES, type RoutineTrigger } from '../users/routines.js';
 import { RoutineManager, type TriggerProblem } from '../users/routine-manager.js';
 import { readRoutineForm } from './routine-form.js';
 import { isCalendarFeed } from './trainerroad-check.js';
-import { forgetGarminToken } from './garmin-check.js';
+import { checkGarmin, forgetGarminToken } from './garmin-check.js';
 import { redisScope } from '../users/directory.js';
 import { parseActivityId, runRoutineNow, type RoutineRunNow } from './routine-run.js';
 import { currentViewer, webServices } from './session.js';
@@ -17,6 +17,8 @@ import { addMissingWhoopFields } from './whoop-fields.js';
 
 export interface SettingsFormState {
   error: string | null;
+  /** The `name` of the field to fix, when the error is about one. */
+  field?: string;
   saved: boolean;
 }
 
@@ -51,7 +53,7 @@ async function checkCalendarLink(raw: string): Promise<{ url: string } | { error
 export async function saveTrainerRoadCalendar(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
   const link = await checkCalendarLink(String(form.get('calendarUrl') ?? ''));
-  if ('error' in link) return { saved: false, error: link.error };
+  if ('error' in link) return { saved: false, error: link.error, field: 'calendarUrl' };
   await web.settings.setTrainerRoadCalendarUrl(viewer.userId, link.url);
   changed(web, viewer.principal.key);
   return { saved: true, error: null };
@@ -66,7 +68,7 @@ export async function saveTrainerRoadSettings(_prev: SettingsFormState, form: Fo
   const raw = String(form.get('calendarUrl') ?? '').trim();
   if (raw) {
     const link = await checkCalendarLink(raw);
-    if ('error' in link) return { saved: false, error: link.error };
+    if ('error' in link) return { saved: false, error: link.error, field: 'calendarUrl' };
     await web.settings.setTrainerRoadCalendarUrl(viewer.userId, link.url);
   }
   await web.settings.setTrainerRoadSports(viewer.userId, sports);
@@ -81,12 +83,20 @@ export async function removeTrainerRoadCalendar(): Promise<void> {
   changed(web, viewer.principal.key);
 }
 
-/** Save the Garmin Connect personal API key. The settings page checks the saved key and shows its status. */
+/**
+ * Save the Garmin Connect personal API key, unless Garmin refuses it. When
+ * Garmin can't be reached, it's saved anyway: the settings page says it
+ * couldn't be checked.
+ */
 export async function saveGarminApiKey(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
   const key = String(form.get('apiKey') ?? '').trim();
   if (!key) {
-    return { saved: false, error: 'Paste your Garmin API key.' };
+    return { saved: false, error: 'Paste your Garmin API key.', field: 'apiKey' };
+  }
+  const check = await checkGarmin(key, redisScope(viewer.principal));
+  if (!check.ok && check.problem === 'rejected') {
+    return { saved: false, error: "Garmin didn't accept this key. Copy the whole key, or create a new one.", field: 'apiKey' };
   }
   await web.settings.setGarminApiKey(viewer.userId, key);
   await forgetGarminToken(redisScope(viewer.principal));
@@ -132,7 +142,7 @@ function triggerProblemText(problem: TriggerProblem): string {
 export async function saveRoutine(_prev: SettingsFormState, form: FormData): Promise<SettingsFormState> {
   const { web, viewer } = await requireViewer();
   const input = readRoutineForm(form);
-  if (typeof input === 'string') return { saved: false, error: input };
+  if ('error' in input) return { saved: false, ...input };
   const routineId = String(form.get('routineId') ?? '');
   const manager = routineManager(web, viewer.userId);
   const result = await manager.save(routineId || null, input);
@@ -145,16 +155,17 @@ export async function saveRoutine(_prev: SettingsFormState, form: FormData): Pro
     case 'limit':
       return { saved: false, error: `You can have up to ${MAX_ROUTINES} tasks. Delete one to add another.` };
     case 'no_token':
-      return { saved: false, error: "Add the trigger's token." };
+      return { saved: false, error: 'Paste the token.', field: 'token' };
     case 'token_needed': {
       const before = await manager.get(routineId);
       return {
         saved: false,
-        error: before?.tokenUnreadable ? "Domestique can't read the saved token. Paste the trigger's token again." : "Add the trigger's token.",
+        error: before?.tokenUnreadable ? "Domestique can't read the saved token. Paste it again." : 'Paste the token.',
+        field: 'token',
       };
     }
     case 'unavailable':
-      return { saved: false, error: triggerProblemText(result.problem) };
+      return { saved: false, error: triggerProblemText(result.problem), field: 'trigger' };
   }
 }
 
@@ -176,6 +187,8 @@ export async function deleteRoutine(form: FormData): Promise<void> {
 
 export interface RunRoutineFormState {
   error: string | null;
+  /** `activityId`, when the error is about the ID. */
+  field?: string;
   /** Intervals.icu refused the athlete's token: offer to reconnect. */
   needsPermission: boolean;
   /** What the task started for. */
@@ -232,6 +245,7 @@ export async function runRoutine(_prev: RunRoutineFormState, form: FormData): Pr
   if (input && !activityId) {
     return {
       error: "That isn't an activity ID. Enter one like i12345678, or leave it blank for your latest activity.",
+      field: 'activityId',
       needsPermission: false,
       started: null,
     };
@@ -250,7 +264,12 @@ export async function runRoutine(_prev: RunRoutineFormState, form: FormData): Pr
     return { error: null, needsPermission: false, started: { activityId: result.activityId, latest: !activityId } };
   }
   if (result.status === 'started_day') return { error: null, needsPermission: false, started: { date: result.date } };
-  return { error: runRoutineError(result, routine.trigger), needsPermission: result.status === 'no_access', started: null };
+  return {
+    error: runRoutineError(result, routine.trigger),
+    field: ['no_activities', 'not_found', 'strava'].includes(result.status) ? 'activityId' : undefined,
+    needsPermission: result.status === 'no_access',
+    started: null,
+  };
 }
 
 /** Revoke and forget the athlete's Whoop link. */

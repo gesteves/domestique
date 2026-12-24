@@ -68,15 +68,13 @@ describe('RoutineList', () => {
     expect(html).not.toContain('secret-token');
   });
 
-  it("links each task's name to its own page", () => {
-    const html = render();
-    expect(html).toContain('<a href="/settings/tasks/r1" class="hover:underline">Workout analysis</a>');
-    expect(html).toContain('<a href="/settings/tasks/r2" class="hover:underline">Morning check-in</a>');
+  it('edits a task in its dialog only, with no link to its own page', () => {
+    expect(render()).not.toContain('/settings/tasks/');
   });
 
   it('flags a task Claude added until it has its URL and token, and offers no Run now', () => {
     const html = render({ routines: [{ ...analysis, url: null, token: '', needsSetup: true }] });
-    expect(html).toContain('Claude added this task. Add its trigger URL and token under Edit to finish setting it up.');
+    expect(html).toContain('Claude added this task. To finish setting it up, add its trigger URL and token under Edit.');
     expect(html).toContain('Needs attention');
     expect(() => button(html, 'Run now')).toThrow('No Run now button');
     expect(button(html, 'Edit')).toContain('variant="brand"');
@@ -129,7 +127,7 @@ describe('RoutineList', () => {
   it("flags a task whose token can't be read and makes Edit the button to press", () => {
     const html = render({ routines: [{ ...analysis, token: '', tokenUnreadable: true }] });
     expect(html).toContain('Needs attention');
-    expect(html).toContain("Domestique can't read this task's saved token, so the task won't run. Paste a new token under Edit.");
+    expect(html).toContain("Domestique can't read the saved token, so this task won't run. Paste the token again under Edit.");
     expect(button(html, 'Edit')).toContain('variant="brand"');
   });
 
@@ -138,7 +136,7 @@ describe('RoutineList', () => {
     const dismissable = (label: string) => dialogs.find((d) => d.includes(`label="${label}"`))?.includes('light-dismiss');
     expect(dismissable('Delete Workout analysis?')).toBe(true);
     expect(dismissable('Edit Workout analysis')).toBe(false);
-    expect(dismissable('Add a task')).toBe(false);
+    expect(dismissable('Add task')).toBe(false);
   });
 
   it('offers to pause an active task', () => {
@@ -152,7 +150,7 @@ describe('RoutineList', () => {
     const runs = new Map<string, RoutineRun>([['r1', { activityId: 'i100', at: '2026-12-11T14:00:00Z', outcome: 'rejected', status: 401 }]]);
     const html = render({ routines: [{ ...analysis, paused: true }], runs, whoopLinked: false });
     expect(html).toContain('Paused');
-    expect(html).toContain("Paused. Domestique won't start it until you resume it.");
+    expect(html).toContain("It won't run until you resume it.");
     // Being paused outranks the problems it would have if it ran.
     expect(html).not.toContain('Needs attention');
     expect(button(html, 'Resume')).toContain('variant="brand"');
@@ -164,7 +162,7 @@ describe('RoutineList', () => {
 
   it('asks to connect Whoop for a Whoop task without it', () => {
     const html = render({ whoopLinked: false, unavailable: { ...ALL, whoop_recovery: 'Connect Whoop first.', whoop_sleep: 'Connect Whoop first.' } });
-    expect(html).toContain('Connect Whoop to run this task.');
+    expect(html).toContain('This task needs Whoop. Connect it under Services.');
   });
 
   it('invites a first task, with Add task as the main button', () => {
@@ -175,7 +173,7 @@ describe('RoutineList', () => {
 
   it('stops offering to add tasks at the limit', () => {
     const html = render({ routines: Array.from({ length: 10 }, (_, i) => ({ ...analysis, id: `r${i}` })) });
-    expect(html).toContain('You have 10 tasks, the most you can have.');
+    expect(html).toContain("You've reached the limit of 10 tasks.");
     expect(html).not.toContain('Add task');
   });
 

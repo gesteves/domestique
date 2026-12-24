@@ -3,6 +3,7 @@
 import { useActionState, useId, useState } from 'react';
 import { inviteAthlete, type InviteFormState } from '../web/admin-actions.js';
 import { FormButtons, keepInput } from './form-buttons.js';
+import { FormError, useFieldErrors } from './form-errors.js';
 import { Notice } from './ui.js';
 
 /** Form to invite an Intervals.icu athlete. */
@@ -18,10 +19,10 @@ export function InviteForm() {
     { error: null, invited: null }
   );
   const formId = useId();
+  const field = useFieldErrors(state, formId);
   return (
     <wa-card suppressHydrationWarning className="block">
       <div className="space-y-5">
-        {state.error && <Notice tone="error">{state.error}</Notice>}
         {state.invited && (
           // On the page, not in a toast: the link is to copy and send.
           <Notice tone="info">
@@ -33,7 +34,7 @@ export function InviteForm() {
           <wa-input
             suppressHydrationWarning
             label="Athlete ID"
-            hint="In their Intervals.icu settings. It starts with i."
+            {...field('athleteId', 'In their Intervals.icu settings. It starts with i.')}
             name="athleteId"
             required
             autocomplete="off"
@@ -42,7 +43,7 @@ export function InviteForm() {
           ></wa-input>
           <wa-input suppressHydrationWarning label="Note (optional)" hint="Only you see it." name="note" maxlength={200} autocomplete="off"></wa-input>
         </form>
-        <FormButtons formId={formId} label="Invite" icon="user-plus" pending={pending} />
+        <FormButtons formId={formId} label="Invite athlete" icon="user-plus" pending={pending} />
       </div>
     </wa-card>
   );
