@@ -5,6 +5,7 @@ import {
   buildGoogleNetworkError,
   googleErrorBuilders,
 } from './google-api-error-helpers.js';
+import { memoizeByArgs } from '../utils/memo.js';
 import { httpRequestJson } from './http.js';
 import { logApiCall, logApiError, coordsForLog } from '../utils/logger.js';
 
@@ -94,6 +95,9 @@ export class GoogleGeocodingApiError extends ApiError {
 
 const googleGeocodingHttpErrorBuilders = googleErrorBuilders(GoogleGeocodingApiError);
 
+/** Places don't move, and one conversation often asks about the same one again. */
+const CACHE_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Client for Google's Geocoding API.
  *
@@ -113,6 +117,8 @@ const googleGeocodingHttpErrorBuilders = googleErrorBuilders(GoogleGeocodingApiE
 export class GoogleGeocodingClient {
   constructor(private config: GoogleGeocodingConfig) {}
 
+  private cachedGeocode = memoizeByArgs(this.fetchGeocode.bind(this), CACHE_MS);
+
   /**
    * GET /geocode/json?address=<query>&key=<key>
    *
@@ -123,6 +129,10 @@ export class GoogleGeocodingClient {
    * @see https://developers.google.com/maps/documentation/geocoding/requests-geocoding
    */
   async geocode(query: string): Promise<GeocodedLocation> {
+    return this.cachedGeocode(query);
+  }
+
+  private async fetchGeocode(query: string): Promise<GeocodedLocation> {
     const url = new URL(`${GOOGLE_GEOCODING_API_BASE}/json`);
     url.searchParams.set('address', query);
     url.searchParams.set('key', this.config.apiKey);

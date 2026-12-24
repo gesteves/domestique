@@ -35,7 +35,12 @@ describe('streams utils', () => {
     });
 
     it('counts last_minutes back from the end', () => {
-      expect(resolveStreamWindow(3600, { last_minutes: 20, from_minute: 5 })).toEqual({ start: 2400, end: 3600 });
+      expect(resolveStreamWindow(3600, { last_minutes: 20 })).toEqual({ start: 2400, end: 3600 });
+    });
+
+    it('rejects both kinds of window at once, and one past the end', () => {
+      expect(() => resolveStreamWindow(3600, { last_minutes: 20, from_minute: 5 })).toThrow('not both');
+      expect(() => resolveStreamWindow(3600, { from_minute: 60 })).toThrow('lasts 60 minutes');
     });
 
     it('rejects an inverted window', () => {

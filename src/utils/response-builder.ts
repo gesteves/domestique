@@ -136,7 +136,7 @@ export async function buildToolResponse(options: ResponseBuilderOptions): Promis
   const cleanedData = removeNullFields(data);
   const payload: Record<string, unknown> =
     hints && hints.length > 0 ? { ...cleanedData, hints } : cleanedData;
-  const jsonText = JSON.stringify(payload, null, 2);
+  const jsonText = JSON.stringify(payload);
 
   const response: ToolResponse = {
     content: [{ type: 'text', text: jsonText }],

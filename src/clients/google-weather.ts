@@ -4,6 +4,7 @@ import {
   buildGoogleNetworkError,
   googleErrorBuilders,
 } from './google-api-error-helpers.js';
+import { memoizeByArgs } from '../utils/memo.js';
 import { httpRequestJson } from './http.js';
 import { logApiCall, coordsForLog } from '../utils/logger.js';
 
@@ -257,6 +258,9 @@ export class GoogleWeatherApiError extends ApiError {
 
 const googleWeatherHttpErrorBuilders = googleErrorBuilders(GoogleWeatherApiError);
 
+/** Forecasts change slowly, and one conversation often asks for the same one again. Alerts are always read fresh. */
+const CACHE_MS = 10 * 60 * 1000;
+
 /**
  * Client for Google's Weather API.
  *
@@ -269,6 +273,10 @@ const googleWeatherHttpErrorBuilders = googleErrorBuilders(GoogleWeatherApiError
  */
 export class GoogleWeatherClient {
   constructor(private config: GoogleWeatherConfig) {}
+
+  private cachedCurrentConditions = memoizeByArgs(this.fetchCurrentConditions.bind(this), CACHE_MS);
+  private cachedHourlyForecast = memoizeByArgs(this.fetchHourlyForecast.bind(this), CACHE_MS);
+  private cachedDailyForecast = memoizeByArgs(this.fetchDailyForecast.bind(this), CACHE_MS);
 
   /**
    * Build a Google Weather API URL with the common query params (api key,
@@ -296,7 +304,11 @@ export class GoogleWeatherClient {
    * GET /v1/currentConditions:lookup
    * @see https://developers.google.com/maps/documentation/weather/current-conditions
    */
-  async getCurrentConditions(
+  async getCurrentConditions(latitude: number, longitude: number): Promise<GoogleCurrentConditionsResponse> {
+    return this.cachedCurrentConditions(latitude, longitude);
+  }
+
+  private async fetchCurrentConditions(
     latitude: number,
     longitude: number
   ): Promise<GoogleCurrentConditionsResponse> {
@@ -333,10 +345,14 @@ export class GoogleWeatherClient {
    *
    * @see https://developers.google.com/maps/documentation/weather/reference/rest/v1/forecast.hours/lookup
    */
-  async getHourlyForecast(
+  async getHourlyForecast(latitude: number, longitude: number, hours: number = 24): Promise<GoogleHourlyForecastResponse> {
+    return this.cachedHourlyForecast(latitude, longitude, hours);
+  }
+
+  private async fetchHourlyForecast(
     latitude: number,
     longitude: number,
-    hours: number = 24
+    hours: number
   ): Promise<GoogleHourlyForecastResponse> {
     const totalHours = Math.min(Math.max(hours, 1), 240);
     const pageSize = Math.min(totalHours, 24);
@@ -384,7 +400,11 @@ export class GoogleWeatherClient {
    * a daily summary or sun/moon events.
    * @see https://developers.google.com/maps/documentation/weather/daily-forecast
    */
-  async getDailyForecast(
+  async getDailyForecast(latitude: number, longitude: number): Promise<GoogleDailyForecastResponse> {
+    return this.cachedDailyForecast(latitude, longitude);
+  }
+
+  private async fetchDailyForecast(
     latitude: number,
     longitude: number
   ): Promise<GoogleDailyForecastResponse> {

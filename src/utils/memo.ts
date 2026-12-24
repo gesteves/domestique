@@ -31,3 +31,27 @@ export function memoize<T>(fetcher: () => Promise<T>, ttlMs?: number): () => Pro
     return inFlight;
   };
 }
+
+/** Most entries a keyed cache holds; the oldest goes first. */
+const MAX_KEYS = 200;
+
+/**
+ * {@link memoize} for a fetcher that takes arguments: one cached value per
+ * distinct arguments, with the same single-flight and error handling.
+ */
+export function memoizeByArgs<A extends Array<string | number | undefined>, T>(
+  fetcher: (...args: A) => Promise<T>,
+  ttlMs: number
+): (...args: A) => Promise<T> {
+  const byKey = new Map<string, () => Promise<T>>();
+  return (...args) => {
+    const key = JSON.stringify(args);
+    let read = byKey.get(key);
+    if (!read) {
+      read = memoize(() => fetcher(...args), ttlMs);
+      byKey.set(key, read);
+      if (byKey.size > MAX_KEYS) byKey.delete(byKey.keys().next().value!);
+    }
+    return read();
+  };
+}

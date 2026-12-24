@@ -29,7 +29,7 @@ import { COACH_NOTE_TYPES } from '../utils/coach-notes.js';
 const hintsField = z
   .array(z.string())
   .optional()
-  .describe('Actionable next-step suggestions based on the data. Read these and consider following them when relevant.');
+  .describe('Findings from the data that another tool can act on or has more detail about');
 
 /**
  * Standard period object shared by every date-range tool.
@@ -1436,7 +1436,7 @@ export const updateWorkoutOutputSchema = {
   scheduled_for: z.string().optional().describe('Scheduled date/time'),
   intervals_icu_url: z.string().optional().describe('URL to view the workout in Intervals.icu'),
   updated_fields: z.array(z.string()).optional().describe('Fields that were updated'),
-  workout_doc: z.string().optional().describe('The workout syntax stored on the calendar after the update — the freshly converted value when `structure` was provided, otherwise the pre-existing syntax. Show a swim in a code block, unchanged, so the athlete can copy it into FORM.'),
+  workout_doc: z.string().optional().describe('The workout syntax stored on the calendar after the update — the freshly converted value when `structure` was provided, otherwise the pre-existing syntax. A swim is plain text in the format FORM reads, for copying into its app.'),
   planned: PlannedWorkoutSummarySchema.optional(),
 } as const;
 
@@ -1602,7 +1602,7 @@ export const listRoutinesOutputSchema = {
 export const createRoutineOutputSchema = {
   routine: routineSummarySchema.describe('The new routine, not set up yet'),
   setup_url: z.string().describe('Where the athlete adds the trigger URL and token'),
-  next_step: z.string().describe('What to tell the athlete'),
+  next_step: z.string().describe('What the routine still needs before it can run, and where'),
 } as const;
 
 export const routineOutputSchema = {

@@ -1,7 +1,7 @@
 {
   "name": "domestique",
   "version": "1.0.0",
-  "description": "Fitness MCP server integrating Intervals.icu, Whoop, and TrainerRoad",
+  "description": "Fitness MCP server integrating Intervals.icu, Whoop, TrainerRoad, and Garmin Connect",
   "type": "module",
   "scripts": {
     "build": "npm run build:css && npm run build:views && next build && npm run build:scripts",

@@ -177,7 +177,7 @@ export class SettingsTools {
     return {
       routine: await this.overview(routine.id),
       setup_url: setupUrl,
-      next_step: `Give the athlete this link: ${setupUrl}. There they paste the trigger URL and token from the routine's API trigger in Claude Code. The routine won't run until they do.`,
+      next_step: `The routine doesn't run until the athlete pastes its trigger URL and token, from its API trigger in Claude Code, at ${setupUrl}.`,
     };
   }
 

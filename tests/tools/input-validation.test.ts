@@ -85,7 +85,7 @@ describe('tool annotations', () => {
     }
   });
 
-  it("don't mark log_wellness destructive: it only fills empty fields and adds a note", () => {
-    expect(annotations.get('log_wellness')).toMatchObject({ destructiveHint: false, readOnlyHint: false });
+  it('mark log_wellness destructive: it replaces ratings and custom fields', () => {
+    expect(annotations.get('log_wellness')).toMatchObject({ destructiveHint: true, readOnlyHint: false });
   });
 });

@@ -79,6 +79,9 @@ const googleElevationHttpErrorBuilders = googleErrorBuilders(GoogleElevationApiE
  * @see https://developers.google.com/maps/documentation/elevation
  */
 export class GoogleElevationClient {
+  /** Elevations read so far: they don't change. */
+  private known = new Map<string, GoogleElevationResponse>();
+
   constructor(private config: GoogleElevationConfig) {}
 
   /**
@@ -91,6 +94,16 @@ export class GoogleElevationClient {
    * @see https://developers.google.com/maps/documentation/elevation/requests-elevation
    */
   async getElevation(latitude: number, longitude: number): Promise<GoogleElevationResponse> {
+    const key = `${latitude},${longitude}`;
+    const known = this.known.get(key);
+    if (known) return known;
+    const response = await this.fetchElevation(latitude, longitude);
+    // A failure can come back as a 200 with another status: don't keep those.
+    if (response.status === 'OK') this.known.set(key, response);
+    return response;
+  }
+
+  private async fetchElevation(latitude: number, longitude: number): Promise<GoogleElevationResponse> {
     const url = new URL(`${GOOGLE_ELEVATION_API_BASE}/json`);
     url.searchParams.set('locations', `${latitude},${longitude}`);
     url.searchParams.set('key', this.config.apiKey);

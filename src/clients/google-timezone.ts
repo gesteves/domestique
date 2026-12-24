@@ -5,6 +5,7 @@ import {
   buildGoogleNetworkError,
   googleErrorBuilders,
 } from './google-api-error-helpers.js';
+import { memoizeByArgs } from '../utils/memo.js';
 import { httpRequestJson } from './http.js';
 import { logApiCall, logApiError, coordsForLog } from '../utils/logger.js';
 
@@ -73,6 +74,9 @@ export class GoogleTimezoneApiError extends ApiError {
 
 const googleTimezoneHttpErrorBuilders = googleErrorBuilders(GoogleTimezoneApiError);
 
+/** Places don't move, and one conversation often asks about the same one again. */
+const CACHE_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Client for Google's Time Zone API.
  *
@@ -84,6 +88,8 @@ const googleTimezoneHttpErrorBuilders = googleErrorBuilders(GoogleTimezoneApiErr
  */
 export class GoogleTimezoneClient {
   constructor(private config: GoogleTimezoneConfig) {}
+
+  private cachedTimezone = memoizeByArgs(this.fetchTimezone.bind(this), CACHE_MS);
 
   /**
    * GET /timezone/json?location=<lat>,<lng>&timestamp=<unix>&key=<key>
@@ -100,6 +106,10 @@ export class GoogleTimezoneClient {
    * @see https://developers.google.com/maps/documentation/timezone/requests-timezone
    */
   async getTimezone(latitude: number, longitude: number, timestamp?: number): Promise<string> {
+    return this.cachedTimezone(latitude, longitude, timestamp);
+  }
+
+  private async fetchTimezone(latitude: number, longitude: number, timestamp?: number): Promise<string> {
     const ts = timestamp ?? Math.floor(Date.now() / 1000);
     const url = new URL(`${GOOGLE_TIMEZONE_API_BASE}/json`);
     url.searchParams.set('location', `${latitude},${longitude}`);

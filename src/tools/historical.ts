@@ -759,17 +759,14 @@ export class HistoricalTools {
     const durations = withRequested(this.DEFAULT_POWER_DURATIONS, params.durations);
 
     // Fetch current period data
-    const { durations: apiDurations, activities } = await this.intervals.getPowerCurves(
-      startDate,
-      endDate,
-      'Ride', // Cycling only for power curves
-      durations
-    );
+    const [{ durations: apiDurations, activities }, modelCurve] = await Promise.all([
+      this.intervals.getPowerCurves(startDate, endDate, 'Ride', durations), // Cycling only for power curves
+      curve ?? this.fetchAthleteCurve('power', startDate, endDate, 'Ride'),
+    ]);
 
     // Calculate summary for key durations
     const summary = this.calculatePowerSummary(activities, apiDurations);
 
-    const modelCurve = curve ?? (await this.fetchAthleteCurve('power', startDate, endDate, 'Ride'));
     const models = (modelCurve?.power_models ?? [])
       .filter((m) => m.criticalPower != null || m.ftp != null)
       .map((m) => ({
@@ -1068,19 +1065,14 @@ export class HistoricalTools {
     const distances = withRequested(defaultDistances, params.distances);
 
     // Fetch current period data
-    const { distances: apiDistances, gap_adjusted, activities } =
-      await this.intervals.getPaceCurves(
-        startDate,
-        endDate,
-        type,
-        distances,
-        params.gap
-      );
+    const [{ distances: apiDistances, gap_adjusted, activities }, modelCurve] = await Promise.all([
+      this.intervals.getPaceCurves(startDate, endDate, type, distances, params.gap),
+      curve ?? this.fetchAthleteCurve('pace', startDate, endDate, type, params.gap),
+    ]);
 
     // Calculate summary for key distances
     const summary = this.calculatePaceSummary(activities, apiDistances, isSwimming);
 
-    const modelCurve = curve ?? (await this.fetchAthleteCurve('pace', startDate, endDate, type, params.gap));
     const models = (modelCurve?.pace_models ?? [])
       .filter((m) => m.criticalSpeed != null && m.criticalSpeed > 0)
       .map((m) => ({
@@ -1496,6 +1488,12 @@ export class HistoricalTools {
     const comparisonRange = (range: { start: string; end: string }) =>
       inProgress ? firstDays(range, elapsedDays) : range;
 
+    // Read once, for the totals and (for a week) the days.
+    const activities = hasPast
+      ? this.intervals.getActivities(start, completedEnd, undefined, { skipExpensiveCalls: true })
+      : Promise.resolve([] as NormalizedWorkout[]);
+    activities.catch(() => undefined); // Handled where it's awaited
+
     // Each part is best effort, but the response says which ones failed.
     const status: DataStatus = {};
     const unavailable = new Set<PlannedWorkoutSource>();
@@ -1529,7 +1527,7 @@ export class HistoricalTools {
       completed,
     ] = await Promise.all([
       hasPast
-        ? this.getActivityTotals({ oldest: start, newest: completedEnd, group_by: kind === 'week' ? undefined : 'week' })
+        ? this.getActivityTotals({ oldest: start, newest: completedEnd, group_by: kind === 'week' ? undefined : 'week' }, activities)
             .catch(missing('totals', 'activity totals'))
         : Promise.resolve(null),
       hasPast ? this.fetchHeadlineTotals(start, completedEnd) : Promise.resolve(null),
@@ -1559,8 +1557,7 @@ export class HistoricalTools {
         ? fetchAndMergePlannedWorkouts(this.intervals, this.trainerroad, start, end, timezone)
         : Promise.resolve({ workouts: [], unavailable_sources: [] }),
       kind === 'week' && hasPast
-        ? this.intervals.getActivities(start, completedEnd, undefined, { skipExpensiveCalls: true })
-            .catch(missing('completed_workouts', 'activities'))
+        ? activities.catch(missing('completed_workouts', 'activities'))
         : Promise.resolve([] as NormalizedWorkout[]),
     ]);
 
@@ -1681,16 +1678,20 @@ export class HistoricalTools {
    * from the activity list, so they leave those activities out; the response
    * says how many. Falls back to summing the activity list wherever the
    * totals can't be fetched or don't cover the same activities.
+   *
+   * `preloaded` is the range's activities, when the caller reads them too.
    */
-  async getActivityTotals(params: GetActivityTotalsInput): Promise<ActivityTotalsResponse> {
+  async getActivityTotals(
+    params: GetActivityTotalsInput,
+    preloaded?: Promise<NormalizedWorkout[]>
+  ): Promise<ActivityTotalsResponse> {
     const timezone = await this.intervals.getAthleteTimezone();
     const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone, RANGE_LIMITS.totals);
 
     // Fetch activities with skipExpensiveCalls to avoid per-activity API calls
     // but still get normalized zone data with proper names
-    const activities = await this.intervals.getActivities(startDate, endDate, undefined, {
-      skipExpensiveCalls: true,
-    });
+    const activities = await (preloaded ??
+      this.intervals.getActivities(startDate, endDate, undefined, { skipExpensiveCalls: true }));
 
     // Filter by sports if specified
     const filteredActivities = params.sports
