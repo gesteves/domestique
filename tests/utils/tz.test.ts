@@ -8,9 +8,11 @@ import {
   isTimestampInLocalDateRange,
   parseDateStringInTimezone,
   parseDateRangeInTimezone,
+  parseDateTimeInTimezone,
   RANGE_LIMITS,
 } from '../../src/utils/tz.js';
 import { DateParseError } from '../../src/errors/index.js';
+import { formatResponseDates } from '../../src/utils/date-formatting.js';
 
 const mockDate = new Date('2024-12-15T12:00:00Z');
 
@@ -279,4 +281,47 @@ describe('parseDateStringInTimezone with impossible ISO dates', () => {
     expect(() => parseDateStringInTimezone('2026-13-01', 'UTC')).toThrow(DateParseError);
     expect(parseDateStringInTimezone('2024-02-29', 'UTC')).toBe('2024-02-29');
   });
+});
+
+describe('parseDateTimeInTimezone', () => {
+  const TZ = 'America/Denver';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-24T18:00:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['2026-12-27', '2026-12-27', null],
+    ['2026-12-27T06:30', '2026-12-27', '06:30:00'],
+    ['2026-12-27T06:30:00', '2026-12-27', '06:30:00'],
+    ['2026-12-27 06:30', '2026-12-27', '06:30:00'],
+    ['tomorrow', '2026-12-25', null],
+    ['tomorrow at 6am', '2026-12-25', '06:00:00'],
+    ['Sunday, December 27, 2026', '2026-12-27', null],
+    ['Sunday, December 27, 2026 at 6:30 AM MST', '2026-12-27', '06:30:00'],
+    // Another timezone or an offset is converted to the athlete's clock.
+    ['December 27, 2026 at 6:30 AM EST', '2026-12-27', '04:30:00'],
+    ['2026-12-27T14:30:00Z', '2026-12-27', '07:30:00'],
+    ['2026-12-27T01:00:00+01:00', '2026-12-26', '17:00:00'],
+  ])('reads %s', (input, date, time) => {
+    expect(parseDateTimeInTimezone(input, TZ)).toEqual({ date, time });
+  });
+
+  it.each(['2026-12-27T25:99', '2026-13-45T10:00', '2026-12-27 25:99', 'not a date'])('refuses %s', (input) => {
+    expect(() => parseDateTimeInTimezone(input, TZ)).toThrow(DateParseError);
+  });
+
+  it.each(['America/Denver', 'Europe/Madrid', 'Asia/Kolkata', 'Asia/Jerusalem', 'Australia/Sydney', 'Pacific/Auckland', 'UTC'])(
+    'reads back what tool responses show in %s',
+    (timezone) => {
+      for (const local of ['2026-12-27T06:30:00', '2027-07-04T17:45:00']) {
+        const { at } = formatResponseDates({ at: local }, timezone);
+        expect(parseDateTimeInTimezone(at, timezone)).toEqual({ date: local.slice(0, 10), time: local.slice(11) });
+      }
+    }
+  );
 });

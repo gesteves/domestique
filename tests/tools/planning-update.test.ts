@@ -515,7 +515,7 @@ describe('PlanningTools updateWorkout', () => {
       });
     });
 
-    it('should update scheduled_for with date only', async () => {
+    it('should update scheduled_for with date only, keeping the start time', async () => {
       vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({
         id: 127,
         uid: 'uid-127',
@@ -530,7 +530,7 @@ describe('PlanningTools updateWorkout', () => {
         id: 127,
         uid: 'uid-127',
         name: 'Date Change Test',
-        start_date_local: '2024-12-20T00:00:00',
+        start_date_local: '2024-12-20T09:00:00',
         type: 'Run',
         category: 'WORKOUT',
         tags: ['domestique'],
@@ -545,7 +545,7 @@ describe('PlanningTools updateWorkout', () => {
       expect(mockIntervalsClient.updateEvent).toHaveBeenCalledWith(
         '127',
         expect.objectContaining({
-          start_date_local: '2024-12-20T00:00:00',
+          start_date_local: '2024-12-20T09:00:00',
         })
       );
     });

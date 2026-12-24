@@ -114,7 +114,7 @@ describe('PlanningTools sync operations', () => {
     });
 
     it('should create workout with optional fields', async () => {
-      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
+      vi.mocked(mockIntervalsClient.upsertEvent).mockResolvedValue({
         id: 124,
         uid: 'uid-124',
         name: 'Interval Run',
@@ -134,8 +134,8 @@ describe('PlanningTools sync operations', () => {
 
       expect(result.id).toBe(124);
 
-      // Verify createEvent was called with correct parameters
-      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
+      // Verify upsertEvent was called with correct parameters
+      expect(mockIntervalsClient.upsertEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'Interval Run',
           type: 'Run',
@@ -244,7 +244,7 @@ describe('PlanningTools sync operations', () => {
     });
 
     it('should store trainerroad_uid in external_id', async () => {
-      vi.mocked(mockIntervalsClient.createEvent).mockResolvedValue({
+      vi.mocked(mockIntervalsClient.upsertEvent).mockResolvedValue({
         id: 126,
         uid: 'uid-126',
         name: 'Synced Run',
@@ -261,7 +261,7 @@ describe('PlanningTools sync operations', () => {
         trainerroad_uid: 'tr-abc-123',
       });
 
-      expect(mockIntervalsClient.createEvent).toHaveBeenCalledWith(
+      expect(mockIntervalsClient.upsertEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           external_id: 'tr-abc-123',
         })
@@ -1175,6 +1175,34 @@ describe('PlanningTools sync operations', () => {
       expect(result.orphans_deleted).toBe(1);
       expect(result.deleted).toHaveLength(1);
       expect(result.deleted[0].reason).toContain('no longer exists');
+    });
+
+    it('never deletes a past run, which may only have aged out of the feed', async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
+      vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
+        { id: 90, uid: 'uid-90', category: 'WORKOUT', type: 'Run', name: 'October Run', external_id: 'tr-october', tags: ['domestique'], start_date_local: '2024-10-10T09:00:00' },
+        { id: 91, uid: 'uid-91', category: 'WORKOUT', type: 'Run', name: 'Removed Run', external_id: 'tr-removed', tags: ['domestique'], start_date_local: '2024-12-17T09:00:00' },
+      ]);
+
+      const result = await tools.syncTRRuns({ oldest: '2024-10-01', newest: '2024-12-31' });
+
+      expect(vi.mocked(mockIntervalsClient.deleteEvent).mock.calls).toEqual([[91]]);
+      expect(result.deleted.map((d) => d.name)).toEqual(['Removed Run']);
+    });
+
+    it('reports extra copies of a run and uses the one that is up to date', async () => {
+      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
+      const copy = { uid: 'u', category: 'WORKOUT', type: 'Run', name: 'Easy Run', external_id: 'tr-1', tags: ['domestique'] };
+      vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
+        { ...copy, id: 100, start_date_local: '2024-12-15T09:00:00' },
+        { ...copy, id: 101, start_date_local: '2024-12-16T09:00:00' },
+      ]);
+
+      const result = await tools.syncTRRuns({});
+
+      expect(result.runs_to_update).toEqual([]);
+      expect(result.errors).toEqual([expect.stringMatching(/2 copies.*event 101.*100 \(2024-12-15\)/)]);
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
     });
 
     it('should return correct counts', async () => {

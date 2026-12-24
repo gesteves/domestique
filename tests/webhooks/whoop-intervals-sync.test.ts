@@ -8,8 +8,8 @@ const TZ = 'America/Denver';
 const NOW = Date.parse('2026-07-09T15:00:00Z');
 const FIELDS = ['WhoopStrain', 'WhoopSleepPerformance', 'WhoopRecovery', 'WhoopWorkoutStrain'];
 
-function cycle(id: number, end: string | undefined, strain: number, scoreState = 'SCORED') {
-  return { id, end, score_state: scoreState, score: { strain } };
+function cycle(id: number, start: string, end: string | undefined, strain: number, scoreState = 'SCORED') {
+  return { id, start, end, score_state: scoreState, score: { strain } };
 }
 
 /** Sleep that ended 2026-07-09 06:30 in Denver (12:30 UTC). */
@@ -56,9 +56,9 @@ function setup({ fields = FIELDS }: { fields?: string[] } = {}) {
     getRawCycles: vi.fn().mockResolvedValue([
       // A cycle runs from falling asleep to falling asleep. Whoop lists the
       // newest first; the current one has no end.
-      cycle(3, undefined, 4.2),
-      cycle(2, '2026-07-09T04:30:00.000Z', 15.61), // ends 07-08 22:30 Denver
-      cycle(1, '2026-07-08T04:00:00.000Z', 9.8), // ends 07-07 22:00 Denver
+      cycle(3, '2026-07-09T04:30:00.000Z', undefined, 4.2), // since 07-08 22:30 Denver
+      cycle(2, '2026-07-08T04:00:00.000Z', '2026-07-09T04:30:00.000Z', 15.61), // from 07-07 22:00 Denver
+      cycle(1, '2026-07-07T04:00:00.000Z', '2026-07-08T04:00:00.000Z', 9.8), // from 07-06 22:00 Denver
     ]),
   };
   const intervals = {
@@ -180,12 +180,27 @@ describe('syncWhoopEvent', () => {
     expect(t.intervals.updateWellness.mock.calls).toEqual([['2026-07-09', { WhoopStrain: 4.2 }]]);
   });
 
-  it('counts the cycle in progress as today', async () => {
+  it('dates cycles by the day they cover when the athlete falls asleep after midnight', async () => {
     const t = setup();
-    // 2026-07-10 09:00 in Denver: no cycle ended today, the open one counts.
-    const later = Date.parse('2026-07-10T15:00:00Z');
-    await t.run('recovery.deleted', 'x', { firstSeenAt: later });
-    expect(t.intervals.updateWellness.mock.calls).toEqual([['2026-07-10', { WhoopStrain: 4.2 }]]);
+    // Bedtime is 00:20 in Denver every night, so each cycle ends on the next day's date.
+    t.whoop.getRawCycles.mockResolvedValue([
+      cycle(3, '2026-07-09T06:20:00.000Z', undefined, 1.5),
+      cycle(2, '2026-07-08T06:20:00.000Z', '2026-07-09T06:20:00.000Z', 16),
+      cycle(1, '2026-07-07T06:20:00.000Z', '2026-07-08T06:20:00.000Z', 8),
+    ]);
+    await t.run('sleep.updated', 'sleep-uuid');
+    const strain = t.intervals.updateWellness.mock.calls.filter(([, body]) => 'WhoopStrain' in body);
+    expect(strain).toEqual([
+      ['2026-07-08', { WhoopStrain: 16 }],
+      ['2026-07-09', { WhoopStrain: 1.5 }],
+    ]);
+  });
+
+  it("doesn't give the new day the strain of a cycle still open after midnight", async () => {
+    const t = setup();
+    // 00:30 on the 10th in Denver, still awake: the open cycle is the 9th's.
+    await t.run('recovery.deleted', 'x', { firstSeenAt: Date.parse('2026-07-10T06:30:00Z') });
+    expect(t.intervals.updateWellness).not.toHaveBeenCalled();
   });
 
   it('takes "today" from when the event was first queued, not from the retry', async () => {
@@ -202,7 +217,7 @@ describe('syncWhoopEvent', () => {
 
   it('leaves a date with no scored cycle as it is', async () => {
     const t = setup();
-    t.whoop.getRawCycles.mockResolvedValue([cycle(3, undefined, 4.2, 'PENDING_SCORE')]);
+    t.whoop.getRawCycles.mockResolvedValue([cycle(3, '2026-07-09T04:30:00.000Z', undefined, 4.2, 'PENDING_SCORE')]);
     await t.run('workout.deleted');
     expect(t.intervals.updateWellness).not.toHaveBeenCalled();
   });

@@ -3,7 +3,7 @@ import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
 import { IntervalsClient } from '../clients/intervals.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
-import { addDaysToYMD, getTodayInTimezone, parseDateStringInTimezone, buildPeriod, type Period } from '../utils/tz.js';
+import { addDaysToYMD, getTodayInTimezone, parseDateStringInTimezone, parseDateTimeInTimezone, buildPeriod, type Period } from '../utils/tz.js';
 import { formatDistance, formatDuration, formatPercent } from '../utils/format-units.js';
 import {
   LOG_ACTIVITY_SPORT_TYPES,
@@ -163,16 +163,28 @@ function assertWorkoutEvent(event: ExistingEvent, verb: 'update' | 'delete'): vo
   }
 }
 
+/** Midnight: what Intervals.icu stores for an entry with no time of day. */
+const NO_TIME = '00:00:00';
+
+/** The time of day (HH:MM:SS) of a `start_date_local`, which may be a bare date. */
+function timeOfDay(local: string): string {
+  return local.slice(11, 19) || NO_TIME;
+}
+
 /**
- * The event start for a workout: an ISO datetime is kept as is; otherwise
- * the date is parsed in the athlete's timezone and given `startTime`
- * (24-hour HH:MM) or midnight. A `startTime` overrides a datetime's time.
+ * The event start for a workout, on the athlete's local clock. The time is
+ * `startTime` (24-hour HH:MM) when given, else the one in `scheduledFor`,
+ * else `defaultTime`: midnight for a new workout, or the time an existing one
+ * already has.
  */
-function resolveScheduledFor(scheduledFor: string, startTime: string | undefined, timezone: string): string {
-  const hasTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(scheduledFor);
-  if (hasTime && !startTime) return scheduledFor;
-  const date = hasTime ? scheduledFor.slice(0, 10) : parseDateStringInTimezone(scheduledFor, timezone, 'scheduled_for');
-  return `${date}T${startTime ? parseTimeOfDay(startTime) : '00:00:00'}`;
+function resolveScheduledFor(
+  scheduledFor: string,
+  startTime: string | undefined,
+  timezone: string,
+  defaultTime: string = NO_TIME
+): string {
+  const { date, time } = parseDateTimeInTimezone(scheduledFor, timezone, 'scheduled_for');
+  return `${date}T${startTime ? parseTimeOfDay(startTime) : time ?? defaultTime}`;
 }
 
 /**
@@ -383,13 +395,15 @@ export class PlanningTools {
     if (!givenName && input.sport === 'running' && input.trainerroad_uid) {
       throw new ToolInputError('A run mirrored from TrainerRoad needs its `name`: pass the TrainerRoad workout name verbatim.');
     }
+    // Check the date before paying for the conversion.
+    const timezone = await this.intervals.getAthleteTimezoneStrict();
+    const startDateLocal = resolveScheduledFor(input.scheduled_for, input.start_time, timezone);
     const [workoutDoc, name] = await Promise.all([
       generateWorkoutDoc({ sport: input.sport, structure }),
       givenName || generateWorkoutName({ sport: input.sport, structure, description: input.description }),
     ]);
     return this.createWorkoutInternal({
-      scheduled_for: input.scheduled_for,
-      start_time: input.start_time,
+      start_date_local: startDateLocal,
       name,
       description: input.description,
       workout_doc: workoutDoc,
@@ -402,13 +416,12 @@ export class PlanningTools {
   }
 
   private async createWorkoutInternal(params: {
-    scheduled_for: string;
+    start_date_local: string;
     name: string;
     description?: string;
     workout_doc: string;
     type: 'Run' | 'Ride' | 'Swim';
     external_id?: string;
-    start_time?: string;
     indoor?: boolean;
     carbs_per_hour?: number;
     tags?: string[];
@@ -416,21 +429,21 @@ export class PlanningTools {
     // Intervals.icu reads no steps from FORM text, so check it before saving.
     const swim = params.type === 'Swim' ? summarizeFormWorkout(params.workout_doc) : undefined;
 
-    const timezone = await this.intervals.getAthleteTimezoneStrict();
-    const scheduledDate = resolveScheduledFor(params.scheduled_for, params.start_time, timezone);
-
-    // Create the event via API
-    const response = await this.intervals.createEvent({
+    const event = {
       name: params.name,
       description: (params.description ? `${params.description}\n\n` : '') + params.workout_doc,
       type: params.type,
-      category: 'WORKOUT',
-      start_date_local: scheduledDate,
+      category: 'WORKOUT' as const,
+      start_date_local: params.start_date_local,
       tags: mergeTags([DOMESTIQUE_TAG], params.tags ?? [], []),
-      external_id: params.external_id,
       ...(params.indoor !== undefined ? { indoor: params.indoor } : {}),
       ...(params.carbs_per_hour !== undefined ? { carbs_per_hour: Math.round(params.carbs_per_hour) } : {}),
-    });
+    };
+    // A mirrored run has its TrainerRoad ID, so a call repeated after a
+    // timeout updates the copy the first one made instead of adding another.
+    const response = params.external_id
+      ? await this.intervals.upsertEvent({ ...event, external_id: params.external_id })
+      : await this.intervals.createEvent(event);
 
     const saved = swim ? undefined : await this.savedPlan(response.id, response);
     if (saved && !hasParsedSteps(saved)) {
@@ -456,7 +469,7 @@ export class PlanningTools {
       uid: response.uid,
       name: response.name,
       scheduled_for: response.start_date_local,
-      intervals_icu_url: `https://intervals.icu/calendar/${scheduledDate.split('T')[0]}`,
+      intervals_icu_url: `https://intervals.icu/calendar/${params.start_date_local.slice(0, 10)}`,
       workout_doc: params.workout_doc,
       ...(swim ? { planned: swim } : saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
@@ -578,7 +591,12 @@ export class PlanningTools {
       const timezone = await this.intervals.getAthleteTimezoneStrict();
       // A new time alone keeps the existing date.
       const dateSource = scheduled_for ?? existingEvent.start_date_local.slice(0, 10);
-      updatePayload.start_date_local = resolveScheduledFor(dateSource, start_time, timezone);
+      updatePayload.start_date_local = resolveScheduledFor(
+        dateSource,
+        start_time,
+        timezone,
+        timeOfDay(existingEvent.start_date_local)
+      );
       if (scheduled_for !== undefined) updatedFields.push('scheduled_for');
       if (start_time !== undefined) updatedFields.push('start_time');
     }
@@ -785,7 +803,7 @@ export class PlanningTools {
     if (start_date !== undefined) {
       finalStart = parseDateStringInTimezone(start_date, timezone, 'start_date');
       if (kind === 'weekly_target') finalStart = mondayOf(finalStart);
-      updatePayload.start_date_local = `${finalStart}T00:00:00`;
+      updatePayload.start_date_local = `${finalStart}T${timeOfDay(existingEvent.start_date_local)}`;
       // Intervals.icu leaves the end where it was, so a single-day entry or a
       // week's target has to take its end along or it would change length.
       if (existingEnd === existingStart || kind === 'weekly_target') {
@@ -805,7 +823,9 @@ export class PlanningTools {
     }
     // Always an explicit end: Intervals.icu ignores a null one.
     if (end_date !== undefined || finalEnd !== existingEnd) {
-      updatePayload.end_date_local = eventEndForLastDay(finalEnd);
+      // An entry with times (a race from 07:00 to 10:00) keeps its end time when it moves.
+      const endTime = end_date === undefined ? timeOfDay(existingEvent.end_date_local ?? '') : NO_TIME;
+      updatePayload.end_date_local = endTime === NO_TIME ? eventEndForLastDay(finalEnd) : `${finalEnd}T${endTime}`;
     }
 
     if (name !== undefined) {
@@ -914,12 +934,18 @@ export class PlanningTools {
       )
     ).filter((event) => mirroredTrainerRoadUid(event) !== undefined);
 
-    // 3. Build lookup map: external_id -> ICU workout
-    const icuByExternalId = new Map(domestiqueWorkouts.map((d) => [d.external_id!, d]));
-
-    // 4. Categorize TR runs: new (need syncing) or changed (need updating)
+    // 3. Categorize TR runs: new (need syncing) or changed (need updating)
     for (const trRun of trRuns) {
-      const existingIcu = icuByExternalId.get(trRun.id);
+      // There should be one copy; extra ones are reported, not deleted.
+      const copies = domestiqueWorkouts.filter((d) => d.external_id === trRun.id);
+      const existingIcu = copies.find((d) => this.detectWorkoutChanges(trRun, d).length === 0) ?? copies[0];
+      const extras = copies.filter((d) => d !== existingIcu);
+      if (extras.length > 0) {
+        result.errors.push(
+          `"${trRun.name}" has ${copies.length} copies in Intervals.icu. This sync uses event ${existingIcu.id}; ` +
+            `delete_workout can remove the others: ${extras.map((d) => `${d.id} (${d.start_date_local.slice(0, 10)})`).join(', ')}.`
+        );
+      }
 
       if (!existingIcu) {
         // No matching ICU workout - needs to be created
@@ -952,17 +978,19 @@ export class PlanningTools {
       }
     }
 
-    // 5. Orphans: synced runs in the range whose TrainerRoad workout is gone
+    // 4. Orphans: synced runs in the range whose TrainerRoad workout is gone
     // from the whole feed. A run TrainerRoad merely moved out of the range
-    // is still in the feed, and keeps its copy.
+    // is still in the feed, and keeps its copy. Past runs are never orphans:
+    // the feed only looks back a few weeks, so older ones are always missing.
+    const today = getTodayInTimezone(timezone);
     const inRange = domestiqueWorkouts.filter((d) => {
       const day = d.start_date_local.slice(0, 10);
-      return day >= startDate && day <= endDate;
+      return day >= startDate && day >= today && day <= endDate;
     });
     const feedIds = inRange.length > 0 ? await this.trainerroad.getEventIds() : new Set<string>();
     const orphans = inRange.filter((d) => !feedIds.has(d.external_id!));
 
-    // 6. Delete orphans, unless the feed came back with nothing at all: a
+    // 5. Delete orphans, unless the feed came back with nothing at all: a
     // lapsed subscription or a broken feed looks just like that, and would
     // otherwise wipe every synced run.
     if (orphans.length > 0 && feedIds.size === 0) {

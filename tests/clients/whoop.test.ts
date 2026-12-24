@@ -774,7 +774,7 @@ describe('WhoopClient', () => {
   });
 
   describe('getStrainData', () => {
-    // Cycle date is determined by END time (when you went to sleep)
+    // A cycle is dated by the day it covers: the local date half a day after it started
     const mockCycles = {
       records: [
         {
@@ -782,8 +782,8 @@ describe('WhoopClient', () => {
           user_id: 1,
           created_at: '2024-12-15T00:00:00Z',
           updated_at: '2024-12-15T23:59:59Z',
-          start: '2024-12-14T14:00:00Z', // Started Dec 14
-          end: '2024-12-15T14:00:00Z',   // Ended Dec 15 = cycle date is Dec 15
+          start: '2024-12-14T14:00:00Z',
+          end: '2024-12-15T14:00:00Z',
           timezone_offset: '-05:00',
           score_state: 'SCORED',
           score: {
@@ -830,7 +830,7 @@ describe('WhoopClient', () => {
       ],
     };
 
-    it('should fetch and transform strain data using cycle end date', async () => {
+    it('should fetch and transform strain data dated by the day the cycle covers', async () => {
       mockFetch
         .mockResolvedValueOnce({
           ok: true,
@@ -844,7 +844,7 @@ describe('WhoopClient', () => {
       const result = await client.getStrainData('2024-12-15', '2024-12-15');
 
       expect(result).toHaveLength(1);
-      expect(result[0].date).toBe('2024-12-15'); // Date from end time
+      expect(result[0].date).toBe('2024-12-15');
       expect(result[0].strain_score).toBe(15.5);
       expect(result[0].calories).toBe('2868 kcal'); // 12000 / 4.184
       expect(result[0].steps).toBe(8234);
