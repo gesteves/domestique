@@ -1143,6 +1143,32 @@ export type OwnActivitySummary = NormalizedWorkout & {
   effort: { rpe: number | null; feel: number | null };
 };
 
+/** The most results Intervals.icu returns for each kind of activity search. */
+const MAX_TEXT_SEARCH_RESULTS = 200;
+const MAX_INTERVAL_SEARCH_RESULTS = 100;
+
+/** Intervals to look for: how long, how hard (% of threshold), and how many. */
+export interface IntervalCriteria {
+  minSeconds: number;
+  maxSeconds: number;
+  minIntensity: number;
+  maxIntensity: number;
+  minReps: number;
+  maxReps?: number;
+}
+
+/** What to search activities for: text (or an exact `#tag`), or intervals. */
+export type ActivitySearch = { query: string } | { intervals: IntervalCriteria };
+
+export interface ActivitySearchMatches {
+  /** Newest first, at most the limit asked for. */
+  workouts: NormalizedWorkout[];
+  /** Matches before the limit was applied. */
+  totalMatches: number;
+  /** Set when Intervals.icu's result cap may have left out matches before this day. */
+  searchedBackTo?: string;
+}
+
 export class IntervalsClient {
   private config: IntervalsConfig;
   private authHeader: string;
@@ -1999,6 +2025,67 @@ export class IntervalsClient {
     // Concurrent normalizeActivity calls share a single in-flight sport-settings
     // request via single-flight inside getSportSettings(); no pre-warm needed.
     return Promise.all(filtered.map((a) => this.normalizeActivity(a, options)));
+  }
+
+  /**
+   * Search all of the athlete's activities by text or by interval structure,
+   * newest first. Intervals.icu can't filter a search by sport, date or race,
+   * so this fetches as many results as it allows and filters them here.
+   */
+  async searchActivities(
+    search: ActivitySearch,
+    filters: { sport?: string; oldest?: string; newest?: string; racesOnly?: boolean; limit: number }
+  ): Promise<ActivitySearchMatches> {
+    const byText = 'query' in search;
+    const cap = byText ? MAX_TEXT_SEARCH_RESULTS : MAX_INTERVAL_SEARCH_RESULTS;
+    const found = byText
+      ? await this.fetch<IntervalsActivity[]>(
+          '/activities/search-full',
+          { q: search.query, limit: String(cap) },
+          { operation: 'search activities' }
+        )
+      : await this.fetch<IntervalsActivity[]>(
+          '/activities/interval-search',
+          {
+            minSecs: String(search.intervals.minSeconds),
+            maxSecs: String(search.intervals.maxSeconds),
+            minIntensity: String(search.intervals.minIntensity),
+            maxIntensity: String(search.intervals.maxIntensity),
+            minReps: String(search.intervals.minReps),
+            ...(search.intervals.maxReps != null ? { maxReps: String(search.intervals.maxReps) } : {}),
+            limit: String(cap),
+          },
+          { operation: 'search activities by interval' }
+        );
+
+    const day = (a: IntervalsActivity) => a.start_date_local.slice(0, 10);
+    const newestFirst = [...found].sort((a, b) => b.start_date_local.localeCompare(a.start_date_local));
+    const sport = filters.sport ? normalizeActivityType(filters.sport) : null;
+    const matches = newestFirst.filter((a) => {
+      const type = a.type ? normalizeActivityType(a.type) : null;
+      // Intervals.icu searches a swim's intervals by heart rate, though it
+      // shows their intensity from pace, so its matches would be wrong.
+      if (!byText && type === 'Swimming') return false;
+      return (
+        (!sport || type === sport) &&
+        (!filters.oldest || day(a) >= filters.oldest) &&
+        (!filters.newest || day(a) <= filters.newest) &&
+        (!filters.racesOnly || a.race === true)
+      );
+    });
+
+    // A full page may have left out older activities, unless it already
+    // reaches past the start of the range asked for.
+    const last = newestFirst.at(-1);
+    const reached = found.length >= cap && last ? day(last) : null;
+    const incomplete = reached !== null && (!filters.oldest || reached >= filters.oldest);
+    return {
+      workouts: await Promise.all(
+        matches.slice(0, filters.limit).map((a) => this.normalizeActivity(a, { skipExpensiveCalls: true }))
+      ),
+      totalMatches: matches.length,
+      ...(incomplete ? { searchedBackTo: reached } : {}),
+    };
   }
 
   /**

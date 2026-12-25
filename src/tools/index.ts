@@ -107,7 +107,7 @@ const NOTE_AUTHOR_NOTE =
 const SCHEDULED_ORDERING_NOTE =
   'Workouts scheduled for the same day are not necessarily in the order the athlete will do them.';
 import { HistoricalTools } from './historical.js';
-import type { GetActivityStreamsInput, GetWorkoutDetailsInput } from './types.js';
+import { DEFAULT_SEARCH_RESULTS, type GetActivityStreamsInput, type GetWorkoutDetailsInput, type SearchActivitiesInput } from './types.js';
 import { STREAM_CHANNELS, DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS } from '../utils/streams.js';
 import {
   PlanningTools,
@@ -576,6 +576,34 @@ export class ToolRegistry {
       handler: async (args: { oldest: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength'; type?: 'workouts' | 'races'; include_comments?: boolean }) =>
         this.historicalTools.getActivityHistory(args),
       hints: activityHistoryHints,
+    });
+
+    register({
+      name: 'search_activities',
+      title: 'Search Activities',
+      description: `Finds completed activities across the athlete's whole history, today included, by text or by interval structure, newest first. Pass exactly one of \`query\` (words in the name or description, or an exact \`#tag\`) or \`intervals\` (how long, how hard and how many, e.g. 4 or more of 8-12 minutes at 90-105%). Suits questions about similar or repeated workouts: earlier times a workout was done, past sessions with the same intervals, or past editions of a race. Optional \`sport\`, \`oldest\`, \`newest\` and \`races_only\` narrow the results. Interval search doesn't cover swims, or activities with no intervals in Intervals.icu. Returns the same workout shape as \`get_activity_history\`, without matched Whoop or Garmin data, which \`get_workout_details\` has along with each workout's intervals and notes. For everything in a date range, use \`get_activity_history\`. ${STRAVA_LIMITATION_NOTE}`,
+      inputSchema: {
+        query: z.string().trim().min(1).max(MAX_NAME).optional().describe('Text to find in activity names and descriptions, as one exact phrase, ignoring case (e.g. "Hannan", "70.3"). Start with # for an exact tag (e.g. "#domestique")'),
+        intervals: z
+          .strictObject({
+            min_seconds: z.number().int().min(1).describe('Shortest interval, in seconds. Recorded intervals can be a few seconds shorter than planned (2:56 for a 3-minute one)'),
+            max_seconds: z.number().int().min(1).describe('Longest interval, in seconds'),
+            min_intensity: z.number().int().min(0).describe("Lowest average intensity, as a percentage of the activity's threshold: FTP for rides and running threshold power for runs with power; threshold heart rate for activities without power, such as Zwift runs"),
+            max_intensity: z.number().int().min(0).describe('Highest average intensity, on the same scale'),
+            min_reps: z.number().int().min(1).optional().describe('Fewest matching intervals in the activity (default 1)'),
+            max_reps: z.number().int().min(1).optional().describe('Most matching intervals in the activity (default: no maximum)'),
+          })
+          .optional()
+          .describe('Intervals the activity must contain'),
+        sport: z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength']).optional().describe('Filter by sport type. Interval intensity is measured differently by sport, so without it an interval search can mix unlike sessions'),
+        oldest: z.string().max(MAX_SHORT).optional().describe('Only activities on or after this date (e.g., "2024-01-01", "6 months ago")'),
+        newest: z.string().max(MAX_SHORT).optional().describe('Only activities on or before this date'),
+        races_only: z.boolean().optional().describe('Only activities marked as a race in Intervals.icu. Some legs of a multisport race may not be marked'),
+        limit: z.number().int().min(1).max(50).optional().describe(`Most activities to return (default ${DEFAULT_SEARCH_RESULTS})`),
+      },
+      outputSchema: schemas.searchActivitiesOutputSchema,
+      annotations: READ_ONLY,
+      handler: async (args: SearchActivitiesInput) => this.historicalTools.searchActivities(args),
     });
 
     register({

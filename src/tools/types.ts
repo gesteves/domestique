@@ -69,6 +69,27 @@ export type GetTodaysActivitiesInput = z.infer<typeof GetTodaysActivitiesParams>
 export type GetActivityTotalsInput = z.infer<typeof GetActivityTotalsParams>;
 export type ActivityTypeFilter = 'workouts' | 'races';
 
+/** Results search_activities returns when the call doesn't say. */
+export const DEFAULT_SEARCH_RESULTS = 10;
+
+/** Exactly one of `query` and `intervals`. */
+export interface SearchActivitiesInput {
+  query?: string;
+  intervals?: {
+    min_seconds: number;
+    max_seconds: number;
+    min_intensity: number;
+    max_intensity: number;
+    min_reps?: number;
+    max_reps?: number;
+  };
+  sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength';
+  oldest?: string;
+  newest?: string;
+  races_only?: boolean;
+  limit?: number;
+}
+
 /** A window of a recorded activity, in minutes from its start. */
 export interface ActivityWindowInput {
   from_minute?: number;

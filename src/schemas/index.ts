@@ -1028,6 +1028,13 @@ export const activityHistoryOutputSchema = {
   hints: hintsField,
 } as const;
 
+export const searchActivitiesOutputSchema = {
+  workouts: z.array(WorkoutSummaryZ).describe('Matching activities, newest first, in the same shape as get_activity_history, without Whoop or Garmin data'),
+  total_matches: z.number().describe('How many activities matched, including those past the limit'),
+  searched_back_to: z.string().optional().describe('Set when the search hit the most results Intervals.icu returns: matches before this date may be missing. A more specific search reaches further back'),
+  hints: hintsField,
+} as const;
+
 export const recoveryTrendsOutputSchema = {
   period: periodField,
   summary: z.object({

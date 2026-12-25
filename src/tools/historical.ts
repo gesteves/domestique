@@ -8,7 +8,7 @@ import { WhoopClient } from '../clients/whoop.js';
 import type { GarminClient } from '../clients/garmin.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
-import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period, assertRangeWithin, RANGE_LIMITS } from '../utils/tz.js';
+import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period, assertRangeOrder, assertRangeWithin, RANGE_LIMITS } from '../utils/tz.js';
 import { enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
 import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../utils/training-load.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
@@ -100,7 +100,9 @@ import type {
   GetActivityTotalsInput,
   GetActivityStreamsInput,
   GetWorkoutDetailsInput,
+  SearchActivitiesInput,
 } from './types.js';
+import { DEFAULT_SEARCH_RESULTS } from './types.js';
 /** Internal per-distance best with the raw time, before unit formatting. */
 interface RawPaceBest {
   time_seconds: number;
@@ -396,6 +398,66 @@ export class HistoricalTools {
       period: buildPeriod(startDate, endDate),
       workouts: params.include_comments ? await this.withComments(workouts) : workouts,
       annotations,
+    };
+  }
+
+  /**
+   * Find past activities by text or by interval structure, across all of the
+   * athlete's history. Whoop and Garmin aren't matched: the results can be
+   * years apart, and both are read by date range.
+   */
+  async searchActivities(params: SearchActivitiesInput): Promise<{
+    workouts: NormalizedWorkout[];
+    total_matches: number;
+    searched_back_to?: string;
+  }> {
+    const { intervals } = params;
+    const query = params.query?.trim();
+    if (Boolean(query) === Boolean(intervals)) {
+      throw new ToolInputError('Pass either "query" or "intervals", not both or neither.');
+    }
+    if (intervals) {
+      if (params.sport === 'swimming') {
+        throw new ToolInputError(
+          'Interval search does not work for swims: Intervals.icu matches their intervals by heart rate, not pace. Use "query" to find swims by name, description or tag.'
+        );
+      }
+      const ranges = [
+        ['seconds', intervals.min_seconds, intervals.max_seconds],
+        ['intensity', intervals.min_intensity, intervals.max_intensity],
+        ['reps', intervals.min_reps ?? 1, intervals.max_reps ?? Infinity],
+      ] as const;
+      for (const [name, min, max] of ranges) {
+        if (min > max) throw new ToolInputError(`"min_${name}" (${min}) is more than "max_${name}" (${max}).`);
+      }
+    }
+
+    const timezone = await this.intervals.getAthleteTimezone();
+    const parse = (value: string | undefined, name: string) =>
+      value ? parseDateStringInTimezone(value, timezone, name, { preferPast: true }) : undefined;
+    const oldest = parse(params.oldest, 'oldest');
+    const newest = parse(params.newest, 'newest');
+    if (oldest && newest) assertRangeOrder(oldest, newest, params.oldest);
+
+    const { workouts, totalMatches, searchedBackTo } = await this.intervals.searchActivities(
+      intervals
+        ? {
+            intervals: {
+              minSeconds: intervals.min_seconds,
+              maxSeconds: intervals.max_seconds,
+              minIntensity: intervals.min_intensity,
+              maxIntensity: intervals.max_intensity,
+              minReps: intervals.min_reps ?? 1,
+              maxReps: intervals.max_reps,
+            },
+          }
+        : { query: query! },
+      { sport: params.sport, oldest, newest, racesOnly: params.races_only, limit: params.limit ?? DEFAULT_SEARCH_RESULTS }
+    );
+    return {
+      workouts: workouts.map(withZoneTimesOnly),
+      total_matches: totalMatches,
+      ...(searchedBackTo ? { searched_back_to: searchedBackTo } : {}),
     };
   }
 

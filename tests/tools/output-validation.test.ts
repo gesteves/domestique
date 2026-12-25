@@ -43,6 +43,7 @@ vi.mock('../../src/clients/intervals.js', () => ({
       getAthleteTimezone: vi.fn().mockResolvedValue('America/Denver'),
       getUnitPreferences: vi.fn().mockResolvedValue({ system: 'metric', weight: 'kg', temperature: 'celsius' }),
       getActivities: vi.fn().mockResolvedValue([completed]),
+      searchActivities: vi.fn().mockResolvedValue({ workouts: [completed], totalMatches: 4, searchedBackTo: '2024-03-01' }),
       getPlannedEvents: vi.fn().mockResolvedValue([]),
       getAnnotations: vi.fn().mockResolvedValue([]),
       getRaces: vi.fn().mockResolvedValue([]),
@@ -193,6 +194,12 @@ describe('tool output validates against its outputSchema', () => {
   it('get_activity_history with comments', async () => {
     const out = await call('get_activity_history', { oldest: '2024-12-01', newest: '2024-12-14', include_comments: true });
     expect((out.workouts as Array<{ notes: unknown[] }>)[0].notes).toMatchObject([{ written_by: 'coach', content: 'Cut short.' }]);
+  });
+
+  it('search_activities', async () => {
+    const out = await call('search_activities', { query: 'Ride', limit: 1 });
+    expect(out).toMatchObject({ total_matches: 4, workouts: [{ id: 'i1' }] });
+    expect(out.searched_back_to).toContain('2024');
   });
 
   it('get_period_review', async () => {
