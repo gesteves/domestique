@@ -2939,7 +2939,8 @@ export class IntervalsClient {
     if (data.steps != null) {
       result.steps = data.steps;
     }
-    if (data.comments != null) {
+    // Cleared comments can be stored as an empty string.
+    if (data.comments?.trim()) {
       result.comments = data.comments;
     }
 
