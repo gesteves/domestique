@@ -49,6 +49,47 @@ describe('HistoricalTools', () => {
     vi.useRealTimers();
   });
 
+  describe('searchActivities', () => {
+    const intervals = { min_seconds: 480, max_seconds: 720, min_intensity: 90, max_intensity: 105 };
+
+    beforeEach(() => {
+      vi.mocked(mockIntervalsClient.searchActivities).mockResolvedValue({ workouts: [], totalMatches: 0 });
+    });
+
+    it('searches all history by text, with a default limit', async () => {
+      await tools.searchActivities({ query: ' Hannan ' });
+      expect(mockIntervalsClient.searchActivities).toHaveBeenCalledWith({ query: 'Hannan' }, expect.objectContaining({ limit: 10, oldest: undefined, newest: undefined }));
+      expect(mockWhoopClient.getWorkouts).not.toHaveBeenCalled();
+    });
+
+    it('searches by interval with parsed dates and filters', async () => {
+      await tools.searchActivities({ intervals: { ...intervals, min_reps: 4 }, sport: 'cycling', oldest: '30 days ago', newest: 'today', races_only: true, limit: 3 });
+      expect(mockIntervalsClient.searchActivities).toHaveBeenCalledWith(
+        { intervals: { minSeconds: 480, maxSeconds: 720, minIntensity: 90, maxIntensity: 105, minReps: 4, maxReps: undefined } },
+        { sport: 'cycling', oldest: '2024-11-15', newest: '2024-12-15', racesOnly: true, limit: 3 }
+      );
+    });
+
+    it('reports the total and how far back a capped search reached', async () => {
+      vi.mocked(mockIntervalsClient.searchActivities).mockResolvedValue({ workouts: [], totalMatches: 12, searchedBackTo: '2024-03-01' });
+      expect(await tools.searchActivities({ query: 'ride' })).toEqual({ workouts: [], total_matches: 12, searched_back_to: '2024-03-01' });
+    });
+
+    it.each([
+      ['neither search', {}, /"query" or "intervals"/],
+      ['a blank query', { query: '  ' }, /"query" or "intervals"/],
+      ['both searches', { query: 'x', intervals }, /"query" or "intervals"/],
+      ['swim intervals', { intervals, sport: 'swimming' as const }, /does not work for swims/],
+      ['reversed seconds', { intervals: { ...intervals, min_seconds: 900 } }, /min_seconds/],
+      ['reversed intensity', { intervals: { ...intervals, min_intensity: 110 } }, /min_intensity/],
+      ['reversed reps', { intervals: { ...intervals, min_reps: 5, max_reps: 4 } }, /min_reps/],
+      ['reversed dates', { query: 'x', oldest: '2024-12-01', newest: '2024-11-01' }, /is after/],
+    ])('refuses %s', async (_name, params, message) => {
+      await expect(tools.searchActivities(params)).rejects.toThrow(message);
+      expect(mockIntervalsClient.searchActivities).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getActivityHistory', () => {
     const mockWorkouts: NormalizedWorkout[] = [
       {

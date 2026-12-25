@@ -38,6 +38,7 @@ Tools appear only when what they need is connected: `get_strain_history` and `ge
 ### Historical/Trends
 - `get_strain_history` - Whoop strain, steps, and activities over a date range.
 - `get_activity_history` - Past completed workouts with matched Whoop strain, Garmin Training Effect, calendar annotations, and optionally the comments on each.
+- `search_activities` - Find past workouts by name, description, tag, or interval structure (e.g. 4 or more of 8–12 minutes at threshold), across your whole history.
 - `get_recovery_trends` - HRV, sleep, and recovery patterns over time.
 - `get_wellness_trends` - Daily Intervals.icu wellness metrics, including custom fields, over a date range, with averages and spread.
 - `get_activity_totals` - Aggregated totals over a date range: duration, distance, training load, zone distributions by sport, and wellness averages, optionally by week, month or year.
