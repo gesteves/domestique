@@ -1564,6 +1564,7 @@ export const logWellnessOutputSchema = {
   date: z.string().describe('Date of the wellness record'),
   updated_fields: z.array(z.string()).describe('Fields that were written'),
   heat_adaptation_score: z.string().optional().describe('Heat adaptation score set, when one was given'),
+  previous_comments: z.string().optional().describe("The day's comments before this call, when it replaced or cleared them"),
   skipped_fields: z.array(z.object({
     field: z.string().describe('Field that was not written'),
     reason: z.string().describe('Why it was left unchanged'),

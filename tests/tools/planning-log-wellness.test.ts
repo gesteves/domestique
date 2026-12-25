@@ -49,21 +49,36 @@ describe('PlanningTools logWellness', () => {
     expect(intervals.updateWellness).not.toHaveBeenCalled();
   });
 
-  it('appends comments to the existing ones', async () => {
+  it('replaces existing comments and returns the previous text', async () => {
     vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ comments: 'Slept badly' });
 
-    await tools.logWellness({ comments: 'Left calf tight' });
+    const result = await tools.logWellness({ comments: 'Slept badly, left calf tight' });
 
-    expect(intervals.updateWellness).toHaveBeenCalledWith('2026-05-07', { comments: 'Slept badly\nLeft calf tight' });
+    expect(intervals.updateWellness).toHaveBeenCalledWith('2026-05-07', { comments: 'Slept badly, left calf tight' });
+    expect(result).toEqual({ date: '2026-05-07', updated_fields: ['comments'], previous_comments: 'Slept badly' });
   });
 
-  it("doesn't add the same comment twice when a call is retried", async () => {
-    vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ comments: 'Slept badly\nLeft calf tight' });
+  it('clears comments with an empty string', async () => {
+    vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ comments: 'Slept badly' });
 
-    const result = await tools.logWellness({ comments: 'Left calf tight' });
+    const result = await tools.logWellness({ comments: '' });
 
+    expect(intervals.updateWellness).toHaveBeenCalledWith('2026-05-07', { comments: '' });
+    expect(result.previous_comments).toBe('Slept badly');
+  });
+
+  it('omits previous comments when there were none or they are unchanged', async () => {
+    expect(await tools.logWellness({ comments: 'Left calf tight' })).not.toHaveProperty('previous_comments');
+
+    vi.mocked(intervals.getWellnessRecord).mockResolvedValue({ comments: 'Left calf tight' });
+    expect(await tools.logWellness({ comments: 'Left calf tight' })).not.toHaveProperty('previous_comments');
+  });
+
+  it("doesn't write comments when the existing ones can't be read", async () => {
+    vi.mocked(intervals.getWellnessRecord).mockRejectedValue(new Error('unavailable'));
+
+    await expect(tools.logWellness({ comments: 'Left calf tight' })).rejects.toThrow('unavailable');
     expect(intervals.updateWellness).not.toHaveBeenCalled();
-    expect(result.skipped_fields).toEqual([{ field: 'comments', reason: "already the day's latest comment; not added again" }]);
   });
 
   it('fills device-type values only when empty, reporting the rest as skipped', async () => {

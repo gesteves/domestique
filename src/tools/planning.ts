@@ -152,6 +152,7 @@ export interface LogWellnessResponse {
   date: string;
   updated_fields: string[];
   heat_adaptation_score?: string;
+  previous_comments?: string;
   skipped_fields?: Array<{ field: string; reason: string }>;
 }
 
@@ -1263,9 +1264,10 @@ export class PlanningTools {
   /**
    * Log how the athlete feels, and fill in other wellness values, on a
    * wellness record for today or up to 7 days back. Subjective scales and
-   * custom fields are set as given; comments are appended. Values a device
-   * may supply (sleep, weight, nutrition, blood pressure) are only written
-   * when the record has none, and are reported as skipped otherwise.
+   * custom fields are set as given. Comments replace the day's existing ones
+   * (an empty string clears them), which are returned. Values a device may
+   * supply (sleep, weight, nutrition, blood pressure) are only written when
+   * the record has none, and are reported as skipped otherwise.
    */
   async logWellness(input: LogWellnessInput): Promise<LogWellnessResponse> {
     const timezone = await this.intervals.getAthleteTimezoneStrict();
@@ -1302,17 +1304,14 @@ export class PlanningTools {
       input.blood_pressure !== undefined;
     const record = needsRecord ? await this.intervals.getWellnessRecord(date) : {};
 
-    if (input.comments !== undefined && input.comments.trim()) {
+    // What the day said before, returned so replaced text isn't lost.
+    let previousComments: string | undefined;
+    if (input.comments !== undefined) {
       const existing = typeof record.comments === 'string' ? record.comments.trim() : '';
-      const comment = input.comments.trim();
-      // A retried call mustn't add the same note twice: skip it when the
-      // day's comments already end with it.
-      if (existing.endsWith(comment)) {
-        skipped.push({ field: 'comments', reason: "already the day's latest comment; not added again" });
-      } else {
-        updates.comments = existing ? `${existing}\n${comment}` : comment;
-        updatedFields.push('comments');
-      }
+      const comments = input.comments.trim();
+      updates.comments = comments;
+      updatedFields.push('comments');
+      if (existing && existing !== comments) previousComments = existing;
     }
 
     // Values a device may already have recorded: write only into empty fields.
@@ -1359,6 +1358,7 @@ export class PlanningTools {
       date,
       updated_fields: updatedFields,
       ...(input.heat_adaptation_score !== undefined ? { heat_adaptation_score: formatPercent(input.heat_adaptation_score) } : {}),
+      ...(previousComments !== undefined ? { previous_comments: previousComments } : {}),
       ...(skipped.length > 0 ? { skipped_fields: skipped } : {}),
     };
   }
