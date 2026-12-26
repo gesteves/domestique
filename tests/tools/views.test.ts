@@ -52,14 +52,14 @@ describe('view tools', () => {
 });
 
 describe('view resources', () => {
-  function registeredResources(serverUrl?: string) {
+  function registeredResources(serverUrl?: string, mapboxToken?: string) {
     const resources: Array<{ name: string; uri: string; config: any; read: () => Promise<any> }> = [];
     const server = {
       registerResource: vi.fn((name: string, uri: string, config: any, read: () => Promise<any>) => {
         resources.push({ name, uri, config, read });
       }),
     };
-    registerViewResources(server as never, { serverUrl });
+    registerViewResources(server as never, { serverUrl, mapboxToken });
     return resources;
   }
 
@@ -67,7 +67,7 @@ describe('view resources', () => {
     expect(registeredResources().map((r) => r.uri)).toEqual(Object.keys(VIEWS).map((name) => viewUri(name as never)));
   });
 
-  it('serves HTML as an MCP App, borderless, with no outside origins and the Claude sandbox domain', async () => {
+  it('serves HTML as an MCP App, borderless, with only map images from outside and the Claude sandbox domain', async () => {
     const url = 'https://domestique.example/mcp';
     for (const resource of registeredResources(url)) {
       const { contents } = await resource.read();
@@ -75,9 +75,21 @@ describe('view resources', () => {
       expect(contents[0]).toMatchObject({
         uri: resource.uri,
         mimeType: RESOURCE_MIME_TYPE,
-        _meta: { ui: { prefersBorder: false, csp: {}, domain: claudeViewDomain(url) } },
+        _meta: { ui: { prefersBorder: false, csp: resource.uri === viewUri('workout') ? { resourceDomains: ['https://cdn.zwift.com'] } : {}, domain: claudeViewDomain(url) } },
       });
       expect(contents[0].text).toMatch(/^<!doctype html>/i);
+    }
+  });
+
+  it('gives the workout view alone the Mapbox token and origin', async () => {
+    for (const resource of registeredResources(undefined, 'pk.test-token')) {
+      const { contents } = await resource.read();
+      const workout = resource.uri === viewUri('workout');
+      expect(contents[0]._meta.ui.csp, resource.uri).toEqual(
+        workout ? { resourceDomains: ['https://cdn.zwift.com', 'https://api.mapbox.com'] } : {}
+      );
+      expect(resource.config._meta.ui.csp, resource.uri).toEqual(contents[0]._meta.ui.csp);
+      expect(contents[0].text.includes('<meta name="mapbox-token" content="pk.test-token">'), resource.uri).toBe(workout);
     }
   });
 

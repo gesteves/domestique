@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { bisectLeft, bisectRight } from 'd3-array';
 import { mountView } from '../shared/mount.js';
 import type { App } from '@modelcontextprotocol/ext-apps';
 import { assistantName, callTool, useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS, leadChannel, type WorkoutChannel } from '../shared/metrics.js';
 import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay } from '../shared/format.js';
+import { RouteMap } from './map.js';
+import { buildRoute, isZwift } from './route.js';
 import { Button, ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
 interface Input {
@@ -41,6 +44,8 @@ interface Workout {
   average_cadence?: string;
   intervals?: Interval[];
   intervals_icu_url?: string;
+  zwift_url?: string;
+  device?: string;
   unavailable?: boolean;
   unavailable_reason?: string;
 }
@@ -81,8 +86,8 @@ export function WorkoutView() {
     const swim = /swim/i.test(workout.activity_type ?? '');
     callTool<Streams>(view.app, 'get_activity_streams', {
       activity_id: workout.id,
-      channels: ['power', 'heart_rate', run || swim ? 'pace' : 'speed', 'cadence', 'altitude'],
-      points: 800,
+      channels: ['power', 'heart_rate', run || swim ? 'pace' : 'speed', 'cadence', 'altitude', 'position'],
+      points: 1000,
     })
       .then(({ output }) => current && setStreams(output))
       .catch((e: Error) => current && setStreamError(e.message));
@@ -126,7 +131,7 @@ export function WorkoutView() {
       ) : !streams ? (
         <Skeleton height={fullscreen ? 520 : 200} />
       ) : (
-        <WorkoutCharts app={view.app!} workout={workout} streams={streams} fullscreen={fullscreen} />
+        <WorkoutCharts app={view.app!} workout={workout} streams={streams} fullscreen={fullscreen} theme={view.context.theme} />
       )}
       <div className="actions">
         {view.canFullscreen && <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />}
@@ -173,7 +178,19 @@ interface Section {
   error?: string;
 }
 
-function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workout: Workout; streams: Streams; fullscreen: boolean }) {
+function WorkoutCharts({
+  app,
+  workout,
+  streams,
+  fullscreen,
+  theme,
+}: {
+  app: App;
+  workout: Workout;
+  streams: Streams;
+  fullscreen: boolean;
+  theme?: 'light' | 'dark';
+}) {
   const elapsed = streams.channels.find((c) => c.name === 'elapsed_time')?.values ?? [];
   const x = useMemo(() => elapsed.map((v, i) => v ?? i), [elapsed]);
   const recorded = streams.channels.filter((c) => c.name !== 'elapsed_time' && c.values.some((v) => v != null));
@@ -188,7 +205,32 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
   const latest = useRef(0);
   const intervals = useMemo(() => toBlocks(workout.intervals ?? []), [workout.intervals]);
 
-  if (channels.length === 0) return <Notice>This workout has no recorded power, heart rate, speed or cadence.</Notice>;
+  const route = useMemo(() => {
+    const values = (name: string) => streams.channels.find((c) => c.name === name)?.values;
+    return buildRoute(values('latitude'), values('longitude'));
+  }, [streams]);
+  const map = route && (
+    <RouteMap
+      app={app}
+      route={route}
+      zwift={isZwift(workout)}
+      distance={workout.distance}
+      theme={theme}
+      fullscreen={fullscreen}
+      hover={hover}
+      onHover={setHover}
+      section={section ? [bisectLeft(x, section.from), bisectRight(x, section.to) - 1] : null}
+    />
+  );
+
+  if (channels.length === 0) {
+    return (
+      <div className="route-and-chart">
+        {map}
+        <Notice>This workout has no recorded power, heart rate, speed or cadence.</Notice>
+      </div>
+    );
+  }
 
   const selectRange = (from: number, to: number, label?: string, stats?: Interval) => {
     const request = ++latest.current;
@@ -225,31 +267,34 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
   if (!fullscreen) {
     const channel = channels.find((c) => c.name === selected) ?? channels[0];
     return (
-      <div>
-        {channels.length > 1 && (
-          <div className="controls" style={{ marginBottom: 8 }}>
-            <Segmented
-              label="Metric"
-              choices={channels.map((c) => ({ value: c.name, label: style(c.name).label, color: style(c.name).color }))}
-              value={channel.name}
-              onChange={setSelected}
-            />
-          </div>
-        )}
-        <LineChart
-          label={chartLabel(channel, x)}
-          x={x}
-          series={[{ id: channel.name, label: style(channel.name).label, color: style(channel.name).color, values: channel.values, unit: unitLabel(channel) }]}
-          height={intervals.length ? 200 : 180}
-          yReverse={channel.name === 'pace'}
-          formatX={clock}
-          formatY={(v) => formatValue(channel, v)}
-          hover={hover}
-          onHover={setHover}
-          tooltip={tooltip([channel])}
-          under={intervals.length ? strip : undefined}
-          topSpace={intervals.length ? STRIP_SPACE : 0}
-        />
+      <div className="route-and-chart">
+        {map}
+        <div>
+          {channels.length > 1 && (
+            <div className="controls" style={{ marginBottom: 8 }}>
+              <Segmented
+                label="Metric"
+                choices={channels.map((c) => ({ value: c.name, label: style(c.name).label, color: style(c.name).color }))}
+                value={channel.name}
+                onChange={setSelected}
+              />
+            </div>
+          )}
+          <LineChart
+            label={chartLabel(channel, x)}
+            x={x}
+            series={[{ id: channel.name, label: style(channel.name).label, color: style(channel.name).color, values: channel.values, unit: unitLabel(channel) }]}
+            height={intervals.length ? 200 : 180}
+            yReverse={channel.name === 'pace'}
+            formatX={clock}
+            formatY={(v) => formatValue(channel, v)}
+            hover={hover}
+            onHover={setHover}
+            tooltip={tooltip([channel])}
+            under={intervals.length ? strip : undefined}
+            topSpace={intervals.length ? STRIP_SPACE : 0}
+          />
+        </div>
       </div>
     );
   }
@@ -258,7 +303,8 @@ function WorkoutCharts({ app, workout, streams, fullscreen }: { app: App; workou
   return (
     <div className="workout-layout" data-sidebar={intervals.length > 0 || section !== null || undefined}>
       {/* minmax(0, …): the charts have to shrink when the section card appears beside them. */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, alignContent: 'start' }}>
+        {map}
         {panels.map((c, index) => {
           const last = index === panels.length - 1;
           return (

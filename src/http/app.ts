@@ -198,7 +198,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           ? publicMcpUrl(ctx.requestInfo)
           : undefined;
       (await registryFor(athlete)).registerTools(server);
-      registerViewResources(server, { serverUrl });
+      registerViewResources(server, { serverUrl, mapboxToken: config.mapboxAccessToken });
       return server;
     },
     {

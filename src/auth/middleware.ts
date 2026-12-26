@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'crypto';
 import { localhostAllowedOrigins, originValidationResponse } from '@modelcontextprotocol/server';
-import { logError } from '../utils/logger.js';
+import { logError, logWarn } from '../utils/logger.js';
 import { parseTrainerRoadSports, TRAINERROAD_SPORTS, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
 
 /**
@@ -123,6 +123,18 @@ export function validateEnvironment(): void {
 }
 
 /**
+ * The Mapbox token, if it's a public one. The workout view's HTML carries it to
+ * the browser, so a secret token (`sk.`) is never used.
+ */
+function mapboxTokenFromEnv(): string | null {
+  const token = process.env.MAPBOX_ACCESS_TOKEN?.trim();
+  if (!token) return null;
+  if (/^pk\.[A-Za-z0-9_.-]+$/.test(token)) return token;
+  logWarn('Config', "MAPBOX_ACCESS_TOKEN isn't a public token (pk.…), so outdoor routes are drawn without a base map");
+  return null;
+}
+
+/**
  * Get configuration from environment variables.
  * Note: Whoop tokens are loaded from Redis, not env vars.
  *
@@ -191,6 +203,8 @@ export function getConfig() {
     // Body secret of the Intervals.icu webhook (sign-in mode only), which
     // starts the workout analysis on ACTIVITY_UPLOADED.
     intervalsWebhookSecret: signIn ? (process.env.INTERVALS_WEBHOOK_SECRET ?? null) : null,
+    // Public Mapbox token for the route map in the workout view.
+    mapboxAccessToken: mapboxTokenFromEnv(),
     googleWeather: process.env.GOOGLE_API_KEY
       ? {
           apiKey: process.env.GOOGLE_API_KEY,

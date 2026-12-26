@@ -241,6 +241,16 @@ describe('auth/middleware', () => {
       expect(getConfig().intervalsWebhookSecret).toBeNull();
     });
 
+    it.each([['sign-in', undefined], ['single-user', SINGLE_USER_ENV]] as const)('returns a public Mapbox token in %s mode', (_mode, base) => {
+      useEnv({ MAPBOX_ACCESS_TOKEN: 'pk.abc_1.d-2' }, base);
+      expect(getConfig().mapboxAccessToken).toBe('pk.abc_1.d-2');
+    });
+
+    it.each(['sk.secret', 'pk."><script>', ''])('never uses %j as the Mapbox token', (token) => {
+      useEnv({ MAPBOX_ACCESS_TOKEN: token });
+      expect(getConfig().mapboxAccessToken).toBeNull();
+    });
+
     it('returns a custom port when set', () => {
       useEnv({ PORT: '8080' });
       expect(getConfig().port).toBe(8080);
