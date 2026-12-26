@@ -1,8 +1,14 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { ToolRegistry } from '../../src/tools/index.js';
 import { VIEWS, claudeViewDomain, publicMcpUrl, registerViewResources, viewUri } from '../../src/tools/views.js';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 vi.mock('../../src/clients/intervals.js', () => ({
   IntervalsClient: vi.fn().mockImplementation(function () {
@@ -51,12 +57,31 @@ describe('view tools', () => {
   });
 });
 
+describe('viewUri', () => {
+  it('changes with the built HTML, so hosts drop the copy they kept', () => {
+    const read = vi.mocked(readFileSync);
+    read.mockReturnValueOnce('<p>one</p>').mockReturnValueOnce('<p>two</p>').mockReturnValueOnce('<p>one</p>');
+    const [one, two, again] = [viewUri('workout'), viewUri('workout'), viewUri('workout')];
+    expect(one).toMatch(/^ui:\/\/domestique\/workout\.[0-9a-f]{8}\.html$/);
+    expect(two).not.toBe(one);
+    expect(again).toBe(one);
+  });
+
+  it('has no version when the view is not built', () => {
+    vi.mocked(readFileSync).mockImplementationOnce(() => {
+      throw new Error('ENOENT');
+    });
+    expect(viewUri('workout')).toBe('ui://domestique/workout.html');
+  });
+});
+
 describe('view resources', () => {
   function registeredResources(serverUrl?: string, mapboxToken?: string) {
     const resources: Array<{ name: string; uri: string; config: any; read: () => Promise<any> }> = [];
     const server = {
-      registerResource: vi.fn((name: string, uri: string, config: any, read: () => Promise<any>) => {
-        resources.push({ name, uri, config, read });
+      registerResource: vi.fn((name: string, uri: unknown, config: any, read: () => Promise<any>) => {
+        // The template for other versions is covered over HTTP, in tests/server.test.ts.
+        if (typeof uri === 'string') resources.push({ name, uri, config, read });
       }),
     };
     registerViewResources(server as never, { serverUrl, mapboxToken });

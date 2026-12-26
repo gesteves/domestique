@@ -7,7 +7,7 @@ import {
 } from '@modelcontextprotocol/server';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { createApp } from '../src/http/app.js';
-import { claudeViewDomain } from '../src/tools/views.js';
+import { claudeViewDomain, viewUri } from '../src/tools/views.js';
 import { createDatabase } from '../src/db/index.js';
 import { createAppFetch } from './helpers/app-fetch.js';
 import { stubFetch } from './helpers/browser.js';
@@ -175,16 +175,16 @@ describe('Server', () => {
 
       expect(response.status).toBe(200);
       expect(body.result.resources.map((r: any) => r.uri)).toEqual([
-        'ui://domestique/workout.html',
-        'ui://domestique/training-load.html',
-        'ui://domestique/curve.html',
-        'ui://domestique/today.html',
-        'ui://domestique/weather.html',
+        viewUri('workout'),
+        viewUri('training-load'),
+        viewUri('curve'),
+        viewUri('today'),
+        viewUri('weather'),
       ]);
     });
 
     it('serves a view with the sandbox domain for BETTER_AUTH_URL', async () => {
-      const uri = 'ui://domestique/workout.html';
+      const uri = viewUri('workout');
       const response = await appFetch(`${baseUrl}/mcp`, modernRequest('resources/read', { uri }, { 'Mcp-Name': uri }));
       const body = await readJsonRpc(response);
 
@@ -193,6 +193,15 @@ describe('Server', () => {
       expect(content.mimeType).toBe(RESOURCE_MIME_TYPE);
       expect(content._meta.ui).toEqual({ prefersBorder: false, csp: { resourceDomains: ['https://cdn.zwift.com'] }, domain: claudeViewDomain('http://localhost:3000/mcp') });
       expect(content.text).toMatch(/^<!doctype html>/i);
+    });
+
+    it('serves the current view at an older address, or one without a version', async () => {
+      const read = async (uri: string) => readJsonRpc(await appFetch(`${baseUrl}/mcp`, modernRequest('resources/read', { uri }, { 'Mcp-Name': uri })));
+      const current = (await read(viewUri('workout'))).result.contents[0];
+      for (const uri of ['ui://domestique/workout.00000000.html', 'ui://domestique/workout.html']) {
+        expect((await read(uri)).result.contents[0]).toEqual({ ...current, uri });
+      }
+      expect((await read('ui://domestique/nope.html')).error.message).toContain('not found');
     });
 
     it('calls a tool and returns structuredContent', async () => {

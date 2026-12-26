@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { McpServer } from '@modelcontextprotocol/server';
+import { ProtocolError, ProtocolErrorCode, ResourceTemplate, type McpServer } from '@modelcontextprotocol/server';
 import { RESOURCE_MIME_TYPE, registerAppResource } from '@modelcontextprotocol/ext-apps/server';
 import { logWarn } from '../utils/logger.js';
 
@@ -24,29 +24,47 @@ export const VIEWS = {
 
 export type ViewName = keyof typeof VIEWS;
 
-export function viewUri(name: ViewName): string {
-  return `ui://domestique/${name}.html`;
-}
-
 /** Where the built views live: traced into the standalone build by next.config.ts. */
 const DIST_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'views', 'dist');
 
-const htmlCache = new Map<ViewName, Promise<string>>();
+interface BuiltView {
+  html: string;
+  /** Changes whenever the HTML does. */
+  version: string;
+}
 
-async function readViewHtml(name: ViewName): Promise<string> {
-  let html = htmlCache.get(name);
-  if (!html) {
-    html = readFile(join(DIST_DIR, `${name}.html`), 'utf-8');
-    // Outside production, reread each time, so a rebuilt view shows up without a restart.
-    if (process.env.NODE_ENV === 'production') htmlCache.set(name, html);
-  }
+const builtViews = new Map<ViewName, BuiltView>();
+
+/** A view's built HTML, or null when it isn't built. */
+function builtView(name: ViewName): BuiltView | null {
+  const cached = builtViews.get(name);
+  if (cached) return cached;
+  let html: string;
   try {
-    return await html;
-  } catch (error) {
-    htmlCache.delete(name);
-    logWarn('Views', `View ${name} isn't built; run npm run build:views`, error);
-    return MISSING_VIEW_HTML;
+    html = readFileSync(join(DIST_DIR, `${name}.html`), 'utf-8');
+  } catch {
+    return null;
   }
+  const view = { html, version: createHash('sha256').update(html).digest('hex').slice(0, 8) };
+  // Outside production, reread each time, so a rebuilt view shows up without a restart.
+  if (process.env.NODE_ENV === 'production') builtViews.set(name, view);
+  return view;
+}
+
+/**
+ * A view's address, with its version in it (`workout.1a2b3c4d.html`). Hosts
+ * keep a view's HTML by address, so without the version Claude went on showing
+ * the old view after a deploy.
+ */
+export function viewUri(name: ViewName): string {
+  const version = builtView(name)?.version;
+  return `ui://domestique/${name}${version ? `.${version}` : ''}.html`;
+}
+
+function viewHtml(name: ViewName): string {
+  const view = builtView(name);
+  if (!view) logWarn('Views', `View ${name} isn't built; run npm run build:views`);
+  return view?.html ?? MISSING_VIEW_HTML;
 }
 
 const MISSING_VIEW_HTML =
@@ -98,21 +116,40 @@ function withMapboxToken(html: string, token: string): string {
  * Register every view as a `ui://` resource. Views draw only what their tool
  * returns or calls, so the content security policy allows no outside origins,
  * except for the map images in the workout view; fonts come from the host.
+ *
+ * Each view is listed at its current address. Any other version of it, or none,
+ * gets the current view too: earlier chats, and clients that haven't reread
+ * the tool list since a deploy, still ask for the address they know.
  */
 export function registerViewResources(server: McpServer, options: ViewResourceOptions = {}): void {
   const domain = options.serverUrl ? claudeViewDomain(options.serverUrl) : undefined;
   const { mapboxToken } = options;
-  for (const name of Object.keys(VIEWS) as ViewName[]) {
-    const uri = viewUri(name);
+  const describe = (name: ViewName) => {
     const hasMap = name === 'workout';
     const csp = hasMap ? { resourceDomains: [ZWIFT_MAPS_ORIGIN, ...(mapboxToken ? [MAPBOX_ORIGIN] : [])] } : {};
     const ui = { prefersBorder: false, csp, ...(domain ? { domain } : {}) };
-    const read = async () => {
-      const html = await readViewHtml(name);
-      return hasMap && mapboxToken ? withMapboxToken(html, mapboxToken) : html;
+    const read = async (uri: string) => {
+      const html = viewHtml(name);
+      const text = hasMap && mapboxToken ? withMapboxToken(html, mapboxToken) : html;
+      return { contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text, _meta: { ui } }] };
     };
-    registerAppResource(server, VIEWS[name].title, uri, { mimeType: RESOURCE_MIME_TYPE, _meta: { ui } }, async () => ({
-      contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: await read(), _meta: { ui } }],
-    }));
+    return { ui, read };
+  };
+
+  for (const name of Object.keys(VIEWS) as ViewName[]) {
+    const uri = viewUri(name);
+    const { ui, read } = describe(name);
+    registerAppResource(server, VIEWS[name].title, uri, { mimeType: RESOURCE_MIME_TYPE, _meta: { ui } }, () => read(uri));
   }
+
+  server.registerResource(
+    'Other versions of a view',
+    new ResourceTemplate('ui://domestique/{file}', { list: undefined }),
+    { mimeType: RESOURCE_MIME_TYPE },
+    async (uri, { file }) => {
+      const name = /^([a-z-]+)(\.[0-9a-f]+)?\.html$/.exec(String(file))?.[1];
+      if (!name || !Object.hasOwn(VIEWS, name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Resource ${uri.href} not found`);
+      return describe(name as ViewName).read(uri.href);
+    }
+  );
 }
