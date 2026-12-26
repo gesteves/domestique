@@ -1234,6 +1234,17 @@ export const upcomingActivitiesOutputSchema = {
 } as const;
 
 export const zwiftRoutesOutputSchema = {
+  plan: z.object({
+    distance: z.string().describe('Distance the workout should cover, lead-in included'),
+    expected_speed: z.string().optional().describe('Speed or pace used to place the intervals'),
+    intervals: z.array(z.object({
+      label: z.string().describe('What the interval is'),
+      start_offset: z.string().describe('Elapsed time at the start of the interval'),
+      duration: z.string().describe('Length of the interval'),
+      start_distance: z.string().describe('Estimated distance ridden when it starts'),
+      end_distance: z.string().describe('Estimated distance ridden when it ends'),
+    }).passthrough()).optional().describe("Where each interval falls at a steady expected_speed: an estimate, since hills and drafting change the real speed. Distances count from the start of the ride, so subtract the route's lead-in to find the place on the route"),
+  }).passthrough().optional().describe('The planned workout. Only present when the call described one'),
   total_matches: z.number().describe('Routes that match the filters, including any beyond the limit'),
   routes: z.array(z.object({
     name: z.string().describe('Route name, as shown in Zwift'),

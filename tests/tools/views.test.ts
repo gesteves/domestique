@@ -38,6 +38,7 @@ describe('view tools', () => {
     get_pace_curve: viewUri('curve'),
     get_hr_curve: viewUri('curve'),
     get_weather_forecast: viewUri('weather'),
+    search_zwift_routes: viewUri('zwift-routes'),
   };
 
   it('name their view in _meta.ui.resourceUri, and in the legacy key', () => {
@@ -100,7 +101,7 @@ describe('view resources', () => {
       expect(contents[0]).toMatchObject({
         uri: resource.uri,
         mimeType: RESOURCE_MIME_TYPE,
-        _meta: { ui: { prefersBorder: false, csp: resource.uri === viewUri('workout') ? { resourceDomains: ['https://cdn.zwift.com'] } : {}, domain: claudeViewDomain(url) } },
+        _meta: { ui: { prefersBorder: false, csp: [viewUri('workout'), viewUri('zwift-routes')].includes(resource.uri) ? { resourceDomains: ['https://cdn.zwift.com'] } : {}, domain: claudeViewDomain(url) } },
       });
       expect(contents[0].text).toMatch(/^<!doctype html>/i);
     }
@@ -111,7 +112,7 @@ describe('view resources', () => {
       const { contents } = await resource.read();
       const workout = resource.uri === viewUri('workout');
       expect(contents[0]._meta.ui.csp, resource.uri).toEqual(
-        workout ? { resourceDomains: ['https://cdn.zwift.com', 'https://api.mapbox.com'] } : {}
+        workout ? { resourceDomains: ['https://cdn.zwift.com', 'https://api.mapbox.com'] } : resource.uri === viewUri('zwift-routes') ? { resourceDomains: ['https://cdn.zwift.com'] } : {}
       );
       expect(resource.config._meta.ui.csp, resource.uri).toEqual(contents[0]._meta.ui.csp);
       expect(contents[0].text.includes('<meta name="mapbox-token" content="pk.test-token">'), resource.uri).toBe(workout);

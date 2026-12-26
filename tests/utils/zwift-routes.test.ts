@@ -88,6 +88,36 @@ describe('searchZwiftRoutes', () => {
     expect(searchZwiftRoutes({ sport: 'cycling', query: 'no such route' })).toEqual({ total_matches: 0, routes: [] });
   });
 
+  it('places intervals along the ride, and leaves the matches as they were', () => {
+    const base = { sport: 'cycling', world: 'Paris' } as const;
+    const { plan, ...rest } = searchZwiftRoutes({
+      ...base,
+      planned_distance: '64 km',
+      expected_speed: '30 km/h',
+      intervals: [{ label: '3 min at 108% FTP', from_minute: 20, to_minute: 23 }],
+    });
+    expect(rest).toEqual(searchZwiftRoutes(base));
+    expect(plan).toEqual({
+      distance: '64.0 km',
+      expected_speed: '30.0 km/h',
+      intervals: [{ label: '3 min at 108% FTP', start_offset: '0:20:00', duration: '0:03:00', start_distance: '10.0 km', end_distance: '11.5 km' }],
+    });
+  });
+
+  it('plans up to the last interval without a distance, and takes a running pace', () => {
+    const { plan } = searchZwiftRoutes({ sport: 'running', expected_speed: '5:00/km', intervals: [{ label: 'Steady', from_minute: 10, to_minute: 30 }] });
+    expect(plan).toMatchObject({ distance: '6.0 km', expected_speed: '5:00/km' });
+  });
+
+  it('explains a plan it can’t place', () => {
+    const interval = { label: 'Sprint', from_minute: 5, to_minute: 6 };
+    expect(() => searchZwiftRoutes({ sport: 'cycling', planned_distance: '40 km', intervals: [interval] })).toThrow('needs `expected_speed`');
+    expect(() => searchZwiftRoutes({ sport: 'cycling', expected_speed: '34 km/h' })).toThrow('needs `planned_distance`');
+    expect(() => searchZwiftRoutes({ sport: 'cycling', expected_speed: '34 km/h', intervals: [{ ...interval, to_minute: 5 }] })).toThrow('end after it starts');
+    expect(() => searchZwiftRoutes({ sport: 'cycling', planned_distance: '40 km', expected_speed: 'fast' })).toThrow('speed "fast"');
+    expect(() => searchZwiftRoutes({ sport: 'cycling', planned_distance: '900 km' })).toThrow('at most 500.0 km');
+  });
+
   it('explains bad input', () => {
     expect(() => searchZwiftRoutes({ sport: 'cycling', min_distance: '40' })).toThrow('distance "40"');
     expect(() => searchZwiftRoutes({ sport: 'cycling', max_climbing_ratio: '1%' })).toThrow('climbing ratio "1%"');

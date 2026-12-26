@@ -1,3 +1,4 @@
+import { bisectLeft, bisectRight } from 'd3-array';
 import type { World } from 'zwift-data';
 import { zwiftWorld, type LatLng } from '../../utils/zwift-worlds.js';
 
@@ -94,6 +95,12 @@ export function routeLines(points: Array<LatLng | null>, from = 0, to = points.l
   }
   if (line.length) lines.push(line);
   return lines.filter((l) => l.length > 1);
+}
+
+/** First and last sample of a section: at least the two around it, so a short sprint still shows on the map. */
+export function samplesBetween(x: number[], from: number, to: number): [number, number] {
+  const [first, last] = [bisectLeft(x, from), bisectRight(x, to) - 1];
+  return last - first >= 1 ? [first, last] : [Math.max(0, bisectRight(x, from) - 1), Math.min(x.length - 1, bisectLeft(x, to))];
 }
 
 /**

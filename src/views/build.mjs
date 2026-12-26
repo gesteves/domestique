@@ -11,8 +11,9 @@ import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { licenses } from './licenses.mjs';
+import { zwiftTracks } from './zwift-tracks.mjs';
 
-const VIEWS = ['workout', 'training-load', 'curve', 'today', 'weather'];
+const VIEWS = ['workout', 'training-load', 'curve', 'today', 'weather', 'zwift-routes'];
 const root = dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
 // `node build.mjs curve today` builds only those views.
@@ -24,7 +25,7 @@ for (const view of only.length ? VIEWS.filter((v) => only.includes(v)) : VIEWS) 
     root,
     base: './',
     logLevel: 'warn',
-    plugins: [react(), viteSingleFile({ removeViteModuleLoader: true }), licenses(`${view}.html`)],
+    plugins: [react(), ...(view === 'zwift-routes' ? [zwiftTracks()] : []), viteSingleFile({ removeViteModuleLoader: true }), licenses(`${view}.html`)],
     build: {
       // Browsers with native light-dark(): left alone, it follows the host's theme
       // (color-scheme on <html>); the transpiled fallback follows the OS instead.

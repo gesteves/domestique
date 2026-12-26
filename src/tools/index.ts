@@ -719,8 +719,9 @@ export class ToolRegistry {
 
     register({
       name: 'search_zwift_routes',
+      view: 'zwift-routes',
       title: 'Search Zwift Routes',
-      description: `Finds Zwift routes for a ride or run by world, name, distance, climbing, hilliness or the segments on them, sorted by any of those measures. Returns each route's distance and climbing for one pass, its lead-in, whether it's a loop, its segments, XP and a Zwift Insider link. Suits choosing a course for a planned workout or a goal, such as the flattest route that covers a distance in few laps. Doesn't estimate times or lap counts, and doesn't know which guest worlds are open on a given day, or which routes the athlete has ridden. Routes that can only be ridden in events are left out unless \`include_event_only\` is set. The list comes with Domestique, so Zwift's newest routes may be missing.`,
+      description: `Finds Zwift routes for a ride or run by world, name, distance, climbing, hilliness or the segments on them, sorted by any of those measures. Returns each route's distance and climbing for one pass, its lead-in, whether it's a loop, its segments, XP and a Zwift Insider link. Suits choosing a course for a planned workout or a goal, such as the flattest route that covers a distance in few laps. \`planned_distance\` shows how much of a route the workout covers in the interactive view, with its laps, map and elevation profile; it doesn't filter. \`intervals\` and \`expected_speed\` also place the workout's intervals on the routes, as an estimate, and are only for intervals whose timing is known (TrainerRoad's calendar descriptions often leave it out). The JSON result has no lap counts or time estimates. Doesn't know which guest worlds are open on a given day, or which routes the athlete has ridden. Routes that can only be ridden in events are left out unless \`include_event_only\` is set. The list comes with Domestique, so Zwift's newest routes may be missing.`,
       inputSchema: {
         sport: z.enum(['cycling', 'running']).describe('Sport the route has to allow. Some routes are for running only'),
         query: z.string().trim().min(1).max(MAX_NAME).optional().describe('Text to find in the route name, ignoring case and accents (e.g. "tempus fugit")'),
@@ -737,6 +738,13 @@ export class ToolRegistry {
         sort_by: z.enum(ZWIFT_ROUTE_SORTS).optional().describe('What to sort by (default distance). Ties go to the longer route'),
         order: z.enum(['asc', 'desc']).optional().describe('Sort direction (default asc: shortest, flattest or least first)'),
         limit: z.number().int().min(1).max(50).optional().describe(`Most routes to return (default ${DEFAULT_ZWIFT_ROUTES})`),
+        planned_distance: z.string().max(MAX_SHORT).optional().describe('Distance the workout should cover, with its unit (e.g. "68 km"). Defaults to the end of the last of the `intervals`'),
+        expected_speed: z.string().max(MAX_SHORT).optional().describe('Average speed or pace expected for the workout, with its unit (e.g. "34 km/h", "21 mph", "5:45/km"). Required with `intervals`'),
+        intervals: z.array(z.object({
+          label: z.string().trim().min(1).max(MAX_SHORT).describe('What the interval is (e.g. "3 min at 108% FTP")'),
+          from_minute: z.number().min(0).max(1440).describe('Minutes from the start of the workout to the start of the interval'),
+          to_minute: z.number().min(0).max(1440).describe('Minutes from the start of the workout to the end of the interval'),
+        })).max(MAX_LIST).optional().describe('The work intervals of the workout, without warmup, recoveries or cooldown. Only ones with known timing'),
       },
       outputSchema: schemas.zwiftRoutesOutputSchema,
       annotations: LOCAL_READ_ONLY,
