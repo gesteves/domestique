@@ -553,6 +553,55 @@ thead th {
   color: var(--ink);
 }
 
+.segment-list {
+  display: grid;
+  gap: 8px;
+  max-height: 420px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.segment-list .interval-row {
+  width: 100%;
+  padding-left: 32px;
+}
+
+.segment-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 8px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+}
+
+.segment-name strong {
+  color: var(--ink);
+  font-weight: var(--strong);
+}
+
+/* The same number on the map and in the list. */
+.segment-number {
+  flex: none;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--route, var(--ink));
+  color: var(--route-casing, light-dark(#fff, #30302e));
+  font-size: 11px;
+  font-weight: var(--strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+
+.route-map .segment-number {
+  box-shadow: 0 0 0 2px var(--route-casing);
+}
+
 .section-card {
   display: grid;
   gap: 10px;

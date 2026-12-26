@@ -144,6 +144,23 @@ const WorkoutIntervalZ = z.object({
   end_ambient_temperature: z.string().optional().describe('Ambient temperature at the end of the interval'),
 }).passthrough();
 
+const ZwiftSegmentEffortZ = z.object({
+  name: z.string().describe("Segment name in Zwift. Strava's name for the same segment can differ"),
+  type: z.enum(['sprint', 'climb', 'segment']).describe('Kind of segment'),
+  pass: z.number().describe('Which time over this segment in the activity: 1 for the first'),
+  start_offset: z.string().describe('Elapsed time from the start of the activity to the start of the segment'),
+  duration: z.string().describe('Time on the segment, including any stops'),
+  distance: z.string().describe('Distance covered on the segment'),
+  average_power: z.string().optional().describe('Average power on the segment'),
+  average_hr: z.string().optional().describe('Average heart rate on the segment'),
+  average_cadence: z.string().optional().describe('Average cadence on the segment'),
+  average_speed: z.string().optional().describe('Average speed on the segment'),
+  average_pace: z.string().optional().describe('Average pace on the segment (running)'),
+  average_gradient: z.string().optional().describe('Average gradient of the climb'),
+  climb_category: z.string().optional().describe('Category of the climb: 4 (easiest) to 1, then HC'),
+  strava_segment_url: z.string().optional().describe('The same segment on Strava'),
+}).passthrough();
+
 const IntervalGroupZ = z.object({
   id: z.string().optional().describe('Group identifier (e.g., "56s@314w91rpm" - human-readable summary of the repeated effort)'),
   count: z.number().optional().describe('Number of repetitions in this interval set'),
@@ -374,7 +391,7 @@ const WorkoutSummaryZ = z.object({
   threshold_pace: z.string().optional().describe('Threshold pace at time of activity (running/swimming)'),
 
   notes: z.array(WorkoutNoteZ).optional().describe('Notes/messages left by the athlete or others (e.g., a coach) for this activity'),
-  unavailable_details: z.array(z.enum(['intervals', 'recorded_metrics', 'weather'])).optional().describe('Details that could not be read, so their absence does not mean there are none. recorded_metrics covers heat, temperature, running and cycling dynamics, and per-interval progression. Retrying may help'),
+  unavailable_details: z.array(z.enum(['intervals', 'recorded_metrics', 'weather'])).optional().describe('Details that could not be read, so their absence does not mean there are none. recorded_metrics covers heat, temperature, running and cycling dynamics, per-interval progression, and Zwift segments. Retrying may help'),
   notes_unavailable: z.boolean().optional().describe('True when the notes were asked for but could not be read; absence of notes then does not mean there are none'),
 
   // Whoop match data — present in summary too because matching is cheap and high-signal
@@ -389,6 +406,7 @@ const WorkoutSummaryZ = z.object({
 const WorkoutDetailZ = WorkoutSummaryZ.extend({
   intervals: z.array(WorkoutIntervalZ).optional().describe('Individual workout intervals with detailed metrics (power, HR, cadence, duration, timing)'),
   interval_groups: z.array(IntervalGroupZ).optional().describe('Grouped intervals showing repeated efforts (e.g., "4x 5m @ 200w")'),
+  zwift_segments: z.array(ZwiftSegmentEffortZ).optional().describe('Zwift activities only: each pass of a timed Zwift climb, sprint or other segment, in order, matched from the recorded position. Segments missing from the zwift-data list are not matched. With a smart trainer holding the power, times reflect the workout and the terrain more than effort'),
   weather_description: z.string().optional().describe('Weather summary for outdoor activities. Not included for indoor activities'),
 }).passthrough();
 
@@ -1213,6 +1231,28 @@ export const upcomingActivitiesOutputSchema = {
     }).passthrough()).describe('Daytime forecast at each weather location'),
   }).passthrough()).optional().describe('Daytime forecast for each day in the next 9 with a planned workout or race. Use get_weather_forecast for hourly detail, air quality and pollen'),
   hints: hintsField,
+} as const;
+
+export const zwiftRoutesOutputSchema = {
+  total_matches: z.number().describe('Routes that match the filters, including any beyond the limit'),
+  routes: z.array(z.object({
+    name: z.string().describe('Route name, as shown in Zwift'),
+    world: z.string().describe('Zwift world the route is in'),
+    distance: z.string().describe('Distance of the route once, without the lead-in'),
+    elevation_gain: z.string().describe('Climbing over the route once, without the lead-in'),
+    climbing_ratio: z.string().describe('Climbing per distance: lower is flatter'),
+    lead_in_distance: z.string().optional().describe('Distance ridden once, before the route starts'),
+    lead_in_elevation_gain: z.string().optional().describe('Climbing in the lead-in'),
+    is_loop: z.boolean().describe('Whether the route ends where it starts, so it can be repeated in laps'),
+    event_only: z.boolean().optional().describe('True when the route can only be ridden in an event'),
+    segments: z.array(z.object({
+      name: z.string().describe('Segment name'),
+      type: z.enum(['sprint', 'climb', 'segment']).describe('Kind of segment'),
+      times: z.number().optional().describe('Times the segment comes up in one pass of the route'),
+    }).passthrough()).optional().describe('Timed sprints, climbs and other segments on the route'),
+    xp: z.number().optional().describe('XP for finishing the route'),
+    zwift_insider_url: z.string().optional().describe('Route guide on Zwift Insider'),
+  }).passthrough()).describe('Matching routes, in the requested order'),
 } as const;
 
 export const workoutDetailsOutputSchema = {

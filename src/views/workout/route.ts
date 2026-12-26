@@ -1,11 +1,12 @@
-import { worlds, type World } from 'zwift-data';
+import type { World } from 'zwift-data';
+import { zwiftWorld, type LatLng } from '../../utils/zwift-worlds.js';
 
 /**
  * The route behind the workout view's map: where the activity went, and what
  * to draw it on. No DOM here, so tests can cover all of it.
  */
 
-export type LatLng = [latitude: number, longitude: number];
+export type { LatLng };
 
 export interface Route {
   /** One position per stream sample, null where none was recorded: the same indexes as the charts. */
@@ -95,28 +96,13 @@ export function routeLines(points: Array<LatLng | null>, from = 0, to = points.l
   return lines.filter((l) => l.length > 1);
 }
 
-export function isZwift(workout: { zwift_url?: string; device?: string }): boolean {
-  return !!workout.zwift_url || /^zwift/i.test(workout.device ?? '');
-}
-
-/** The Zwift world that holds most of the route. */
-export function zwiftWorld(route: Route): World | null {
-  const recorded = route.points.filter((p): p is LatLng => p !== null);
-  return (
-    worlds.find(({ bounds: [[north, west], [south, east]] }) => {
-      const inside = recorded.filter(([lat, lng]) => lat <= north && lat >= south && lng >= west && lng <= east);
-      return inside.length > recorded.length / 2;
-    }) ?? null
-  );
-}
-
 /**
  * What to draw the route on. Many Zwift worlds sit on the real place they're
  * modeled on, so coordinates alone never make an activity a Zwift one.
  */
 export function chooseGround(route: Route, zwift: boolean, token: string | null): Ground {
   if (zwift) {
-    const world = zwiftWorld(route);
+    const world = zwiftWorld(route.points);
     return world ? { kind: 'zwift', world, color: WORLD_COLORS[world.slug] ?? 'transparent' } : { kind: 'plain' };
   }
   return token ? { kind: 'mapbox', token } : { kind: 'plain' };
