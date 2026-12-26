@@ -190,6 +190,7 @@ export interface NormalizedWorkout {
   // Detailed interval data (only included with skipExpensiveCalls: false)
   intervals?: WorkoutInterval[]; // Individual intervals with power, HR, cadence, and timing data
   interval_groups?: IntervalGroup[]; // Grouped intervals (e.g., "4x 5m @ 200w")
+  zwift_segments?: ZwiftSegmentEffort[]; // Zwift activities: each pass of a timed climb, sprint or other segment
 
   // Rolling fitness estimates
   rolling_ftp?: string;
@@ -1352,6 +1353,24 @@ export interface IntervalThirds {
   heart_rate?: string[];
   cadence?: string[];
   pace?: string[]; // Runs, walks, hikes and swims
+}
+
+/** One pass of a timed Zwift segment. */
+export interface ZwiftSegmentEffort {
+  name: string; // e.g., "Montmartre KOM"
+  type: 'sprint' | 'climb' | 'segment';
+  pass: number; // 1 for the first time over it in the activity
+  start_offset: string; // Elapsed time from activity start, e.g. "0:44:52"
+  duration: string;
+  distance: string;
+  average_power?: string;
+  average_hr?: string;
+  average_cadence?: string;
+  average_speed?: string;
+  average_pace?: string; // Runs
+  average_gradient?: string; // Climbs
+  climb_category?: string; // "4" (easiest) to "1", then "HC"
+  strava_segment_url?: string;
 }
 
 export interface IntervalGroup {

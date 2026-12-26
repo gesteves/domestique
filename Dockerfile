@@ -19,7 +19,7 @@ RUN --mount=type=secret,id=WEBAWESOME_NPM_TOKEN \
 
 # Copy source files
 COPY tsconfig.json tsconfig.scripts.json next.config.ts postcss.config.mjs ./
-COPY scripts/build-web-awesome-css.mjs scripts/
+COPY scripts/build-web-awesome-css.mjs scripts/build-zwift-segments.mjs scripts/
 COPY src/ ./src/
 
 # Build the Next.js server (.next/standalone) and the operator scripts (dist/)

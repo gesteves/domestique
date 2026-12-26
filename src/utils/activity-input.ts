@@ -32,6 +32,9 @@ const METERS_PER_UNIT: Record<string, number> = {
   yd: 0.9144,
   yard: 0.9144,
   yards: 0.9144,
+  ft: 0.3048,
+  foot: 0.3048,
+  feet: 0.3048,
 };
 
 /**

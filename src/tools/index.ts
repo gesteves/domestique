@@ -50,7 +50,7 @@ const MODIFIES_EXTERNAL: ToolAnnotations = {
   openWorldHint: true,
 };
 
-// The same, for Domestique's own data (routines, settings): no outside
+// The same, for Domestique's own data (routines, settings, Zwift routes): no outside
 // service is involved, so the world is closed.
 const LOCAL_READ_ONLY: ToolAnnotations = { ...READ_ONLY, openWorldHint: false };
 const LOCAL_CREATES: ToolAnnotations = { ...CREATES_EXTERNAL, openWorldHint: false };
@@ -120,6 +120,7 @@ import { CALENDAR_COLORS, CALENDAR_COLOR_PATTERN, CALENDAR_EVENT_KINDS, CALENDAR
 
 const CALENDAR_SPORTS = Object.keys(CALENDAR_EVENT_SPORT_TYPES) as [keyof typeof CALENDAR_EVENT_SPORT_TYPES, ...Array<keyof typeof CALENDAR_EVENT_SPORT_TYPES>];
 import * as schemas from '../schemas/index.js';
+import { DEFAULT_ZWIFT_ROUTES, searchZwiftRoutes, ZWIFT_ROUTE_SORTS, ZWIFT_WORLDS, type SearchZwiftRoutesInput } from '../utils/zwift-routes.js';
 import { buildToolResponse, getViewData, type ToolResponse } from '../utils/response-builder.js';
 import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import { viewUri, type ViewName } from './views.js';
@@ -609,7 +610,7 @@ export class ToolRegistry {
     register({
       name: 'get_workout_details',
       title: 'Workout Details',
-      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/pace/HR/cadence, each with its averages by thirds (to see a fade or a cadence drop inside a rep), interval groups, athlete and coach notes, weather, power/pace/HR/heat zones, CORE core and skin temperature, respiration rate, running dynamics and pedaling averages when the sensors recorded them, matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected — all in one call. Activity IDs are listed wherever completed workouts are (\`get_activity_history\`, \`get_todays_summary\`, etc.). Returns substantially more data than a history list entry, so it suits questions about a specific workout. For a stretch that isn't an interval (a climb, the last 20 minutes), pass \`from_minute\`/\`to_minute\` or \`last_minutes\` to get \`segment\` stats for it; set \`include_power_hr\` for the power-to-HR ratio per half and decoupling. For second-by-second data, use \`get_activity_streams\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
+      description: `Full per-workout drill-down for a single activity by ID — interval-by-interval power/pace/HR/cadence, each with its averages by thirds (to see a fade or a cadence drop inside a rep), interval groups, timed climbs and sprints on Zwift, athlete and coach notes, weather, power/pace/HR/heat zones, CORE core and skin temperature, respiration rate, running dynamics and pedaling averages when the sensors recorded them, matched Whoop strain, and Garmin's Training Effect, stamina, step speed loss, and impact load when Garmin is connected — all in one call. Activity IDs are listed wherever completed workouts are (\`get_activity_history\`, \`get_todays_summary\`, etc.). Returns substantially more data than a history list entry, so it suits questions about a specific workout. For a stretch that isn't an interval (a climb, the last 20 minutes), pass \`from_minute\`/\`to_minute\` or \`last_minutes\` to get \`segment\` stats for it; set \`include_power_hr\` for the power-to-HR ratio per half and decoupling. For second-by-second data, use \`get_activity_streams\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         activity_id: ACTIVITY_ID.describe('Intervals.icu activity ID (e.g., "i111325719")'),
         from_minute: z.number().min(0).optional().describe('Also return stats for a section of the workout starting at this minute'),
@@ -714,6 +715,32 @@ export class ToolRegistry {
         return weather?.length ? { ...upcoming, weather } : upcoming;
       },
       hints: [trainerroadSyncHint],
+    });
+
+    register({
+      name: 'search_zwift_routes',
+      title: 'Search Zwift Routes',
+      description: `Finds Zwift routes for a ride or run by world, name, distance, climbing, hilliness or the segments on them, sorted by any of those measures. Returns each route's distance and climbing for one pass, its lead-in, whether it's a loop, its segments, XP and a Zwift Insider link. Suits choosing a course for a planned workout or a goal, such as the flattest route that covers a distance in few laps. Doesn't estimate times or lap counts, and doesn't know which guest worlds are open on a given day, or which routes the athlete has ridden. Routes that can only be ridden in events are left out unless \`include_event_only\` is set. The list comes with Domestique, so Zwift's newest routes may be missing.`,
+      inputSchema: {
+        sport: z.enum(['cycling', 'running']).describe('Sport the route has to allow. Some routes are for running only'),
+        query: z.string().trim().min(1).max(MAX_NAME).optional().describe('Text to find in the route name, ignoring case and accents (e.g. "tempus fugit")'),
+        world: z.enum(ZWIFT_WORLDS).optional().describe('Only routes in this world'),
+        segment: z.string().trim().min(1).max(MAX_NAME).optional().describe('Only routes with a segment whose name contains this text (e.g. "Alpe du Zwift")'),
+        min_distance: z.string().max(MAX_SHORT).optional().describe('Shortest route, for one pass, with its unit (e.g. "30 km", "20 mi")'),
+        max_distance: z.string().max(MAX_SHORT).optional().describe('Longest route, for one pass, with its unit'),
+        min_elevation_gain: z.string().max(MAX_SHORT).optional().describe('Least climbing, for one pass, with its unit (e.g. "500 m", "1500 ft")'),
+        max_elevation_gain: z.string().max(MAX_SHORT).optional().describe('Most climbing, for one pass, with its unit'),
+        min_climbing_ratio: z.string().max(MAX_SHORT).optional().describe('Least climbing per distance, for hilly routes, with its unit (e.g. "15 m/km", "80 ft/mi")'),
+        max_climbing_ratio: z.string().max(MAX_SHORT).optional().describe('Most climbing per distance, for flat routes, with its unit (e.g. "6 m/km", "30 ft/mi")'),
+        loops_only: z.boolean().optional().describe('Only routes that end where they start'),
+        include_event_only: z.boolean().optional().describe('Also return routes that can only be ridden in events'),
+        sort_by: z.enum(ZWIFT_ROUTE_SORTS).optional().describe('What to sort by (default distance). Ties go to the longer route'),
+        order: z.enum(['asc', 'desc']).optional().describe('Sort direction (default asc: shortest, flattest or least first)'),
+        limit: z.number().int().min(1).max(50).optional().describe(`Most routes to return (default ${DEFAULT_ZWIFT_ROUTES})`),
+      },
+      outputSchema: schemas.zwiftRoutesOutputSchema,
+      annotations: LOCAL_READ_ONLY,
+      handler: async (args: SearchZwiftRoutesInput) => searchZwiftRoutes(args),
     });
 
     // ============================================

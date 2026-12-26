@@ -44,6 +44,7 @@ Tools appear only when what they need is connected: `get_strain_history` and `ge
 
 ### Planning
 - `get_upcoming_activities` - Planned workouts (TrainerRoad and Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
+- `search_zwift_routes` - Search Zwift's routes by world, distance, climbing, flatness, or segments, to find a course for a workout.
 
 ### Workout Management
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description; swims are written as text to paste into the FORM app, and workouts without a name get one in a consistent format.
@@ -75,7 +76,7 @@ Tools appear only when what they need is connected: `get_strain_history` and `ge
 
 ### Analysis
 - `get_training_load_trends` - CTL, ATL, TSB, ramp rate, ACWR, and estimated FTP by sport over time, daily or weekly, projected forward from planned workouts.
-- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, running dynamics, pedaling, core temperature, matched Whoop strain, and Garmin's Training Effect, stamina and running impact, plus stats for any section of it and power vs. heart rate.
+- `get_workout_details` - All details for one workout: intervals, notes, weather, zones, running dynamics, pedaling, core temperature, timed climbs and sprints on Zwift, matched Whoop strain, and Garmin's Training Effect, stamina and running impact, plus stats for any section of it and power vs. heart rate.
 - `get_activity_streams` - Recorded second-by-second data (power, heart rate, cadence, speed, altitude, GPS, running dynamics, pedaling, core temperature, and more) for all or part of a workout.
 
 ### Performance Curves

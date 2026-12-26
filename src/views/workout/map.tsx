@@ -30,6 +30,8 @@ export interface RouteMapProps {
   onHover: (index: number | null) => void;
   /** First and last sample of the picked section. */
   section: [number, number] | null;
+  /** The sample each Zwift segment starts at, in the order of the list beside the map. */
+  segmentStarts?: number[];
 }
 
 /**
@@ -38,7 +40,7 @@ export interface RouteMapProps {
  * put, so it never catches the conversation's scrolling; fullscreen it pans
  * and zooms.
  */
-export function RouteMap({ app, route, zwift, distance, theme, fullscreen, hover, onHover, section }: RouteMapProps) {
+export function RouteMap({ app, route, zwift, distance, theme, fullscreen, hover, onHover, section, segmentStarts }: RouteMapProps) {
   const element = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [failed, setFailed] = useState(false);
@@ -128,6 +130,19 @@ export function RouteMap({ app, route, zwift, distance, theme, fullscreen, hover
       drawn.L.polyline(lines, { className: `${className} picked`, ...LINE }).addTo(drawn.section);
     }
   }, [drawn, route, from, to]);
+
+  useEffect(() => {
+    if (!drawn || !segmentStarts?.length) return;
+    const layer = drawn.L.layerGroup().addTo(drawn.map);
+    segmentStarts.forEach((index, i) => {
+      const at = route.points[index];
+      if (!at) return;
+      const icon = drawn.L.divIcon({ className: 'segment-number', html: String(i + 1), iconSize: [18, 18] });
+      // Where segments share a start, the first number is on top.
+      drawn.L.marker(at, { icon, interactive: false, keyboard: false, zIndexOffset: 500 - i }).addTo(layer);
+    });
+    return () => void layer.remove();
+  }, [drawn, route, segmentStarts]);
 
   const place = ground.kind === 'zwift' ? ` in ${ground.world.name} on Zwift` : '';
   return (

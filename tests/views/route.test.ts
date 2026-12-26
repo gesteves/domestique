@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildRoute, chooseGround, isZwift, nearestSample, routeLines, zwiftWorld } from '../../src/views/workout/route.js';
+import { buildRoute, chooseGround, nearestSample, routeLines } from '../../src/views/workout/route.js';
+import { isZwift, zwiftWorld } from '../../src/utils/zwift-worlds.js';
 
 const london = buildRoute([51.5, 51.505, 51.51], [-0.12, -0.125, -0.13])!;
 const watopia = buildRoute([-11.66055, -11.65721, -11.66273], [166.91496, 166.91558, 166.911])!;
@@ -39,7 +40,7 @@ describe('routeLines', () => {
 
 describe('chooseGround', () => {
   it('finds the Zwift world and its map', () => {
-    expect(zwiftWorld(watopia)?.slug).toBe('watopia');
+    expect(zwiftWorld(watopia.points)?.slug).toBe('watopia');
     expect(chooseGround(watopia, true, 'pk.x')).toMatchObject({ kind: 'zwift', world: { slug: 'watopia' }, color: '#0884e2' });
     expect(chooseGround(london, true, 'pk.x')).toMatchObject({ kind: 'zwift', world: { slug: 'london' } });
   });

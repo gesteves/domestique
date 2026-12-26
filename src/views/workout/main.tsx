@@ -7,7 +7,8 @@ import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS, leadChannel, type WorkoutChannel } from '../shared/metrics.js';
 import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay } from '../shared/format.js';
 import { RouteMap } from './map.js';
-import { buildRoute, isZwift } from './route.js';
+import { isZwift } from '../../utils/zwift-worlds.js';
+import { buildRoute } from './route.js';
 import { Button, ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
 interface Input {
@@ -25,7 +26,14 @@ interface Interval {
   average_hr?: string;
   average_cadence?: string;
   average_speed?: string;
+  average_pace?: string;
   power_zone?: number;
+}
+
+/** One pass of a timed Zwift climb, sprint or other segment. */
+interface SegmentEffort extends Omit<Interval, 'type'> {
+  name: string;
+  average_gradient?: string;
 }
 
 interface Workout {
@@ -43,6 +51,7 @@ interface Workout {
   average_speed?: string;
   average_cadence?: string;
   intervals?: Interval[];
+  zwift_segments?: SegmentEffort[];
   intervals_icu_url?: string;
   zwift_url?: string;
   device?: string;
@@ -204,11 +213,13 @@ function WorkoutCharts({
   // The latest section asked for: a slower answer for an earlier one is dropped.
   const latest = useRef(0);
   const intervals = useMemo(() => toBlocks(workout.intervals ?? []), [workout.intervals]);
+  const segments = useMemo(() => groupSegments(workout.zwift_segments ?? []), [workout.zwift_segments]);
 
   const route = useMemo(() => {
     const values = (name: string) => streams.channels.find((c) => c.name === name)?.values;
     return buildRoute(values('latitude'), values('longitude'));
   }, [streams]);
+  const segmentStarts = useMemo(() => segments.map((s) => bisectLeft(x, s.efforts[0].start)), [segments, x]);
   const map = route && (
     <RouteMap
       app={app}
@@ -219,7 +230,8 @@ function WorkoutCharts({
       fullscreen={fullscreen}
       hover={hover}
       onHover={setHover}
-      section={section ? [bisectLeft(x, section.from), bisectRight(x, section.to) - 1] : null}
+      section={section ? samplesBetween(x, section.from, section.to) : null}
+      segmentStarts={fullscreen ? segmentStarts : undefined}
     />
   );
 
@@ -301,7 +313,7 @@ function WorkoutCharts({
 
   const panels = altitude ? [...channels, altitude] : channels;
   return (
-    <div className="workout-layout" data-sidebar={intervals.length > 0 || section !== null || undefined}>
+    <div className="workout-layout" data-sidebar={intervals.length > 0 || segments.length > 0 || section !== null || undefined}>
       {/* minmax(0, …): the charts have to shrink when the section card appears beside them. */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, alignContent: 'start' }}>
         {map}
@@ -344,9 +356,9 @@ function WorkoutCharts({
             </div>
           );
         })}
-        <p className="subtitle">{intervals.some((b) => b.work) ? 'Drag across a chart, or pick an interval, to see that section.' : 'Drag across a chart to see that section.'}</p>
+        <p className="subtitle">{sectionHint(intervals.some((b) => b.work), segments.length > 0)}</p>
       </div>
-      {(intervals.length > 0 || section) && (
+      {(intervals.length > 0 || segments.length > 0 || section) && (
         <aside aria-label="Section" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
           {section ? (
             <SectionCard
@@ -360,6 +372,7 @@ function WorkoutCharts({
               }}
             />
           ) : null}
+          <SegmentList segments={segments} onPick={selectRange} active={section} />
           <IntervalList blocks={intervals} onPick={selectRange} active={section} />
         </aside>
       )}
@@ -476,6 +489,85 @@ function IntervalList({ blocks, onPick, active }: { blocks: Block[]; onPick: (fr
   );
 }
 
+interface ZwiftSegment {
+  name: string;
+  /** Length and, for climbs, gradient: "1.2 km at 4.2%". */
+  detail: string;
+  efforts: Array<{ start: number; end: number; stats: SegmentEffort }>;
+}
+
+/** The segments ridden, in the order they first came up, each with all its passes. */
+export function groupSegments(efforts: SegmentEffort[]): ZwiftSegment[] {
+  const groups = new Map<string, ZwiftSegment>();
+  for (const stats of efforts) {
+    const start = parseDuration(stats.start_offset);
+    const length = parseDuration(stats.duration);
+    if (start == null || length == null) continue;
+    const group = groups.get(stats.name) ?? {
+      name: stats.name,
+      detail: [stats.distance, stats.average_gradient].filter(Boolean).join(' at '),
+      efforts: [],
+    };
+    group.efforts.push({ start, end: start + length, stats });
+    groups.set(stats.name, group);
+  }
+  return [...groups.values()];
+}
+
+/** First and last sample of a section: at least the two around it, so a short sprint still shows on the map. */
+export function samplesBetween(x: number[], from: number, to: number): [number, number] {
+  const [first, last] = [bisectLeft(x, from), bisectRight(x, to) - 1];
+  return last - first >= 1 ? [first, last] : [Math.max(0, bisectRight(x, from) - 1), Math.min(x.length - 1, bisectLeft(x, to))];
+}
+
+function sectionHint(intervals: boolean, segments: boolean): string {
+  const pick = [intervals && 'an interval', segments && 'a Zwift segment'].filter(Boolean).join(' or ');
+  return pick ? `Drag across a chart, or pick ${pick}, to see that section.` : 'Drag across a chart to see that section.';
+}
+
+/** Every pass of each Zwift segment, together so they're easy to compare. The numbers are the map's. */
+function SegmentList({ segments, onPick, active }: { segments: ZwiftSegment[]; onPick: (from: number, to: number, label?: string, stats?: Interval) => void; active: Section | null }) {
+  if (segments.length === 0) return null;
+  return (
+    <div>
+      <div className="panel-label">
+        <strong>Zwift segments</strong>
+        <span>{segments.length}</span>
+      </div>
+      <ol className="segment-list">
+        {segments.map((segment, i) => (
+          <li key={segment.name}>
+            <div className="segment-name">
+              <span className="segment-number" aria-hidden="true">
+                {i + 1}
+              </span>
+              <strong>{segment.name}</strong>
+              <span>{segment.detail}</span>
+            </div>
+            {segment.efforts.map(({ start, end, stats }) => {
+              const { name, average_gradient: _gradient, ...interval } = stats;
+              return (
+                <button
+                  key={start}
+                  type="button"
+                  className="interval-row"
+                  aria-pressed={active?.from === start && active?.to === end}
+                  aria-label={`${name} at ${clock(start)}, ${clock(end - start)}${stats.average_power ? `, ${stats.average_power}` : ''}`}
+                  onClick={() => onPick(start, end, name, interval)}
+                >
+                  <span>At {clock(start)}</span>
+                  <span>{clock(end - start)}</span>
+                  <strong>{stats.average_power ?? stats.average_hr ?? ''}</strong>
+                </button>
+              );
+            })}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function SectionCard({
   section,
   workout,
@@ -500,6 +592,7 @@ function SectionCard({
         ['Average heart rate', stats.average_hr],
         ['Average cadence', stats.average_cadence],
         ['Average speed', stats.average_speed],
+        ['Average pace', stats.average_pace],
       ]
     : [];
   const shown = rows.filter((r): r is [string, string] => !!r[1]);

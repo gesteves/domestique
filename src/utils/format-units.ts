@@ -352,6 +352,18 @@ export function formatLength(m: number): string {
 }
 
 /**
+ * Format how hilly a course is: climbing per distance.
+ * @param mPerKm Meters climbed per kilometer
+ * @returns Formatted string like "5.6 m/km" or "29.6 ft/mi"
+ */
+export function formatClimbingRatio(mPerKm: number): string {
+  if (getCurrentUnitPreferences().system === 'imperial') {
+    return `${((mPerKm * METERS_TO_FEET) / KM_TO_MILES).toFixed(1)} ft/mi`;
+  }
+  return `${mPerKm.toFixed(1)} m/km`;
+}
+
+/**
  * Format energy in joules.
  * @param joules Energy in joules
  * @returns Formatted string like "12345 J"

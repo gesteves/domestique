@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { ZWIFT_SEGMENT_TRACKS } from '../../src/utils/zwift-segment-tracks.js';
 import { IntervalsClient } from '../../src/clients/intervals.js';
 
 describe('IntervalsClient', () => {
@@ -3662,6 +3663,29 @@ describe('IntervalsClient', () => {
       expect(result.median_heat_strain_index).toBeDefined();
       expect(streamCalls()).toHaveLength(1);
       expect(streamCalls()[0].searchParams.getAll('types')).toContain('heat_strain_index');
+    });
+
+    it('reads the position for Zwift activities only, to find their segments', async () => {
+      const recorded = ['time', 'watts', 'distance', 'latlng'];
+      const flat = ZWIFT_SEGMENT_TRACKS['tchou-tchou-sprint'];
+      const positions = Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i], flat[2 * i + 1]]);
+      const streams = [
+        { type: 'time', data: positions.map((_, i) => i * 5) },
+        { type: 'watts', data: positions.map(() => 300) },
+        { type: 'distance', data: positions.map((p) => Math.hypot(p[0] - flat[0], (p[1] - flat[1]) * 0.66) * 111_320) },
+        { type: 'latlng', data: positions.map((p) => p[0]), data2: positions.map((p) => p[1]) },
+      ];
+
+      serve({ ...base, type: 'VirtualRide', source: 'ZWIFT', stream_types: recorded }, streams);
+      const ride = await client.getActivity('i113367711');
+      expect(ride.zwift_segments).toEqual([expect.objectContaining({ name: 'Tchou Tchou Sprint', type: 'sprint', average_power: '300 W' })]);
+      expect(streamCalls()).toHaveLength(1);
+      expect(streamCalls()[0].searchParams.getAll('types')).toContain('latlng');
+
+      mockFetch.mockClear();
+      serve({ ...base, type: 'Ride', device_name: 'Garmin Edge 1050', stream_types: recorded }, streams);
+      expect((await client.getActivity('i113367712')).zwift_segments).toBeUndefined();
+      expect(streamCalls()[0].searchParams.getAll('types')).not.toContain('latlng');
     });
 
     it('leaves heat metrics out when heat_strain_index is not recorded', async () => {

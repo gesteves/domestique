@@ -13,7 +13,7 @@ vi.mock('../../src/views/shared/use-view.js', async (importOriginal) => ({
 import { CurveView, CurveTooltip, type Curve } from '../../src/views/curve/main.js';
 import { TodayView, WorkoutList } from '../../src/views/today/main.js';
 import { WeatherView, airQualityLine, positionOf, precipitationLabel, readouts, thunderstorms, usAqiTop } from '../../src/views/weather/main.js';
-import { WorkoutView } from '../../src/views/workout/main.js';
+import { WorkoutView, groupSegments, samplesBetween } from '../../src/views/workout/main.js';
 import { RouteMap } from '../../src/views/workout/map.js';
 import { buildRoute } from '../../src/views/workout/route.js';
 import { ViewErrorBoundary } from '../../src/views/shared/mount.js';
@@ -140,6 +140,24 @@ describe('workout view', () => {
     const html = render(WorkoutView);
     expect(html).toContain('Pettit');
     expect(html).toContain('aria-busy="true"');
+  });
+});
+
+describe('Zwift segments', () => {
+  it('groups the passes of each segment, in the order they first came up', () => {
+    const effort = (name: string, start_offset: string) => ({ name, start_offset, duration: '0:00:20', distance: '150 m', average_gradient: name === 'KOM' ? '4.2%' : undefined });
+    const groups = groupSegments([effort('Sprint', '0:01:00'), effort('KOM', '0:10:00'), effort('Sprint', '0:20:00')]);
+    expect(groups.map((g) => [g.name, g.detail, g.efforts.map((e) => e.start)])).toEqual([
+      ['Sprint', '150 m', [60, 1200]],
+      ['KOM', '150 m at 4.2%', [600]],
+    ]);
+  });
+
+  it('shows a section shorter than the gap between samples', () => {
+    const x = [0, 8, 16, 24, 32];
+    expect(samplesBetween(x, 8, 24)).toEqual([1, 3]);
+    expect(samplesBetween(x, 9, 15)).toEqual([1, 2]);
+    expect(samplesBetween(x, 14, 20)).toEqual([1, 3]);
   });
 });
 

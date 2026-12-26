@@ -210,4 +210,9 @@ describe('tool output validates against its outputSchema', () => {
   it('get_upcoming_activities', async () => {
     await call('get_upcoming_activities', {});
   });
+
+  it('search_zwift_routes', async () => {
+    const out = await call('search_zwift_routes', { sport: 'cycling', query: 'tempus fugit' });
+    expect(out).toMatchObject({ total_matches: 1, routes: [{ name: 'Tempus Fugit', world: 'Watopia', distance: '17.2 km' }] });
+  });
 });

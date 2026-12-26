@@ -30,6 +30,7 @@ import type {
   ZoneTime,
   WorkoutInterval,
   IntervalGroup,
+  ZwiftSegmentEffort,
   WorkoutIntervalsResponse,
   ActivityDetail,
   WorkoutNote,
@@ -116,6 +117,8 @@ import { memoize } from '../utils/memo.js';
 import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js';
 import { formatRecordedCadence } from '../utils/recorded-cadence.js';
 import { formatAveragePace, intervalProgression } from '../utils/interval-progression.js';
+import { zwiftSegmentEfforts } from '../utils/zwift-segments.js';
+import { isZwift } from '../utils/zwift-worlds.js';
 import { lastDayOfEvent } from '../utils/event-dates.js';
 import { mondayOf } from '../utils/calendar-events.js';
 import { subDays, format, parseISO } from 'date-fns';
@@ -2244,6 +2247,7 @@ export class IntervalsClient {
     notes?: WorkoutNote[];
     intervals?: WorkoutInterval[];
     intervalGroups?: IntervalGroup[];
+    zwiftSegments?: ZwiftSegmentEffort[];
     weatherDescription?: string | null;
     notesUnavailable: boolean;
     unavailable: ActivityDetail[];
@@ -2258,8 +2262,9 @@ export class IntervalsClient {
     };
     const recorded = activity.stream_types ?? [];
     const dynamicsTypes = DYNAMICS_STREAM_TYPES.filter((t) => recorded.includes(t));
+    const onZwift = recorded.includes('latlng') && (activity.source === 'ZWIFT' || isZwift({ device: activity.device_name }));
     const [streams, intervalsResponse, notes, weather] = await Promise.all([
-      this.getActivityStreams(activity.id, [...INTERVAL_STREAM_TYPES, ...dynamicsTypes]).catch(none('recorded_metrics', [] as RawActivityStream[])),
+      this.getActivityStreams(activity.id, [...INTERVAL_STREAM_TYPES, ...dynamicsTypes, ...(onZwift ? ['latlng', 'distance'] : [])]).catch(none('recorded_metrics', [] as RawActivityStream[])),
       this.fetchActivity<IntervalsActivityIntervalsResponse>(activity.id, '/intervals').catch(none('intervals', null)),
       this.getActivityNotes(activity.id).then(
         (r) => r.notes,
@@ -2282,6 +2287,14 @@ export class IntervalsClient {
         logWarn('Intervals', `Couldn't summarize dynamics streams for ${activity.id}`, error);
       }
     }
+    let zwiftSegments: ZwiftSegmentEffort[] = [];
+    if (onZwift) {
+      try {
+        zwiftSegments = zwiftSegmentEfforts(streams, activity.type ?? '');
+      } catch (error) {
+        logWarn('Intervals', `Couldn't match Zwift segments for ${activity.id}`, error);
+      }
+    }
     const built = intervalsResponse
       ? this.buildIntervals(intervalsResponse, streams, activity.type ?? '', activity.pool_length ?? undefined)
       : null;
@@ -2292,6 +2305,7 @@ export class IntervalsClient {
       notes: notes.length > 0 ? notes : undefined,
       intervals: built && built.intervals.length > 0 ? built.intervals : undefined,
       intervalGroups: built && built.groups.length > 0 ? built.groups : undefined,
+      zwiftSegments: zwiftSegments.length > 0 ? zwiftSegments : undefined,
       weatherDescription: weather,
       notesUnavailable,
       unavailable,
@@ -3429,6 +3443,7 @@ export class IntervalsClient {
       ...(details?.unavailable.length ? { unavailable_details: details.unavailable } : {}),
       intervals,
       interval_groups: intervalGroups,
+      zwift_segments: details?.zwiftSegments,
 
       // Equipment and labels
       gear: gearName,
