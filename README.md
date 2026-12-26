@@ -2,9 +2,7 @@
 
 A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals.icu](https://intervals.icu), [Whoop](https://www.whoop.com), [TrainerRoad](https://www.trainerroad.com) and [Garmin Connect](https://connect.garmin.com) to provide unified access to fitness data across all activities and sports.
 
-<img width="2358" height="1564" alt="Screenshot 2026-12-13 at 10-29-39 Last ride - Claude" src="https://github.com/user-attachments/assets/4f52e036-2d20-4b12-8c28-902ae059a0fa" />
-
-<img width="2358" height="1564" alt="Screenshot 2026-12-13 at 10-30-01 Last ride - Claude" src="https://github.com/user-attachments/assets/12bf6ad9-675c-43f1-9f76-270bf9aca001" />
+<img width="3840" height="1936" alt="image" src="https://github.com/user-attachments/assets/3a1123e8-b82a-4c83-9eed-fde6b6a72696" />
 
 ## Features
 
