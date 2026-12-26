@@ -767,3 +767,170 @@ thead th {
   display: inline-flex;
   width: auto;
 }
+
+/*
+ * Workout: the route map. The route is ink with a casing, never a metric
+ * color, so it reads on any ground: Zwift's blue sea and green fields as well
+ * as Mapbox's light and dark styles. A picked section keeps full strength
+ * while the rest of the route fades.
+ */
+.route-and-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.route-map {
+  --route: #141413;
+  --route-casing: #fff;
+  position: relative;
+  /* Leaflet stacks its panes up to 1000: keep them under the charts' tooltips. */
+  isolation: isolate;
+  height: 180px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--wash);
+}
+
+.route-map[data-tone='dark'] {
+  --route: #fff;
+  --route-casing: #141413;
+}
+
+.view[data-mode='fullscreen'] .route-map {
+  height: clamp(260px, 42vh, 460px);
+}
+
+.route-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.route-map .leaflet-container {
+  background: transparent;
+  font: inherit;
+}
+
+.route-map .leaflet-container:not(.leaflet-grab) {
+  cursor: default;
+}
+
+.route-map .leaflet-container:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.route-casing {
+  stroke: var(--route-casing);
+  stroke-width: 6px;
+}
+
+.route-line {
+  stroke: var(--route);
+  stroke-width: 3px;
+}
+
+.route-map[data-section] .route-casing:not(.picked),
+.route-map[data-section] .route-line:not(.picked) {
+  stroke-opacity: 0.4;
+}
+
+.route-casing.picked {
+  stroke-width: 8px;
+}
+
+.route-line.picked {
+  stroke-width: 5px;
+}
+
+/* Start is a disc; the finish, a checkered one. */
+.route-start,
+.route-finish,
+.route-dot {
+  border: 2px solid var(--route-casing);
+  border-radius: 50%;
+  background: var(--route);
+}
+
+.route-finish {
+  background: repeating-conic-gradient(#141413 0 25%, #fff 0 50%) 0 0 / 5px 5px;
+  box-shadow: 0 0 0 1px var(--route);
+}
+
+.route-dot {
+  border-color: var(--route);
+  border-width: 3px;
+  background: var(--route-casing);
+  box-shadow: 0 0 0 2px var(--route-casing);
+}
+
+.route-credits {
+  position: absolute;
+  z-index: 1000;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  padding: 2px 6px;
+  border-top-left-radius: var(--radius-sm);
+  background: light-dark(rgb(255 255 255 / 0.85), rgb(20 20 19 / 0.8));
+  font-size: 11px;
+}
+
+.route-credits button {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.route-credits button:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.mapbox-logo {
+  position: absolute;
+  z-index: 1000;
+  left: 6px;
+  bottom: 4px;
+  width: 88px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: url('../workout/mapbox-logo.svg') no-repeat center;
+  cursor: pointer;
+}
+
+.route-credits button:focus-visible,
+.mapbox-logo:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.route-map .leaflet-bar {
+  border: 0.5px solid var(--line-2);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.route-map .leaflet-bar a {
+  width: 36px;
+  height: 36px;
+  border-color: var(--line-2);
+  background: light-dark(#fff, #30302e);
+  color: var(--ink);
+  line-height: 36px;
+}
+
+@media (pointer: coarse) {
+  .route-map .leaflet-bar a {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+  }
+}

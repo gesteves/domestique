@@ -14,6 +14,8 @@ import { CurveView, CurveTooltip, type Curve } from '../../src/views/curve/main.
 import { TodayView, WorkoutList } from '../../src/views/today/main.js';
 import { WeatherView, airQualityLine, positionOf, precipitationLabel, readouts, thunderstorms, usAqiTop } from '../../src/views/weather/main.js';
 import { WorkoutView } from '../../src/views/workout/main.js';
+import { RouteMap } from '../../src/views/workout/map.js';
+import { buildRoute } from '../../src/views/workout/route.js';
 import { ViewErrorBoundary } from '../../src/views/shared/mount.js';
 import { scaleLinear } from 'd3-scale';
 import { LineChart, SeriesPath } from '../../src/views/shared/chart.js';
@@ -138,6 +140,23 @@ describe('workout view', () => {
     const html = render(WorkoutView);
     expect(html).toContain('Pettit');
     expect(html).toContain('aria-busy="true"');
+  });
+});
+
+describe('route map', () => {
+  const route = buildRoute([48.86, 48.87, 48.88], [2.3, 2.31, 2.32])!;
+  const props = { app: null, route, distance: '65.2 km', fullscreen: false, hover: null, onHover: () => {}, section: null };
+
+  it('names the Zwift world and credits Zwift', () => {
+    const html = render(RouteMap, { ...props, zwift: true });
+    expect(html).toContain('Route map, 65.2 km in Paris on Zwift.');
+    expect(html).toContain('© Zwift');
+  });
+
+  it('draws the same place outdoors as a plain route when there is no Mapbox token', () => {
+    const html = render(RouteMap, { ...props, zwift: false });
+    expect(html).toContain('data-ground="plain"');
+    expect(html).not.toContain('Zwift');
   });
 });
 

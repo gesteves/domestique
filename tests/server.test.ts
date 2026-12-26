@@ -191,7 +191,7 @@ describe('Server', () => {
       expect(response.status).toBe(200);
       const [content] = body.result.contents;
       expect(content.mimeType).toBe(RESOURCE_MIME_TYPE);
-      expect(content._meta.ui).toEqual({ prefersBorder: false, csp: {}, domain: claudeViewDomain('http://localhost:3000/mcp') });
+      expect(content._meta.ui).toEqual({ prefersBorder: false, csp: { resourceDomains: ['https://cdn.zwift.com'] }, domain: claudeViewDomain('http://localhost:3000/mcp') });
       expect(content.text).toMatch(/^<!doctype html>/i);
     });
 

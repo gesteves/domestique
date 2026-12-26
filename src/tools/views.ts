@@ -78,20 +78,41 @@ export function claudeViewDomain(serverUrl: string): string {
 export interface ViewResourceOptions {
   /** The public MCP endpoint URL, for the sandbox domain. Omitted, hosts pick their own. */
   serverUrl?: string;
+  /** Public Mapbox token for the workout view's outdoor maps. Without it, they show the route alone. */
+  mapboxToken?: string | null;
+}
+
+/** Where the workout view's map images come from. */
+const ZWIFT_MAPS_ORIGIN = 'https://cdn.zwift.com';
+const MAPBOX_ORIGIN = 'https://api.mapbox.com';
+
+/**
+ * Put the Mapbox token in the page, where the view reads it. A host may drop
+ * a result's `_meta`, but it always renders the HTML.
+ */
+function withMapboxToken(html: string, token: string): string {
+  return html.replace(/<head>/i, (head) => `${head}<meta name="mapbox-token" content="${token}">`);
 }
 
 /**
  * Register every view as a `ui://` resource. Views draw only what their tool
- * returns or calls, so the content security policy allows no outside origins;
- * fonts come from the host.
+ * returns or calls, so the content security policy allows no outside origins,
+ * except for the map images in the workout view; fonts come from the host.
  */
 export function registerViewResources(server: McpServer, options: ViewResourceOptions = {}): void {
   const domain = options.serverUrl ? claudeViewDomain(options.serverUrl) : undefined;
-  const ui = { prefersBorder: false, csp: {}, ...(domain ? { domain } : {}) };
+  const { mapboxToken } = options;
   for (const name of Object.keys(VIEWS) as ViewName[]) {
     const uri = viewUri(name);
+    const hasMap = name === 'workout';
+    const csp = hasMap ? { resourceDomains: [ZWIFT_MAPS_ORIGIN, ...(mapboxToken ? [MAPBOX_ORIGIN] : [])] } : {};
+    const ui = { prefersBorder: false, csp, ...(domain ? { domain } : {}) };
+    const read = async () => {
+      const html = await readViewHtml(name);
+      return hasMap && mapboxToken ? withMapboxToken(html, mapboxToken) : html;
+    };
     registerAppResource(server, VIEWS[name].title, uri, { mimeType: RESOURCE_MIME_TYPE, _meta: { ui } }, async () => ({
-      contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: await readViewHtml(name), _meta: { ui } }],
+      contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: await read(), _meta: { ui } }],
     }));
   }
 }
