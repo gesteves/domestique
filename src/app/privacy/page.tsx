@@ -96,7 +96,7 @@ export default function PrivacyPage() {
           elevation, and time zones.
         </li>
         <li>
-          <strong>Mapbox</strong> and <strong>Zwift</strong> supply the map images behind an activity's route. When you
+          <strong>Mapbox</strong> and <strong>Zwift</strong> supply the map images behind an activity's route or a Zwift route. When you
           open a workout that has one, your device requests them directly, so Mapbox receives your IP address and the
           area shown for outdoor activities, and Zwift receives your IP address and the Zwift world for Zwift ones.
         </li>

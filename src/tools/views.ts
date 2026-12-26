@@ -20,6 +20,7 @@ export const VIEWS = {
   curve: { title: 'Best efforts curve' },
   today: { title: "Today's summary card" },
   weather: { title: 'Weather forecast' },
+  'zwift-routes': { title: 'Zwift routes' },
 } as const;
 
 export type ViewName = keyof typeof VIEWS;
@@ -100,7 +101,7 @@ export interface ViewResourceOptions {
   mapboxToken?: string | null;
 }
 
-/** Where the workout view's map images come from. */
+/** Where the maps' images come from. */
 const ZWIFT_MAPS_ORIGIN = 'https://cdn.zwift.com';
 const MAPBOX_ORIGIN = 'https://api.mapbox.com';
 
@@ -115,7 +116,7 @@ function withMapboxToken(html: string, token: string): string {
 /**
  * Register every view as a `ui://` resource. Views draw only what their tool
  * returns or calls, so the content security policy allows no outside origins,
- * except for the map images in the workout view; fonts come from the host.
+ * except for the map images in the workout and Zwift route views; fonts come from the host.
  *
  * Each view is listed at its current address. Any other version of it, or none,
  * gets the current view too: earlier chats, and clients that haven't reread
@@ -125,12 +126,14 @@ export function registerViewResources(server: McpServer, options: ViewResourceOp
   const domain = options.serverUrl ? claudeViewDomain(options.serverUrl) : undefined;
   const { mapboxToken } = options;
   const describe = (name: ViewName) => {
-    const hasMap = name === 'workout';
-    const csp = hasMap ? { resourceDomains: [ZWIFT_MAPS_ORIGIN, ...(mapboxToken ? [MAPBOX_ORIGIN] : [])] } : {};
+    // Only activities can be outdoors: the Zwift routes need no Mapbox.
+    const token = name === 'workout' ? mapboxToken : null;
+    const hasMap = name === 'workout' || name === 'zwift-routes';
+    const csp = hasMap ? { resourceDomains: [ZWIFT_MAPS_ORIGIN, ...(token ? [MAPBOX_ORIGIN] : [])] } : {};
     const ui = { prefersBorder: false, csp, ...(domain ? { domain } : {}) };
     const read = async (uri: string) => {
       const html = viewHtml(name);
-      const text = hasMap && mapboxToken ? withMapboxToken(html, mapboxToken) : html;
+      const text = token ? withMapboxToken(html, token) : html;
       return { contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text, _meta: { ui } }] };
     };
     return { ui, read };

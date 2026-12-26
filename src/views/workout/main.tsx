@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { bisectLeft, bisectRight } from 'd3-array';
+import { bisectLeft } from 'd3-array';
 import { mountView } from '../shared/mount.js';
 import type { App } from '@modelcontextprotocol/ext-apps';
 import { assistantName, callTool, useView } from '../shared/use-view.js';
@@ -8,7 +8,7 @@ import { METRICS, leadChannel, type WorkoutChannel } from '../shared/metrics.js'
 import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay } from '../shared/format.js';
 import { RouteMap } from './map.js';
 import { isZwift } from '../../utils/zwift-worlds.js';
-import { buildRoute } from './route.js';
+import { buildRoute, samplesBetween } from './route.js';
 import { Button, ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
 interface Input {
@@ -512,12 +512,6 @@ export function groupSegments(efforts: SegmentEffort[]): ZwiftSegment[] {
     groups.set(stats.name, group);
   }
   return [...groups.values()];
-}
-
-/** First and last sample of a section: at least the two around it, so a short sprint still shows on the map. */
-export function samplesBetween(x: number[], from: number, to: number): [number, number] {
-  const [first, last] = [bisectLeft(x, from), bisectRight(x, to) - 1];
-  return last - first >= 1 ? [first, last] : [Math.max(0, bisectRight(x, from) - 1), Math.min(x.length - 1, bisectLeft(x, to))];
 }
 
 function sectionHint(intervals: boolean, segments: boolean): string {

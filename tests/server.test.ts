@@ -180,6 +180,7 @@ describe('Server', () => {
         viewUri('curve'),
         viewUri('today'),
         viewUri('weather'),
+        viewUri('zwift-routes'),
       ]);
     });
 

@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import { zwiftTracks } from './src/views/zwift-tracks.mjs';
 
 export default defineConfig({
+  // What the Zwift routes view gets from its build.
+  plugins: [zwiftTracks()],
   test: {
     globals: true,
     environment: 'node',

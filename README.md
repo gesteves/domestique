@@ -44,7 +44,7 @@ Tools appear only when what they need is connected: `get_strain_history` and `ge
 
 ### Planning
 - `get_upcoming_activities` - Planned workouts (TrainerRoad and Intervals.icu) and races for a future date range, plus calendar annotations, weekly targets, and the forecast for planned days.
-- `search_zwift_routes` - Search Zwift's routes by world, distance, climbing, flatness, or segments, to find a course for a workout.
+- `search_zwift_routes` - Search Zwift's routes by world, distance, climbing, flatness, or segments, to find a course for a workout, with a map and elevation profile of each.
 
 ### Workout Management
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description; swims are written as text to paste into the FORM app, and workouts without a name get one in a consistent format.

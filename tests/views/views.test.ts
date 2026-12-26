@@ -13,9 +13,10 @@ vi.mock('../../src/views/shared/use-view.js', async (importOriginal) => ({
 import { CurveView, CurveTooltip, type Curve } from '../../src/views/curve/main.js';
 import { TodayView, WorkoutList } from '../../src/views/today/main.js';
 import { WeatherView, airQualityLine, positionOf, precipitationLabel, readouts, thunderstorms, usAqiTop } from '../../src/views/weather/main.js';
-import { WorkoutView, groupSegments, samplesBetween } from '../../src/views/workout/main.js';
+import { WorkoutView, groupSegments } from '../../src/views/workout/main.js';
+import { ZwiftRoutesView, lapsFor } from '../../src/views/zwift-routes/main.js';
 import { RouteMap } from '../../src/views/workout/map.js';
-import { buildRoute } from '../../src/views/workout/route.js';
+import { buildRoute, samplesBetween } from '../../src/views/workout/route.js';
 import { ViewErrorBoundary } from '../../src/views/shared/mount.js';
 import { scaleLinear } from 'd3-scale';
 import { LineChart, SeriesPath } from '../../src/views/shared/chart.js';
@@ -41,6 +42,39 @@ const render = (component: Parameters<typeof createElement>[0], props: Record<st
 
 beforeEach(() => {
   state.current = viewState({});
+});
+
+describe('Zwift routes view', () => {
+  const route = { name: 'Big Flat 8', world: 'Watopia', distance: '29.2 km', elevation_gain: '103 m', climbing_ratio: '3.5 m/km', lead_in_distance: '2.0 km', is_loop: true };
+
+  it('shows the laps and the climbing a planned distance takes', () => {
+    state.current = viewState({ output: { plan: { distance: '60.4 km' }, total_matches: 12, routes: [route, { ...route, name: 'Tempus Fugit' }] } });
+    const html = render(ZwiftRoutesView);
+    expect(html).toContain('2 of 12 matches, for a planned 60.4 km');
+    expect(html).toContain('<dd>2.0</dd><dt>Laps</dt>');
+    expect(html).toMatch(/<dd>20[5-7]<small>m<\/small><\/dd><dt>Total climbing/);
+    expect(html).toContain('aria-roledescription="chart"');
+  });
+
+  it('says so when a route has no track, and when nothing matches', () => {
+    state.current = viewState({ output: { total_matches: 1, routes: [{ ...route, name: 'Not a route' }] } });
+    expect(render(ZwiftRoutesView)).toContain('no map or elevation profile');
+    state.current = viewState({ output: { total_matches: 0, routes: [] } });
+    expect(render(ZwiftRoutesView)).toContain('No routes match');
+  });
+
+  it('labels interval positions as estimates', () => {
+    const intervals = [{ label: '3 min hard', start_offset: '0:20:00', duration: '0:03:00', start_distance: '10.0 km', end_distance: '11.5 km' }];
+    state.current = viewState({ displayMode: 'fullscreen', output: { plan: { distance: '30 km', expected_speed: '30.0 km/h', intervals }, total_matches: 1, routes: [route] } });
+    const html = render(ZwiftRoutesView);
+    expect(html).toContain('estimates, at a steady 30.0 km/h');
+    expect(html).toContain('At 10 km');
+  });
+
+  it('counts laps in either unit, and never more than one of a one-way route', () => {
+    expect(lapsFor({ ...route, distance: '10 mi', elevation_gain: '100 ft', lead_in_distance: '1 mi' }, '26 mi')).toBeCloseTo(2.5);
+    expect(lapsFor({ ...route, is_loop: false }, '90 km')).toBe(1);
+  });
 });
 
 describe('curve view', () => {

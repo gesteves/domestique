@@ -51,6 +51,22 @@ export function parseDistanceToMeters(input: string): number {
   return Math.round(Number(match[1]) * factor * 10) / 10;
 }
 
+/** Parse a speed ("34 km/h", "21 mph") or a running pace ("5:45/km", "9:15/mi") into kilometers per hour. */
+export function parseSpeedToKph(input: string): number {
+  const text = input.trim().toLowerCase();
+  const speed = text.match(/^(\d+(?:\.\d+)?)\s*(km\/h|kph|mph)$/);
+  const pace = text.match(/^(\d{1,2}):([0-5]\d)\s*(?:min)?\s*\/\s*(km|mi)$/);
+  const kph = speed
+    ? Number(speed[1]) * (speed[2] === 'mph' ? 1.609344 : 1)
+    : pace
+      ? (3600 / (Number(pace[1]) * 60 + Number(pace[2]))) * (pace[3] === 'mi' ? 1.609344 : 1)
+      : NaN;
+  if (!Number.isFinite(kph) || kph <= 0) {
+    throw new ToolInputError(`Couldn't read the speed "${input}". Give a speed or a pace with its unit, e.g. "34 km/h", "21 mph" or "5:45/km".`);
+  }
+  return kph;
+}
+
 /** Parse "HH:MM" (24-hour) into a validated "HH:MM:00" string. */
 export function parseTimeOfDay(input: string): string {
   const match = input.trim().match(/^(\d{1,2}):(\d{2})$/);

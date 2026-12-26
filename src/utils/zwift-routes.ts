@@ -1,13 +1,14 @@
 import { routes, segments, worlds, type Route } from 'zwift-data';
 import { ToolInputError } from '../errors/index.js';
-import { parseDistanceToMeters } from './activity-input.js';
-import { formatClimbingRatio, formatDistance, formatLength } from './format-units.js';
+import { parseDistanceToMeters, parseSpeedToKph } from './activity-input.js';
+import { formatClimbingRatio, formatDistance, formatDuration, formatLength, formatPace, formatSpeed } from './format-units.js';
 
 /** Zwift's worlds, by the names athletes see ("Makuri Islands"). */
 export const ZWIFT_WORLDS = worlds.map((w) => w.name) as [string, ...string[]];
 
 export const ZWIFT_ROUTE_SORTS = ['distance', 'elevation_gain', 'climbing_ratio', 'xp'] as const;
 export const DEFAULT_ZWIFT_ROUTES = 10;
+const MAX_PLANNED_KM = 500;
 
 export interface SearchZwiftRoutesInput {
   sport: 'cycling' | 'running';
@@ -25,6 +26,16 @@ export interface SearchZwiftRoutesInput {
   sort_by?: (typeof ZWIFT_ROUTE_SORTS)[number];
   order?: 'asc' | 'desc';
   limit?: number;
+  planned_distance?: string;
+  expected_speed?: string;
+  intervals?: PlannedInterval[];
+}
+
+/** A step of the planned workout whose timing is known. */
+export interface PlannedInterval {
+  label: string;
+  from_minute: number;
+  to_minute: number;
 }
 
 const WORLD_NAMES = new Map(worlds.map((w) => [w.slug, w.name]));
@@ -86,8 +97,44 @@ function describeRoute(route: Route) {
   };
 }
 
+/**
+ * How far the planned workout goes, and where along it each interval falls at
+ * a steady speed. Distances count from the start of the ride, lead-in included.
+ */
+function describePlan({ sport, planned_distance, expected_speed, intervals = [] }: SearchZwiftRoutesInput) {
+  if (planned_distance === undefined && expected_speed === undefined && intervals.length === 0) return undefined;
+  const kph = expected_speed === undefined ? undefined : parseSpeedToKph(expected_speed);
+  if (intervals.length > 0 && kph === undefined) {
+    throw new ToolInputError('Placing `intervals` on a route needs `expected_speed`, e.g. "34 km/h".');
+  }
+  for (const { label, from_minute, to_minute } of intervals) {
+    if (to_minute <= from_minute) throw new ToolInputError(`The interval "${label}" has to end after it starts (from_minute ${from_minute}, to_minute ${to_minute}).`);
+  }
+  const at = (minute: number) => (kph! * minute) / 60;
+  const last = Math.max(0, ...intervals.map((i) => i.to_minute));
+  const distance = planned_distance !== undefined ? parseDistanceToMeters(planned_distance) / 1000 : last > 0 ? at(last) : undefined;
+  if (distance === undefined) throw new ToolInputError('`expected_speed` needs `planned_distance` or `intervals` to go with it.');
+  if (distance <= 0 || distance > MAX_PLANNED_KM) {
+    throw new ToolInputError(`planned_distance has to be more than 0 and at most ${formatDistance(MAX_PLANNED_KM, false)}.`);
+  }
+  return {
+    distance: formatDistance(distance, false),
+    expected_speed: kph === undefined ? undefined : sport === 'running' ? formatPace(3600 / kph, false) : formatSpeed(kph),
+    intervals: intervals.length
+      ? intervals.map(({ label, from_minute, to_minute }) => ({
+          label,
+          start_offset: formatDuration(from_minute * 60),
+          duration: formatDuration((to_minute - from_minute) * 60),
+          start_distance: formatDistance(at(from_minute), false),
+          end_distance: formatDistance(at(to_minute), false),
+        }))
+      : undefined,
+  };
+}
+
 /** Filter and sort Zwift's routes, from the list in the `zwift-data` package. */
 export function searchZwiftRoutes(input: SearchZwiftRoutesInput) {
+  const plan = describePlan(input);
   const distance = within('distance', input.min_distance, input.max_distance, parseDistanceToMeters);
   const elevation = within('elevation_gain', input.min_elevation_gain, input.max_elevation_gain, parseDistanceToMeters);
   const ratio = within('climbing_ratio', input.min_climbing_ratio, input.max_climbing_ratio, parseClimbingRatio);
@@ -117,6 +164,7 @@ export function searchZwiftRoutes(input: SearchZwiftRoutesInput) {
   });
 
   return {
+    ...(plan ? { plan } : {}),
     total_matches: matches.length,
     routes: matches.slice(0, input.limit ?? DEFAULT_ZWIFT_ROUTES).map(describeRoute),
   };
