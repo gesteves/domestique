@@ -45,7 +45,8 @@ export function initBugsnag(): void {
   const Bugsnag = require('@bugsnag/js') as BugsnagStatic;
   holder[BUGSNAG_KEY] = Bugsnag.start({
     apiKey,
-    appVersion: process.env.npm_package_version ?? '0.0.0',
+    // Set by the image build to the commit; Bugsnag finds the source maps by it
+    appVersion: process.env.APP_VERSION || (process.env.npm_package_version ?? '0.0.0'),
     releaseStage: process.env.NODE_ENV ?? 'development',
     enabledReleaseStages: ['production', 'staging', 'development'],
   });
@@ -308,9 +309,30 @@ export function logApiError(error: ApiError, context?: Partial<ApiErrorLogContex
 }
 
 /**
- * Log and report a non-API error (unknown errors caught in tool handlers).
+ * Tool inputs that go in error reports: which data was asked for. The rest is
+ * left out, since it can hold what the athlete wrote, their health or a token.
  */
-export function logUnexpectedError(error: unknown, toolName?: string): void {
+const REPORTED_TOOL_INPUTS = [
+  'activity_id', 'event_id',
+  'oldest', 'newest', 'compare_to_oldest', 'compare_to_newest', 'season',
+  'date', 'start_date', 'end_date', 'scheduled_for', 'period',
+  'from_minute', 'to_minute', 'last_minutes',
+  'sport', 'sports', 'type', 'channels', 'points', 'every_second', 'durations', 'distances',
+  'granularity', 'group_by', 'include_comments', 'include_power_hr',
+];
+
+function reportedInputs(args: unknown): Record<string, unknown> {
+  if (args === null || typeof args !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(args).filter(([name, value]) => REPORTED_TOOL_INPUTS.includes(name) && value !== undefined)
+  );
+}
+
+/**
+ * Log and report a non-API error (unknown errors caught in tool handlers).
+ * @param args - The tool's inputs, of which only the safe ones are reported
+ */
+export function logUnexpectedError(error: unknown, toolName?: string, args?: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   const prefix = toolName ? `[Tool:${toolName}]` : '[Error]';
   console.error(`${prefix} Unexpected error: ${message}`);
@@ -319,22 +341,10 @@ export function logUnexpectedError(error: unknown, toolName?: string): void {
     console.error(`${prefix} Stack: ${error.stack}`);
   }
 
-  const bugsnagClient = getBugsnagClient();
-  if (bugsnagClient) {
-    if (error instanceof Error) {
-      bugsnagClient.notify(error, (event) => {
-        if (toolName) {
-          event.context = toolName;
-          event.addMetadata('tool', { name: toolName });
-        }
-      });
-    } else {
-      bugsnagClient.notify(new Error(message), (event) => {
-        if (toolName) {
-          event.context = toolName;
-          event.addMetadata('tool', { name: toolName });
-        }
-      });
+  getBugsnagClient()?.notify(error instanceof Error ? error : new Error(message), (event) => {
+    if (toolName) {
+      event.context = toolName;
+      event.addMetadata('tool', { name: toolName, ...reportedInputs(args) });
     }
-  }
+  });
 }

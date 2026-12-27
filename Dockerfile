@@ -19,12 +19,19 @@ RUN --mount=type=secret,id=WEBAWESOME_NPM_TOKEN \
 
 # Copy source files
 COPY tsconfig.json tsconfig.scripts.json next.config.ts postcss.config.mjs ./
-COPY scripts/build-web-awesome-css.mjs scripts/build-zwift-segments.mjs scripts/
+COPY scripts/build-web-awesome-css.mjs scripts/build-zwift-segments.mjs scripts/upload-source-maps.mjs scripts/
 COPY src/ ./src/
 
 # Build the Next.js server (.next/standalone) and the operator scripts (dist/)
 # The cache mount keeps Turbopack's cache between image builds, and out of the layer.
 RUN --mount=type=cache,target=/app/.next/cache npm run build
+
+# Send this build's source maps to Bugsnag. Skipped without the version and the
+# key. APP_VERSION is declared here so that a new one doesn't rebuild the above.
+ARG APP_VERSION=""
+RUN --mount=type=secret,id=BUGSNAG_API_KEY \
+    BUGSNAG_API_KEY="$(cat /run/secrets/BUGSNAG_API_KEY 2>/dev/null)" \
+    node scripts/upload-source-maps.mjs
 
 # Test stage
 FROM builder AS test
@@ -71,6 +78,9 @@ COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV HOSTNAME=0.0.0.0
 # The app handles SIGTERM itself, to finish queued work (src/http/shutdown.ts)
 ENV NEXT_MANUAL_SIG_HANDLE=true
+# The version errors are reported with, the same as the source maps'
+ARG APP_VERSION=""
+ENV APP_VERSION=$APP_VERSION
 EXPOSE 3000
 
 # Health check

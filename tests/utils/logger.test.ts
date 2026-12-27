@@ -282,6 +282,22 @@ describe('Logger', () => {
       expect(mockEvent.addMetadata).toHaveBeenCalledWith('tool', { name: 'test_tool' });
     });
 
+    it('reports which data a tool was asked for, but nothing the athlete wrote', () => {
+      const mockNotify = vi.fn();
+      _setBugsnagClientForTesting({ notify: mockNotify });
+
+      logUnexpectedError(new Error('unexpected'), 'update_activity', {
+        activity_id: 'i123',
+        oldest: undefined,
+        description: 'Felt ill',
+        weight: '75 kg',
+      });
+
+      const mockEvent = { context: '', addMetadata: vi.fn() };
+      mockNotify.mock.calls[0][1](mockEvent);
+      expect(mockEvent.addMetadata).toHaveBeenCalledWith('tool', { name: 'update_activity', activity_id: 'i123' });
+    });
+
     it('should not report when Bugsnag is not configured', () => {
       // Bugsnag client is null by default
       _setBugsnagClientForTesting(null);

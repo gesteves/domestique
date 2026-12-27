@@ -270,7 +270,7 @@ In sign-in mode, set `LOG_INTERVALS_WEBHOOKS=true` to log the full JSON of each 
    fly deploy --build-secret "WEBAWESOME_NPM_TOKEN=$WEBAWESOME_NPM_TOKEN" \
      --build-secret "FONTAWESOME_NPM_AUTH_TOKEN=$FONTAWESOME_NPM_AUTH_TOKEN"
    ```
-   The build secrets let the image build install the Web Awesome and Font Awesome Pro packages; they aren't kept in the image. The CI workflow deploys the same way, with both tokens as repository secrets (and as Dependabot secrets, for its updates).
+   The build secrets let the image build install the Web Awesome and Font Awesome Pro packages; they aren't kept in the image. The CI workflow deploys the same way, with both tokens as repository secrets (and as Dependabot secrets, for its updates). To see source files and lines in Bugsnag's stack traces, also add `BUGSNAG_API_KEY` as a repository secret: each deploy then uploads its source maps.
    `fly.toml` mounts the `domestique_data` volume, which sign-in mode uses for its database; create it either way.
 4. **Whoop tokens** (if using Whoop): `fly ssh console -C "npm run whoop:auth"`.
 
