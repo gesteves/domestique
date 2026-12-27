@@ -110,10 +110,11 @@ const INTERVAL_STREAM_TYPES = ['heat_strain_index', 'temp', 'watts', 'heartrate'
 type StreamPoints = Parameters<typeof parseHeatStrainStreams>[0];
 import { IntervalsApiError, ToolInputError, type ErrorContext } from '../errors/index.js';
 import { normalizeAthleteId } from '../utils/athlete-id.js';
-import { httpRequestJson, httpRequestVoid } from './http.js';
+import { httpRequestJson, httpRequestVoid, type HttpRequestOptions } from './http.js';
 import { logApiCall, logWarn } from '../utils/logger.js';
 import { WHOOP_FIELD_CODES } from '../webhooks/whoop-fields.js';
 import { memoize } from '../utils/memo.js';
+import { nullNonFinite } from '../utils/non-finite.js';
 import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js';
 import { formatRecordedCadence } from '../utils/recorded-cadence.js';
 import { formatAveragePace, intervalProgression } from '../utils/interval-progression.js';
@@ -172,6 +173,11 @@ const intervalsHttpErrorBuilders = {
   toNetworkError: (context: ErrorContext, err?: Error) =>
     IntervalsApiError.networkError(context, err),
 };
+
+/** Request JSON from Intervals.icu, with its non-finite numbers ("NaN") read as missing. */
+async function intervalsRequestJson<T>(opts: HttpRequestOptions): Promise<T> {
+  return nullNonFinite(await httpRequestJson<T>(opts));
+}
 
 // Athlete data from root /athlete/{id} endpoint
 // Note: /profile endpoint has nested { athlete: { ... } } structure, but root endpoint is flat
@@ -1266,7 +1272,7 @@ export class IntervalsClient {
    */
   getKeyOwnerId = memoize(async (): Promise<string> => {
     logApiCall('Intervals', '/athlete/0');
-    const owner = await httpRequestJson<{ id?: string | number }>({
+    const owner = await intervalsRequestJson<{ id?: string | number }>({
       url: `${INTERVALS_API_BASE}/athlete/0`,
       headers: { Authorization: this.authHeader, Accept: 'application/json' },
       context: { operation: 'look up the account of an API key' },
@@ -1966,7 +1972,7 @@ export class IntervalsClient {
       ...(params ? { parameters: params } : {}),
     };
 
-    return httpRequestJson<T>({
+    return intervalsRequestJson<T>({
       url: url.toString(),
       headers: {
         Authorization: this.authHeader,
@@ -1989,7 +1995,7 @@ export class IntervalsClient {
 
     const url = new URL(`${INTERVALS_API_BASE}/activity/${encodeURIComponent(activityId)}${endpoint}`);
 
-    return httpRequestJson<T>({
+    return intervalsRequestJson<T>({
       url: url.toString(),
       headers: {
         Authorization: this.authHeader,
@@ -3889,7 +3895,7 @@ export class IntervalsClient {
   ): Promise<T> {
     logApiCall('Intervals', endpoint, 'POST');
     const url = new URL(`${INTERVALS_API_BASE}/athlete/${this.config.athleteId}${endpoint}`);
-    return httpRequestJson<T>({
+    return intervalsRequestJson<T>({
       url: url.toString(),
       method: 'POST',
       headers: {
@@ -3913,7 +3919,7 @@ export class IntervalsClient {
   ): Promise<T> {
     logApiCall('Intervals', endpoint, 'PUT');
     const url = new URL(`${INTERVALS_API_BASE}/athlete/${this.config.athleteId}${endpoint}`);
-    return httpRequestJson<T>({
+    return intervalsRequestJson<T>({
       url: url.toString(),
       method: 'PUT',
       headers: {
@@ -3968,7 +3974,7 @@ export class IntervalsClient {
       });
     }
 
-    return httpRequestJson<T>({
+    return intervalsRequestJson<T>({
       url: url.toString(),
       method: 'PUT',
       headers: {
@@ -4109,7 +4115,7 @@ export class IntervalsClient {
   async addActivityComment(activityId: string, content: string): Promise<{ id?: number }> {
     logApiCall('Intervals', `/activity/${activityId}/messages`, 'POST');
     const url = new URL(`${INTERVALS_API_BASE}/activity/${encodeURIComponent(activityId)}/messages`);
-    return httpRequestJson<{ id?: number }>({
+    return intervalsRequestJson<{ id?: number }>({
       url: url.toString(),
       method: 'POST',
       headers: {
