@@ -198,7 +198,7 @@ interface ErrorResponse {
  * Build a structured error response for LLM consumption.
  * All errors are caught and formatted consistently.
  */
-function buildErrorResponse(error: unknown, toolName?: string): ErrorResponse {
+function buildErrorResponse(error: unknown, toolName?: string, args?: unknown): ErrorResponse {
   let errorDetails: ErrorDetails;
 
   // Handle DateParseError specifically for better date guidance
@@ -228,7 +228,7 @@ function buildErrorResponse(error: unknown, toolName?: string): ErrorResponse {
     };
   } else {
     // Handle unknown errors - these need logging since they weren't caught at the client level
-    logUnexpectedError(error, toolName);
+    logUnexpectedError(error, toolName, args);
     const message = error instanceof Error ? error.message : 'An unknown error occurred';
     errorDetails = {
       error: true,
@@ -300,7 +300,7 @@ function withToolResponse<TArgs, TResult>(
         }
         return response;
       } catch (error) {
-        return buildErrorResponse(error, toolName);
+        return buildErrorResponse(error, toolName, args);
       }
     });
   };
