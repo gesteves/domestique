@@ -39,6 +39,8 @@ describe('view tools', () => {
     get_hr_curve: viewUri('curve'),
     get_weather_forecast: viewUri('weather'),
     search_zwift_routes: viewUri('zwift-routes'),
+    create_workout: viewUri('planned-workout'),
+    update_workout: viewUri('planned-workout'),
   };
 
   it('name their view in _meta.ui.resourceUri, and in the legacy key', () => {
@@ -116,6 +118,13 @@ describe('view resources', () => {
       );
       expect(resource.config._meta.ui.csp, resource.uri).toEqual(contents[0]._meta.ui.csp);
       expect(contents[0].text.includes('<meta name="mapbox-token" content="pk.test-token">'), resource.uri).toBe(workout);
+    }
+  });
+
+  it('asks for the clipboard in the planned workout view alone', async () => {
+    for (const resource of registeredResources()) {
+      const { contents } = await resource.read();
+      expect(contents[0]._meta.ui.permissions, resource.uri).toEqual(resource.uri === viewUri('planned-workout') ? { clipboardWrite: {} } : undefined);
     }
   });
 

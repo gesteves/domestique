@@ -28,6 +28,37 @@ const EFFORT = /\beffort\b|\bdescending\b|\bpace\b|\bin Z\d|\bas \d+/i;
 /** Every pool FORM text is written for has lengths of 25 or 50. */
 const DISTANCE_STEP = 25;
 
+export interface FormSection {
+  header: string;
+  /** Total distance, rounds included, in the pool's own unit. */
+  distance: number;
+  lines: string[];
+}
+
+/**
+ * FORM text as sections, for the planned workout view. Null when it isn't
+ * FORM text, such as a swim written in Intervals.icu's own syntax.
+ */
+export function formSections(text: string): FormSection[] | null {
+  const sections: FormSection[] = [];
+  let rounds = 1;
+  for (const line of text.split('\n').map((l) => l.trim())) {
+    if (!line) continue;
+    const header = SECTION.exec(line);
+    if (header) {
+      rounds = header[1] ? Number(header[1]) : 1;
+      sections.push({ header: line, distance: 0, lines: [] });
+      continue;
+    }
+    const section = sections.at(-1);
+    const entry = ENTRY.exec(line);
+    if (!section || !entry) return null;
+    section.distance += rounds * (entry[1] ? Number(entry[1]) : 1) * Number(entry[2]);
+    section.lines.push(line);
+  }
+  return sections.length > 0 ? sections : null;
+}
+
 /**
  * Check FORM text and summarize it: the total distance, and the entries with
  * no effort. The text doesn't say whether the pool is in meters or yards, so

@@ -1115,3 +1115,114 @@ thead th {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Planned workout: its steps as a chart or a list, and a swim's sets. */
+[hidden] {
+  display: none !important;
+}
+
+/* Three short values fit side by side on a phone. */
+.plan-readouts .readouts {
+  grid-template-columns: repeat(3, minmax(0, 136px));
+}
+
+.planned-step {
+  transition: opacity 120ms;
+}
+
+.planned-step[data-dimmed] {
+  opacity: 0.4;
+}
+
+.missing-target {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.missing-target svg {
+  flex: none;
+  color: var(--caution);
+  transform: translateY(2px);
+}
+
+.step-list th,
+.step-list td {
+  padding: 7px 0 7px 12px;
+}
+
+.step-list th {
+  padding-left: 0;
+  font-weight: var(--regular);
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
+.step-list th.repeat {
+  font-weight: var(--strong);
+}
+
+.step-list tr[data-inside] th {
+  padding-left: 14px;
+}
+
+.step-list td:nth-child(2) {
+  color: var(--ink-2);
+}
+
+.swim-sets {
+  display: grid;
+  gap: 14px;
+}
+
+.swim-sets h2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 2px;
+  font-size: var(--text-sm);
+  font-weight: var(--strong);
+}
+
+.swim-sets h2 span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.swim-sets ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.swim-sets li {
+  padding: 3px 0;
+  color: var(--ink-2);
+}
+
+.copy-for-form {
+  display: grid;
+  gap: 8px;
+}
+
+.workout-text {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--wash);
+  color: var(--ink);
+  font: inherit;
+  /* Under 16px, iOS zooms in on a focused field. */
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  resize: none;
+}
+
+pre.workout-text {
+  font-size: var(--text-sm);
+}

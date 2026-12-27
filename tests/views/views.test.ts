@@ -14,6 +14,9 @@ import { CurveView, CurveTooltip, type Curve } from '../../src/views/curve/main.
 import { TodayView, WorkoutList } from '../../src/views/today/main.js';
 import { WeatherView, airQualityLine, positionOf, precipitationLabel, readouts, thunderstorms, usAqiTop } from '../../src/views/weather/main.js';
 import { WorkoutView, groupSegments } from '../../src/views/workout/main.js';
+import { PlannedWorkoutView, subtitle } from '../../src/views/planned-workout/main.js';
+import { layOut, missingLine, yDomain, yTicks } from '../../src/views/planned-workout/steps.js';
+import { plannedSteps } from '../../src/utils/planned-steps.js';
 import { ZwiftRoutesView, lapsFor } from '../../src/views/zwift-routes/main.js';
 import { RouteMap } from '../../src/views/workout/map.js';
 import { buildRoute, samplesBetween } from '../../src/views/workout/route.js';
@@ -42,6 +45,93 @@ const render = (component: Parameters<typeof createElement>[0], props: Record<st
 
 beforeEach(() => {
   state.current = viewState({});
+});
+
+describe('planned workout view', () => {
+  const pace = (start: number, end: number) => ({ start, end, units: 'secs/km' });
+  const run = plannedSteps({
+    steps: [
+      { duration: 600, pace: pace(355, 335), text: 'Warm-up' },
+      { reps: 3, text: 'Main Set 3x', steps: [{ duration: 480, pace: pace(285, 275), text: 'Threshold' }, { duration: 120, text: 'Easy jog' }] },
+    ],
+  })!;
+  const output = {
+    name: 'Threshold Run',
+    scheduled_for: 'Wednesday, December 30, 2026 at 12:00 AM MST',
+    workout_doc: '- Warm-up 10m 5:55-5:35/km Pace',
+    planned: { duration: '0:40:00', distance: '7.6 km', load: 55, steps_without_target: ['Easy jog 0:02:00'] },
+  };
+  const swimText = 'Warm-Up Set\n200 choice at easy effort\n\nMain Set (2 rounds)\n4 × 100 freestyle at strong effort on 15s rest\n100 backstroke';
+
+  it('charts a run, lists its steps for screen readers and names the ones with no target', () => {
+    state.current = viewState({ output, viewData: { sport: 'running', indoor: true, ...run }, canFullscreen: true });
+    const html = render(PlannedWorkoutView);
+    expect(html).toContain('Wednesday, December 30, indoor run');
+    expect(html).toContain('<dd>40<small>min</small></dd><dt>Duration');
+    expect(html).toContain('aria-roledescription="chart"');
+    expect(html).toContain('visually-hidden"><table class="step-list"');
+    expect(html).toContain('Main Set, 3 times');
+    expect(html).toContain('4:35–4:45/km');
+    expect(html).toContain('1 step has no target: Easy jog, 2 min.');
+    expect(html).toContain('Expand');
+    expect(html).not.toContain('Copy text for FORM');
+  });
+
+  it('lists the steps without a chart when they mix kinds of target', () => {
+    const mixed = plannedSteps({ steps: [{ duration: 600, power: { value: 200, units: 'w' } }, { duration: 600, power: { value: 95, units: '%ftp' } }] });
+    state.current = viewState({ output, viewData: { sport: 'cycling', ...mixed }, canFullscreen: true });
+    const html = render(PlannedWorkoutView);
+    expect(html).not.toContain('aria-roledescription="chart"');
+    expect(html).not.toContain('visually-hidden"><table');
+    expect(html).toContain('200 W');
+    expect(html).toContain('95% FTP');
+  });
+
+  it('shows the workout as text when the host drops the view data', () => {
+    state.current = viewState({ output });
+    const html = render(PlannedWorkoutView);
+    expect(html).toContain('- Warm-up 10m 5:55-5:35/km Pace');
+    expect(html).toContain('1 step has no target');
+  });
+
+  it('lists a swim by set, with its exact text to copy', () => {
+    state.current = viewState({ output: { name: 'Threshold Swim', workout_doc: swimText, planned: { distance: '1200 m/yd', steps_without_target: ['100 backstroke (in "Main Set (2 rounds)")'] } } });
+    const html = render(PlannedWorkoutView);
+    expect(html).toContain('<dd>1,200<small>m/yd</small></dd>');
+    expect(html).toContain('<span>Main Set (2 rounds)</span><span>1,000</span>');
+    expect(html).toContain('Copy text for FORM');
+    expect(html).toContain(`>${swimText}</textarea>`);
+    expect(html).toContain('1 step has no effort');
+  });
+
+  it("shows the tool's own error", () => {
+    state.current = viewState({ failure: 'No steps could be read.' });
+    expect(render(PlannedWorkoutView)).toContain('No steps could be read.');
+  });
+
+  it('writes repeats out in time order', () => {
+    const { blocks, brackets, total } = layOut(run.steps!);
+    expect(blocks.map((b) => b.start)).toEqual([0, 600, 1080, 1200, 1680, 1800, 2280]);
+    expect(blocks[3].repeat).toEqual({ rep: 2, of: 3 });
+    expect(brackets).toEqual([{ start: 600, end: 2400, reps: 3 }]);
+    expect(total).toBe(2400);
+  });
+
+  it('keeps the axis finite and labeled for one steady target and for an open end', () => {
+    for (const target of [{ from: 345, to: 345, text: '' }, { from: 0, to: 345, text: '' }]) {
+      const axis = run.axis!;
+      const domain = yDomain([{ step: { target }, start: 0, duration: 60 }], axis);
+      expect(domain[0]).toBeLessThan(domain[1]);
+      const ticks = yTicks(domain, axis);
+      expect(ticks.length).toBeGreaterThan(0);
+      expect(ticks.length).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('writes a start time only when there is one, and shortens a long list of steps', () => {
+    expect(subtitle('Wednesday, December 30, 2026 at 6:30 AM MST', 'cycling', false)).toBe('Wednesday, December 30 at 6:30 AM, ride');
+    expect(missingLine(['A', 'B', 'C', 'D'], 'target')).toBe('4 steps have no target: A; B; and 2 more.');
+  });
 });
 
 describe('Zwift routes view', () => {

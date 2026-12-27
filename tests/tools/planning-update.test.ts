@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PlanningTools } from '../../src/tools/planning.js';
+import { getViewData } from '../../src/utils/response-builder.js';
 import { IntervalsClient } from '../../src/clients/intervals.js';
 import { TrainerRoadClient } from '../../src/clients/trainerroad.js';
 
@@ -492,6 +493,21 @@ describe('PlanningTools updateWorkout', () => {
         const result = await tools.updateWorkout({ event_id: '321', structure: '20 min at RPE6' });
 
         expect(result.planned).toEqual({ duration: '0:20:00', steps_without_target: ['RPE6 0:20:00'] });
+      });
+
+      it("gives the view the whole workout when its steps didn't change", async () => {
+        vi.mocked(mockIntervalsClient.getEvent).mockResolvedValue({ ...before, moving_time: 600, indoor: true });
+        const { workout_doc: _, ...renamed } = { ...existing, workout_doc: undefined };
+        vi.mocked(mockIntervalsClient.updateEvent).mockResolvedValue(renamed);
+
+        const result = await tools.updateWorkout({ event_id: '321', description: 'Take it easy' });
+
+        expect(result.planned).toBeUndefined();
+        expect(getViewData(result)).toMatchObject({
+          indoor: true,
+          planned: { duration: '0:10:00' },
+          steps: [{ duration: 600, target: { text: '5:30–6:00/km' } }],
+        });
       });
 
       it("doesn't check when the structure is unchanged", async () => {

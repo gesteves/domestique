@@ -152,7 +152,7 @@ export function Status({ tone, children }: { tone: Tone; children: ReactNode }) 
   );
 }
 
-export type IconName = 'expand' | 'collapse' | 'external' | 'retry' | 'check' | 'alert' | 'dot' | 'message' | 'table' | 'chart';
+export type IconName = 'expand' | 'collapse' | 'external' | 'retry' | 'check' | 'alert' | 'dot' | 'message' | 'table' | 'chart' | 'copy';
 
 /** Outlined, single-color icons, drawn on a 16px grid. */
 export function Icon({ name }: { name: IconName }) {
@@ -166,6 +166,7 @@ export function Icon({ name }: { name: IconName }) {
     dot: <circle cx="8" cy="8" r="2.5" />,
     message: <path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5V3.5Z" />,
     table: <path d="M2.5 3.5h11v9h-11zM2.5 6.5h11M2.5 9.5h11M6.5 3.5v9" />,
+    copy: <path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3" />,
     chart: <path d="M2.5 13.5h11M3.5 11l3-4 2.5 2.5 4-5.5" />,
   };
   return (

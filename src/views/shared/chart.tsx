@@ -324,7 +324,7 @@ export function LineChart(props: LineChartProps) {
  * The tooltip sits to the right of the crosshair, or to its left when it
  * would run past the chart's edge; it measures itself to decide.
  */
-function Tooltip({ anchor, width, children }: { anchor: number; width: number; children: ReactNode }) {
+export function Tooltip({ anchor, width, children }: { anchor: number; width: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [own, setOwn] = useState(0);
   useLayoutEffect(() => {
