@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import { mountView } from '../shared/mount.js';
-import { useView } from '../shared/use-view.js';
-import { clock, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round } from '../shared/format.js';
+import { useView, type ViewState } from '../shared/use-view.js';
+import { axisUnit, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round } from '../shared/format.js';
 import { METRICS } from '../shared/metrics.js';
-import { Button, ExpandButton, Header, Icon, Notice, Readouts, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
+import { Actions, Button, Callout, Header, Legend, ListHeading, Loading, Notice, Readouts, Span, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 import { formSections, type FormSection } from '../../utils/form-workout.js';
 import type { PlannedAxis, PlannedStep, PlannedWorkoutViewData } from '../../utils/planned-steps.js';
 import type { PlannedWorkoutSummary } from '../../utils/workout-check.js';
 import { StepChart } from './chart.js';
-import { isRepeat, missingLine, stepLength, withoutTarget, type Step } from './steps.js';
+import { isRepeat, missingTargets, stepLength, withoutTarget, type Step } from './steps.js';
 
 interface Input {
   sport?: string;
@@ -37,13 +37,7 @@ export function PlannedWorkoutView() {
     );
   }
   if (!workout) {
-    return (
-      <ViewRoot mode={view.displayMode} busy>
-        <Skeleton height={20} width={220} />
-        <Skeleton height={44} />
-        <Skeleton height={190} />
-      </ViewRoot>
-    );
+    return <Loading mode={view.displayMode} />;
   }
 
   // A host may drop the view data: then the workout is shown as its text.
@@ -55,20 +49,16 @@ export function PlannedWorkoutView() {
   const sport = data.sport ?? view.input?.sport ?? (swim ? 'swimming' : undefined);
   const fullscreen = view.displayMode === 'fullscreen';
 
+  const link = workout.intervals_icu_url ? { site: 'Intervals.icu', url: workout.intervals_icu_url } : undefined;
   const missing = swim
-    ? missingLine(planned?.steps_without_target ?? [], 'effort')
-    : missingLine(steps ? withoutTarget(steps) : planned?.steps_without_target ?? [], 'target');
+    ? missingTargets(planned?.steps_without_target ?? [], 'effort')
+    : missingTargets(steps ? withoutTarget(steps) : planned?.steps_without_target ?? [], 'target');
 
   return (
     <ViewRoot mode={view.displayMode}>
       <Header title={workout.name ?? 'Planned workout'} subtitle={subtitle(workout.scheduled_for, sport, data.indoor ?? view.input?.indoor)} />
       <PlanReadouts planned={planned} swim={swim} />
-      {missing && (
-        <p className="missing-target">
-          <Icon name="alert" />
-          <span>{missing}</span>
-        </p>
-      )}
+      {missing && <Callout title={missing.title}>{missing.detail}</Callout>}
       {steps ? (
         <Steps steps={steps} axis={axis} listed={fullscreen || !view.canFullscreen || !axis} />
       ) : swim ? (
@@ -76,15 +66,7 @@ export function PlannedWorkoutView() {
       ) : (
         text && <pre className="workout-text">{text}</pre>
       )}
-      {swim && <CopyForForm text={workout.workout_doc!} />}
-      <div className="actions">
-        {steps && axis && view.canFullscreen && <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />}
-        {workout.intervals_icu_url && (
-          <Button icon="external" onClick={() => void view.app?.openLink({ url: workout.intervals_icu_url! })}>
-            Open in Intervals.icu
-          </Button>
-        )}
-      </div>
+      {swim ? <SwimActions view={view} text={workout.workout_doc!} link={link} /> : <Actions view={view} expand={!!steps && !!axis} link={link} />}
     </ViewRoot>
   );
 }
@@ -105,23 +87,12 @@ export function subtitle(scheduledFor: string | undefined, sport: string | undef
 function PlanReadouts({ planned, swim }: { planned?: PlannedWorkoutSummary; swim: FormSection[] | null }) {
   const items: ReadoutItem[] = [];
   const seconds = parseDuration(planned?.duration);
-  if (seconds != null) items.push({ label: 'Duration', value: duration(seconds), unit: seconds >= 3600 ? 'h' : 'min' });
+  if (seconds != null) items.push({ label: 'Duration', value: <Span seconds={seconds} /> });
   // FORM text doesn't say whether the pool is in meters or yards.
   if (swim) items.push({ label: 'Distance', value: swim.reduce((sum, s) => sum + s.distance, 0).toLocaleString('en-US'), unit: 'm/yd' });
   else if (planned?.distance) items.push({ label: 'Distance', value: round(parseNumber(planned.distance) ?? 0), unit: parseUnit(planned.distance) });
   if (planned?.load != null) items.push({ label: 'Load', value: Math.round(planned.load) });
-  if (items.length === 0) return null;
-  return (
-    <div className="plan-readouts">
-      <Readouts items={items} />
-    </div>
-  );
-}
-
-/** 3000 → "50", 3150 → "52:30", 4800 → "1:20". */
-function duration(seconds: number): string {
-  if (seconds % 60 !== 0) return clock(seconds);
-  return seconds >= 3600 ? clock(seconds).slice(0, -3) : String(seconds / 60);
+  return items.length > 0 ? <Readouts items={items} /> : null;
 }
 
 function Steps({ steps, axis, listed }: { steps: Step[]; axis?: PlannedAxis; listed: boolean }) {
@@ -130,11 +101,7 @@ function Steps({ steps, axis, listed }: { steps: Step[]; axis?: PlannedAxis; lis
     <>
       {axis && (
         <div>
-          <div className="panel-label">
-            <i className="swatch" style={{ color: METRICS[axis.metric].color }} aria-hidden="true" />
-            <strong>{METRICS[axis.metric].label}</strong>
-            <span>{axisNote(axis)}</span>
-          </div>
+          <Legend items={[{ ...METRICS[axis.metric], note: axisNote(axis) }]} />
           <StepChart steps={steps} axis={axis} label={`The workout’s steps by ${METRICS[axis.metric].label.toLowerCase()} target.`} />
           {estimated && <p className="subtitle">Steps set by distance are drawn at their estimated time.</p>}
         </div>
@@ -148,8 +115,7 @@ function Steps({ steps, axis, listed }: { steps: Step[]; axis?: PlannedAxis; lis
 
 function axisNote(axis: PlannedAxis): string {
   if (axis.scale === 'zone') return 'target zone';
-  if (axis.scale === 'pace') return `min${axis.unit}, target range`;
-  return `${axis.unit.trim()}, target range`;
+  return `${axisUnit(axis.unit.trim())}, target range`;
 }
 
 function StepRow({ step, inside }: { step: PlannedStep; inside?: boolean }) {
@@ -199,10 +165,7 @@ function SwimSets({ sections }: { sections: FormSection[] }) {
     <div className="swim-sets">
       {sections.map((section, i) => (
         <section key={i}>
-          <h2>
-            <span>{section.header}</span>
-            <span>{section.distance.toLocaleString('en-US')}</span>
-          </h2>
+          <ListHeading note={section.distance.toLocaleString('en-US')}>{section.header}</ListHeading>
           <ul>
             {section.lines.map((line, j) => (
               <li key={j}>{line}</li>
@@ -221,7 +184,7 @@ type CopyState = 'idle' | 'copied' | 'blocked';
  * clipboard, so there's an older way to try, and then the text itself,
  * already selected.
  */
-function CopyForForm({ text }: { text: string }) {
+function useCopy(text: string) {
   const [state, setState] = useState<CopyState>('idle');
   const field = useRef<HTMLTextAreaElement>(null);
 
@@ -249,14 +212,20 @@ function CopyForForm({ text }: { text: string }) {
     setState(copied ? 'copied' : 'blocked');
   };
 
+  return { state, field, copy };
+}
+
+/** A swim's buttons, with where to paste the text under them, together in fullscreen too. */
+function SwimActions({ view, text, link }: { view: ViewState<Input, Output>; text: string; link?: { site: string; url: string } }) {
+  const { state, field, copy } = useCopy(text);
   return (
-    <div className="copy-for-form">
+    <div className="swim-actions">
       <textarea ref={field} className="workout-text" readOnly rows={8} value={text} hidden={state !== 'blocked'} aria-label="Workout text for the FORM app" />
-      <div className="actions">
+      <Actions view={view} expand={false} link={link}>
         <Button icon={state === 'copied' ? 'check' : 'copy'} onClick={() => void copy()}>
-          {state === 'copied' ? 'Copied' : 'Copy text for FORM'}
+          {state === 'copied' ? 'Copied' : 'Copy for FORM'}
         </Button>
-      </div>
+      </Actions>
       <p className="subtitle" role="status">
         {state === 'blocked'
           ? 'This app blocked the copy. The text is selected, so copy it from here.'

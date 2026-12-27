@@ -4,7 +4,7 @@ import { useView, callTool } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
 import { DAY_MS, longDay, parseDay, round, shortDay, signed } from '../shared/format.js';
-import { ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, Status, ViewRoot, type Choice, type Tone } from '../shared/ui.js';
+import { Actions, Header, Legend, Loading, Notice, Readouts, Segmented, Status, ViewRoot, type Choice, type Tone } from '../shared/ui.js';
 import { formZone, FORM_ZONES } from './form-zones.js';
 
 interface Input {
@@ -52,7 +52,7 @@ const RANGES: Choice<Range>[] = [
 const DISPLAY_MODES = ['inline', 'fullscreen'] as const;
 
 export function TrainingLoadView() {
-  const view = useView<Input, Output>('training load', [...DISPLAY_MODES]);
+  const view = useView<Input, Output>('training-load', [...DISPLAY_MODES]);
   const [data, setData] = useState<Output | null>(null);
   const [range, setRange] = useState<Range | null>(null);
   const [loading, setLoading] = useState(false);
@@ -140,7 +140,7 @@ export function TrainingLoadView() {
       </ViewRoot>
     );
   }
-  if (!data) return <LoadingView mode={view.displayMode} />;
+  if (!data) return <Loading mode={view.displayMode} height={250} />;
 
   return (
     <ViewRoot mode={view.displayMode} busy={loading}>
@@ -178,11 +178,7 @@ export function TrainingLoadView() {
           Couldn’t load that range from Intervals.icu. {error}
         </Notice>
       )}
-      {view.canFullscreen && (
-        <div className="actions">
-          <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />
-        </div>
-      )}
+      <Actions view={view} />
     </ViewRoot>
   );
 }
@@ -329,14 +325,7 @@ function TrainingLoad({
           <div className="visually-hidden">
             <LoadTable points={points} weekly={weekly} />
           </div>
-          <div className="panel-label">
-            <span>
-              <i className="swatch" style={{ color: METRICS.fitness.color }} /> Fitness
-            </span>
-            <span>
-              <i className="swatch" style={{ color: METRICS.fatigue.color }} /> Fatigue
-            </span>
-          </div>
+          <Legend items={[METRICS.fitness, METRICS.fatigue]} />
           <LineChart
             label={`Fitness and fatigue from ${shortDay(x[0])} to ${shortDay(x[x.length - 1])}. Fitness ${ctl != null ? round(ctl, 0) : 'unknown'}, fatigue ${atl != null ? round(atl, 0) : 'unknown'}.`}
             x={x}
@@ -354,9 +343,8 @@ function TrainingLoad({
             tooltip={tooltip}
             over={todayLine}
           />
-          <div className="panel-label" style={{ marginTop: 12 }}>
-            <strong>Form</strong>
-            <span>fitness minus fatigue</span>
+          <div style={{ marginTop: 12 }}>
+            <Legend items={[{ ...METRICS.form, note: 'fitness minus fatigue' }]} />
           </div>
           <FormChart points={points} x={x} xTicks={xTicks} fullscreen={fullscreen} hover={hover} onHover={onHover} tooltip={tooltip} dashedFrom={dashedFrom} todayLine={todayLine} />
         </div>
@@ -506,22 +494,6 @@ function dayTicks(days: number[], count: number): number[] {
   for (let t = days[0]; t <= days[days.length - 1]; t += step) ticks.push(t);
   return ticks;
 }
-
-function LoadingView({ mode }: { mode: 'inline' | 'fullscreen' | 'pip' }) {
-  return (
-    <ViewRoot mode={mode} busy>
-      <Skeleton height={20} width={140} />
-      <div style={{ display: 'flex', gap: 16 }}>
-        <Skeleton height={40} width={80} />
-        <Skeleton height={40} width={80} />
-        <Skeleton height={40} width={80} />
-      </div>
-      <Skeleton height={150} />
-      <Skeleton height={100} />
-    </ViewRoot>
-  );
-}
-
 
 /** "Sep 14 to Dec 12", with years once the range crosses one. */
 function rangeLabel(start: number, end: number): string {

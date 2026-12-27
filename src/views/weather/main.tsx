@@ -4,8 +4,8 @@ import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
 import { LineChart, useWidth, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
-import { longDay, parseClockTime, parseDay, parseNumber, parseUnit, round, shortDay } from '../shared/format.js';
-import { Header, Notice, Readouts, Segmented, Skeleton, Status, ViewRoot, type ReadoutItem } from '../shared/ui.js';
+import { longDay, parseClockTime, parseDay, parseNumber, parseUnit, round, sentenceCase, shortDay } from '../shared/format.js';
+import { Callout, Header, Legend, Loading, Notice, Readouts, Segmented, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
 interface AirQuality {
   aqi: number;
@@ -73,13 +73,7 @@ export function WeatherView() {
     );
   }
   if (!view.output) {
-    return (
-      <ViewRoot mode="inline" busy>
-        <Skeleton height={20} width={200} />
-        <Skeleton height={44} />
-        <Skeleton height={300} />
-      </ViewRoot>
-    );
+    return <Loading mode="inline" height={300} />;
   }
 
   const forecasts = view.output.forecasts ?? [];
@@ -87,6 +81,7 @@ export function WeatherView() {
   if (!forecast) {
     return (
       <ViewRoot mode="inline">
+        <Header title="Weather forecast" />
         <Notice>No forecast came back. Ask about a specific place, or check the weather locations in your Intervals.icu settings.</Notice>
       </ViewRoot>
     );
@@ -103,7 +98,7 @@ export function WeatherView() {
     <ViewRoot mode="inline">
       <Header
         title={forecast.location ?? 'Weather forecast'}
-        subtitle={[day != null ? longDay(day) : null, condition].filter(Boolean).join('. ')}
+        subtitle={day != null ? [longDay(day), condition?.toLowerCase()].filter(Boolean).join(', ') : condition && sentenceCase(condition)}
       />
       {forecasts.length > 1 && (
         <div className="controls places">
@@ -118,11 +113,7 @@ export function WeatherView() {
       {(forecast.alerts ?? []).map((alert, i) => (
         <AlertRow key={`${selected}-${i}`} alert={alert} day={day} />
       ))}
-      {storms && (
-        <p className="storms">
-          <Status tone="caution">Thunderstorms possible</Status> <span>{storms}</span>
-        </p>
-      )}
+      {storms && <Callout title="Thunderstorms possible">{storms}</Callout>}
       <Readouts items={readouts(forecast)} />
       {/* One hour left in the day is a point, not a chart: the readouts cover it. */}
       {hours.length > 1 && <HourlyPanels key={selected} hours={hours} sun={forecast.daily_summary?.sun_events} />}
@@ -144,18 +135,10 @@ function AlertRow({ alert, day }: { alert: Alert; day: number | null }) {
   const ends = parseClockTime(alert.expiration_time);
   const endDay = parseDay(alert.expiration_time);
   const until = ends ? `Until ${ends}${endDay != null && endDay !== day ? `, ${shortDay(endDay)}` : ''}` : null;
-  const heading = (
-    <>
-      <Status tone={severe ? 'critical' : 'caution'}>{alert.title ?? alert.event_type ?? 'Weather alert'}</Status>
-      {until && <span className="until">{until}</span>}
-    </>
-  );
-  if (!alert.description) return <div className="weather-alert">{heading}</div>;
   return (
-    <details className="weather-alert">
-      <summary>{heading}</summary>
-      <p>{alert.description}</p>
-    </details>
+    <Callout tone={severe ? 'critical' : 'caution'} title={alert.title ?? alert.event_type ?? 'Weather alert'} more={alert.description}>
+      {until}
+    </Callout>
   );
 }
 
@@ -455,7 +438,7 @@ function HourlyPanels({ hours, sun }: { hours: Hour[]; sun?: { sunrise?: string;
     <section ref={ref} className="forecast-panels" aria-label="Hourly forecast">
       <p className="forecast-hour" aria-hidden="true">
         <strong>{at ? hourLabel(at) : 'Hour by hour'}</strong>
-        {at?.condition && <span>{at.condition}</span>}
+        {at?.condition && <span>{sentenceCase(at.condition)}</span>}
       </p>
       {panels.map((panel, i) => (
         <div key={panel.id}>
@@ -490,17 +473,23 @@ function PanelLabel({
   second?: { label: string; value?: string | null };
 }) {
   return (
-    <div className="panel-label" aria-hidden="true">
-      <span>
-        <i className="swatch" style={{ color }} /> {label}
-        {value ? null : unit && ` (${unit})`} {value && <strong>{value}</strong>} {value && after}
-      </span>
-      {second && (
-        <span>
-          <i className="swatch dashed" /> {second.label} {second.value && <strong>{second.value}</strong>}
-        </span>
-      )}
-    </div>
+    <Legend
+      hidden
+      items={[
+        {
+          label,
+          color,
+          note: value ? (
+            <>
+              <b>{value}</b> {after}
+            </>
+          ) : (
+            unit
+          ),
+        },
+        ...(second ? [{ label: second.label, dashed: true, note: second.value && <b>{second.value}</b> }] : []),
+      ]}
+    />
   );
 }
 

@@ -1,5 +1,5 @@
 import type { PlannedAxis, PlannedRepeat, PlannedStep } from '../../utils/planned-steps.js';
-import { clock } from '../shared/format.js';
+import { clock, durationLabel } from '../shared/format.js';
 
 export type Step = PlannedStep | PlannedRepeat;
 
@@ -89,16 +89,8 @@ export function xTicks(total: number, width: number): number[] {
   return ticks;
 }
 
-/** "10 min", "1:30 min", "45 s", "1:20 h". */
-export function lengthLabel(seconds: number): string {
-  const total = Math.round(seconds);
-  if (total < 60) return `${total} s`;
-  if (total >= 3600) return total % 60 === 0 ? `${clock(total).slice(0, -3)} h` : `${clock(total)} h`;
-  return total % 60 === 0 ? `${total / 60} min` : `${clock(total)} min`;
-}
-
 export function stepLength(step: PlannedStep): string {
-  return step.distance ?? (step.duration ? lengthLabel(step.duration) : 'No length');
+  return step.distance ?? (step.duration ? durationLabel(step.duration) : 'No length');
 }
 
 /** The steps with no target, each once however often it repeats: "Openers, 5 min". */
@@ -109,9 +101,9 @@ export function withoutTarget(steps: Step[]): string[] {
     .map((step) => [step.name, stepLength(step)].filter(Boolean).join(', '));
 }
 
-/** "1 step has no target: Openers, 5 min." The names of the first two, and how many more. */
-export function missingLine(names: string[], what: 'target' | 'effort'): string | null {
+/** What's missing, "1 step has no target", and where: "Openers, 5 min". The first two of many, and how many more. */
+export function missingTargets(names: string[], what: 'target' | 'effort'): { title: string; detail: string } | null {
   if (names.length === 0) return null;
   const shown = names.length > 3 ? [...names.slice(0, 2), `and ${names.length - 2} more`] : names;
-  return `${names.length === 1 ? '1 step has' : `${names.length} steps have`} no ${what}: ${shown.join('; ')}.`;
+  return { title: `${names.length === 1 ? '1 step has' : `${names.length} steps have`} no ${what}`, detail: shown.join('; ') };
 }
