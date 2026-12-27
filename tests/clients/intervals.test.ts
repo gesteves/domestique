@@ -3408,6 +3408,30 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('non-finite numbers', () => {
+    it('leaves out an interval value that Intervals.icu sends as "NaN"', async () => {
+      const interval = { type: 'WORK', start_time: 0, end_time: 60, moving_time: 60, distance: 500, average_heartrate: 140 };
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            icu_intervals: [
+              { ...interval, id: 1, average_watts: 200, decoupling: 1.5 },
+              // A few seconds with heart rate but no power, at the end of a ride
+              { ...interval, id: 2, average_watts: null, decoupling: 'NaN' },
+            ],
+            icu_groups: [],
+          }),
+      });
+      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) });
+
+      const { intervals } = await client.getActivityIntervals('i1');
+
+      expect(intervals.map((i) => i.hr_decoupling)).toEqual(['1.5%', undefined]);
+      expect(intervals[1].average_hr).toBe('140 bpm');
+    });
+  });
+
   describe('getActivityIntervals with heat metrics', () => {
     it('should include heat metrics in intervals when heat data is available', async () => {
       const mockIntervalsResponse = {
