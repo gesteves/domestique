@@ -1,5 +1,7 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
 import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps';
+import { durationParts } from './format.js';
+import type { ViewState } from './use-view.js';
 
 /** The view's root: safe-area padding, and a container for container queries. */
 export function ViewRoot({ mode, children, busy }: { mode: McpUiDisplayMode; children: ReactNode; busy?: boolean }) {
@@ -32,7 +34,7 @@ export interface ReadoutItem {
 /** A row of readouts: at most five inline, per Claude's guidelines. */
 export function Readouts({ items }: { items: ReadoutItem[] }) {
   return (
-    <dl className="readouts">
+    <dl className="readouts" data-few={items.length <= 3 || undefined}>
       {items.map((item, i) => (
         <div className="readout" key={i}>
           <dd>
@@ -49,12 +51,56 @@ export function Readouts({ items }: { items: ReadoutItem[] }) {
   );
 }
 
+/** A length of time as a readout's value, its units small like any other's. */
+export function Span({ seconds }: { seconds: number }) {
+  return durationParts(seconds).map(([n, unit], i) => (
+    <Fragment key={unit}>
+      {i > 0 && ' '}
+      {n}
+      <small>{unit}</small>
+    </Fragment>
+  ));
+}
+
+export interface LegendItem {
+  label: string;
+  /** The line's color. None for a comparison, which is always neutral and dashed. */
+  color?: string;
+  dashed?: boolean;
+  /** The unit, or what the line is. */
+  note?: ReactNode;
+}
+
+/** What a chart draws, above it: each line's swatch, name and unit. Every chart has one. */
+export function Legend({ items, hidden }: { items: LegendItem[]; hidden?: boolean }) {
+  return (
+    <div className="legend" aria-hidden={hidden || undefined}>
+      {items.map((item) => (
+        <span key={item.label}>
+          <i className={item.dashed ? 'swatch dashed' : 'swatch'} style={item.dashed ? undefined : { color: item.color }} aria-hidden="true" />
+          <strong>{item.label}</strong>
+          {item.note && <span>{item.note}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The heading of a list beside or below the charts, with how many there are or what they are. */
+export function ListHeading({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  return (
+    <h2 className="list-heading">
+      {children}
+      {note != null && <span>{note}</span>}
+    </h2>
+  );
+}
+
 export interface Choice<T extends string> {
   value: T;
   label: string;
   /** A shorter label for narrow views, e.g. "3 mo" for "3 months". */
   short?: string;
-  color?: string;
 }
 
 /** A row of choices already on screen: a radio group, never a menu. */
@@ -94,7 +140,6 @@ export function Segmented<T extends string>({
               else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(e, index, -1);
             }}
           >
-            {choice.color && <i className="swatch" style={{ color: choice.color }} aria-hidden="true" />}
             {choice.short ? (
               <>
                 <span className="long">{choice.label}</span>
@@ -123,6 +168,34 @@ export function Button({ children, onClick, icon, label }: { children: ReactNode
 
 export function Skeleton({ height, width = '100%' }: { height: number; width?: number | string }) {
   return <div className="skeleton" style={{ height, width }} aria-hidden="true" />;
+}
+
+/** The shape every view takes while it loads: title, readouts, then its main part. */
+export function Loading({ mode, height = 190 }: { mode: McpUiDisplayMode; height?: number }) {
+  return (
+    <ViewRoot mode={mode} busy>
+      <Skeleton height={20} width={200} />
+      <Skeleton height={44} />
+      <Skeleton height={height} />
+    </ViewRoot>
+  );
+}
+
+/** Something to look out for: what it is, its details, and any longer text a tap away. */
+export function Callout({ tone = 'caution', title, children, more }: { tone?: 'caution' | 'critical'; title: string; children?: ReactNode; more?: string }) {
+  const heading = (
+    <>
+      <Status tone={tone}>{title}</Status>
+      {children && <span className="callout-detail">{children}</span>}
+    </>
+  );
+  if (!more) return <div className="callout">{heading}</div>;
+  return (
+    <details className="callout">
+      <summary>{heading}</summary>
+      <p>{more}</p>
+    </details>
+  );
 }
 
 /** A failure: what happened, and a way to try again. */
@@ -176,15 +249,38 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-/** The fullscreen toggle, shown only when the host offers fullscreen. */
-export function ExpandButton({ mode, onToggle }: { mode: McpUiDisplayMode; onToggle: () => void }) {
-  return mode === 'fullscreen' ? (
-    <Button onClick={onToggle} icon="collapse">
-      Collapse
-    </Button>
-  ) : (
-    <Button onClick={onToggle} icon="expand">
-      Expand
-    </Button>
+/**
+ * A view's buttons, always in one row and one order: Expand, the view's own,
+ * then the link out. Renders nothing when there are none.
+ */
+export function Actions({
+  view,
+  expand = true,
+  link,
+  children,
+}: {
+  view: Pick<ViewState<unknown, unknown>, 'app' | 'canFullscreen' | 'displayMode' | 'toggleFullscreen'>;
+  /** False when fullscreen has nothing more to show. */
+  expand?: boolean;
+  link?: { site: string; url: string };
+  children?: ReactNode;
+}) {
+  const toggle = view.canFullscreen && expand;
+  if (!toggle && !link && !children) return null;
+  const fullscreen = view.displayMode === 'fullscreen';
+  return (
+    <div className="actions">
+      {toggle && (
+        <Button onClick={view.toggleFullscreen} icon={fullscreen ? 'collapse' : 'expand'}>
+          {fullscreen ? 'Collapse' : 'Expand'}
+        </Button>
+      )}
+      {children}
+      {link && (
+        <Button icon="external" onClick={() => void view.app?.openLink({ url: link.url })}>
+          Open in {link.site}
+        </Button>
+      )}
+    </div>
   );
 }

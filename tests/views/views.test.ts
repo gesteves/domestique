@@ -15,7 +15,7 @@ import { TodayView, WorkoutList } from '../../src/views/today/main.js';
 import { WeatherView, airQualityLine, positionOf, precipitationLabel, readouts, thunderstorms, usAqiTop } from '../../src/views/weather/main.js';
 import { WorkoutView, groupSegments } from '../../src/views/workout/main.js';
 import { PlannedWorkoutView, subtitle } from '../../src/views/planned-workout/main.js';
-import { layOut, missingLine, yDomain, yTicks } from '../../src/views/planned-workout/steps.js';
+import { layOut, missingTargets, yDomain, yTicks } from '../../src/views/planned-workout/steps.js';
 import { plannedSteps } from '../../src/utils/planned-steps.js';
 import { ZwiftRoutesView, lapsFor } from '../../src/views/zwift-routes/main.js';
 import { RouteMap } from '../../src/views/workout/map.js';
@@ -72,9 +72,9 @@ describe('planned workout view', () => {
     expect(html).toContain('visually-hidden"><table class="step-list"');
     expect(html).toContain('Main Set, 3 times');
     expect(html).toContain('4:35–4:45/km');
-    expect(html).toContain('1 step has no target: Easy jog, 2 min.');
+    expect(html).toMatch(/1 step has no target<\/span><span class="callout-detail">Easy jog, 2 min</);
     expect(html).toContain('Expand');
-    expect(html).not.toContain('Copy text for FORM');
+    expect(html).not.toContain('Copy for FORM');
   });
 
   it('lists the steps without a chart when they mix kinds of target', () => {
@@ -98,10 +98,21 @@ describe('planned workout view', () => {
     state.current = viewState({ output: { name: 'Threshold Swim', workout_doc: swimText, planned: { distance: '1200 m/yd', steps_without_target: ['100 backstroke (in "Main Set (2 rounds)")'] } } });
     const html = render(PlannedWorkoutView);
     expect(html).toContain('<dd>1,200<small>m/yd</small></dd>');
-    expect(html).toContain('<span>Main Set (2 rounds)</span><span>1,000</span>');
-    expect(html).toContain('Copy text for FORM');
+    expect(html).toContain('Main Set (2 rounds)<span>1,000</span>');
+    expect(html).toContain('Copy for FORM');
     expect(html).toContain(`>${swimText}</textarea>`);
     expect(html).toContain('1 step has no effort');
+  });
+
+  it('puts every button in one row, the view\u2019s own before the link out, and no row without buttons', () => {
+    const url = 'https://intervals.icu/calendar/2026-12-30';
+    state.current = viewState({ output: { name: 'Swim', workout_doc: swimText, intervals_icu_url: url }, canFullscreen: true });
+    const swim = render(PlannedWorkoutView);
+    expect(swim.match(/class="actions"/g)).toHaveLength(1);
+    expect(swim).toMatch(/Copy for FORM<\/button><button[^>]*>.*Open in Intervals\.icu<\/button><\/div>/);
+    expect(swim).not.toContain('Expand');
+    state.current = viewState({ output: { name: 'Run', workout_doc: '- 10m' } });
+    expect(render(PlannedWorkoutView)).not.toContain('class="actions"');
   });
 
   it("shows the tool's own error", () => {
@@ -130,7 +141,8 @@ describe('planned workout view', () => {
 
   it('writes a start time only when there is one, and shortens a long list of steps', () => {
     expect(subtitle('Wednesday, December 30, 2026 at 6:30 AM MST', 'cycling', false)).toBe('Wednesday, December 30 at 6:30 AM, ride');
-    expect(missingLine(['A', 'B', 'C', 'D'], 'target')).toBe('4 steps have no target: A; B; and 2 more.');
+    expect(missingTargets(['A', 'B', 'C', 'D'], 'target')).toEqual({ title: '4 steps have no target', detail: 'A; B; and 2 more' });
+    expect(missingTargets([], 'target')).toBeNull();
   });
 });
 
@@ -335,7 +347,7 @@ describe('weather view', () => {
   it('renders the readouts, a chart per metric and the hours as a table', () => {
     state.current = viewState({ output: { forecasts: [forecast] } });
     const html = render(WeatherView);
-    expect(html).toContain('Tuesday, December 22. Light snow');
+    expect(html).toContain('Tuesday, December 22, light snow');
     expect(html).toContain('Low −5°');
     expect(html.match(/aria-roledescription="chart"/g)).toHaveLength(3);
     expect(html).toContain('<th scope="row">7 AM</th>');

@@ -5,7 +5,7 @@ import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { clock, parseDuration, parseNumber, parseUnit, round } from '../shared/format.js';
-import { Button, ExpandButton, Header, Notice, Readouts, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
+import { Actions, Header, Legend, ListHeading, Loading, Notice, Readouts, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 import { RouteMap } from '../workout/map.js';
 import { buildRoute, samplesBetween } from '../workout/route.js';
 import { planRide, type Ride } from './ride.js';
@@ -79,13 +79,7 @@ export function ZwiftRoutesView() {
     );
   }
   if (!output) {
-    return (
-      <ViewRoot mode={view.displayMode} busy>
-        <Skeleton height={20} width={180} />
-        <Skeleton height={160} />
-        <Skeleton height={180} />
-      </ViewRoot>
-    );
+    return <Loading mode={view.displayMode} height={300} />;
   }
   const route = output.routes[picked] ?? output.routes[0];
   if (!route) {
@@ -116,14 +110,7 @@ export function ZwiftRoutesView() {
           ) : null
         }
       />
-      <div className="actions">
-        {view.canFullscreen && <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />}
-        {route.zwift_insider_url && (
-          <Button icon="external" onClick={() => void view.app?.openLink({ url: route.zwift_insider_url! })}>
-            Open in Zwift Insider
-          </Button>
-        )}
-      </div>
+      <Actions view={view} link={route.zwift_insider_url ? { site: 'Zwift Insider', url: route.zwift_insider_url } : undefined} />
     </ViewRoot>
   );
 }
@@ -224,7 +211,7 @@ function RoutePreview({
   const main = (
     <div className="route-and-chart">
       <div>
-        <h2 className="route-title">{route.name}</h2>
+        <h2 className="list-heading">{route.name}</h2>
         <p className="subtitle">{describe(route)}</p>
       </div>
       <Readouts items={readouts(route, plan, ride, units, fullscreen)} />
@@ -278,14 +265,11 @@ function RoutePreview({
     <div className="workout-layout zwift-routes-layout" data-sidebar={sidebar ? true : undefined}>
       {main}
       {sidebar && (
-        <aside aria-label="Routes and what’s on this one" style={{ display: 'grid', gap: 16, alignContent: 'start' }}>
+        <aside aria-label="Routes and what’s on this one" className="sidebar">
           {list}
           {intervals.length > 0 && ride && (
             <div>
-              <div className="panel-label">
-                <strong>Intervals</strong>
-                <span>Estimated</span>
-              </div>
+              <ListHeading note="estimated">Intervals</ListHeading>
               <div className="stretch-list">
                 {intervals.map((i, n) => (
                   <button key={n} type="button" className="interval-row" disabled={!i.placed} aria-pressed={stretch?.from === i.from && stretch.to === i.to} onClick={() => pick(i)}>
@@ -299,10 +283,7 @@ function RoutePreview({
           )}
           {segments.length > 0 && (
             <div>
-              <div className="panel-label">
-                <strong>Climbs and sprints</strong>
-                <span>{segments.length}</span>
-              </div>
+              <ListHeading note={segments.length}>Zwift segments</ListHeading>
               <ol className="segment-list">
                 {segments.map((s, n) => (
                   <li key={s.name}>
@@ -460,18 +441,12 @@ function Profile({
 
   return (
     <div>
-      <div className="panel-label">
-        <i className="swatch" style={{ color: 'var(--ink-3)' }} aria-hidden="true" />
-        <strong>Elevation</strong>
-        <span>{units.height}</span>
-        {intervals.length > 0 && (
-          <>
-            <i className="swatch" style={{ color: 'var(--power)' }} aria-hidden="true" />
-            <strong>Intervals</strong>
-            <span>estimated</span>
-          </>
-        )}
-      </div>
+      <Legend
+        items={[
+          { label: 'Elevation', color: 'var(--ink-3)', note: units.height },
+          ...(intervals.length > 0 ? [{ label: 'Intervals', color: 'var(--power)', note: 'estimated' }] : []),
+        ]}
+      />
       <LineChart
         label={`Elevation over ${round(x[x.length - 1])} ${units.distance}, from ${Math.round(low)} to ${Math.round(high)} ${units.height}.`}
         x={x}

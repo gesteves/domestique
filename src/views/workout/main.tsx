@@ -5,11 +5,11 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import { assistantName, callTool, useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS, leadChannel, type WorkoutChannel } from '../shared/metrics.js';
-import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay } from '../shared/format.js';
+import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, axisUnit, recordedTime, withUnit } from '../shared/format.js';
 import { RouteMap } from './map.js';
 import { isZwift } from '../../utils/zwift-worlds.js';
 import { buildRoute, samplesBetween } from './route.js';
-import { Button, ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
+import { Actions, Button, Header, Legend, ListHeading, Loading, Notice, Readouts, Segmented, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
 interface Input {
   activity_id?: string;
@@ -113,13 +113,7 @@ export function WorkoutView() {
     );
   }
   if (!workout) {
-    return (
-      <ViewRoot mode={view.displayMode} busy>
-        <Skeleton height={20} width={220} />
-        <Skeleton height={44} />
-        <Skeleton height={190} />
-      </ViewRoot>
-    );
+    return <Loading mode={view.displayMode} />;
   }
 
   const day = parseDay(workout.start_time);
@@ -142,14 +136,7 @@ export function WorkoutView() {
       ) : (
         <WorkoutCharts app={view.app!} workout={workout} streams={streams} fullscreen={fullscreen} theme={view.context.theme} />
       )}
-      <div className="actions">
-        {view.canFullscreen && <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />}
-        {workout.intervals_icu_url && (
-          <Button icon="external" onClick={() => void view.app?.openLink({ url: workout.intervals_icu_url! })}>
-            Open in Intervals.icu
-          </Button>
-        )}
-      </div>
+      <Actions view={view} link={workout.intervals_icu_url ? { site: 'Intervals.icu', url: workout.intervals_icu_url } : undefined} />
     </ViewRoot>
   );
 }
@@ -167,7 +154,7 @@ function split(value: string | undefined): Pick<ReadoutItem, 'value' | 'unit'> {
 
 /** At most five readouts inline; what matters most for the sport first. */
 function readouts(w: Workout, fullscreen: boolean): ReadoutItem[] {
-  const items: ReadoutItem[] = [{ label: 'Duration', value: w.duration ?? '—' }];
+  const items: ReadoutItem[] = [{ label: 'Duration', value: recordedTime(w.duration) }];
   if (w.distance) items.push({ label: 'Distance', ...split(w.distance) });
   if (w.normalized_power) items.push({ label: 'Normalized power', ...split(w.normalized_power) });
   else if (w.average_power) items.push({ label: 'Average power', ...split(w.average_power) });
@@ -268,7 +255,7 @@ function WorkoutCharts({
           key={c.name}
           color={style(c.name).color}
           label={style(c.name).label}
-          value={c.values[i] == null ? '—' : `${formatValue(c, c.values[i]!)} ${unitLabel(c)}`}
+          value={c.values[i] == null ? '—' : withUnit(formatValue(c, c.values[i]!), unitLabel(c))}
         />
       ))}
     </>
@@ -286,12 +273,13 @@ function WorkoutCharts({
             <div className="controls" style={{ marginBottom: 8 }}>
               <Segmented
                 label="Metric"
-                choices={channels.map((c) => ({ value: c.name, label: style(c.name).label, color: style(c.name).color }))}
+                choices={channels.map((c) => ({ value: c.name, label: style(c.name).label }))}
                 value={channel.name}
                 onChange={setSelected}
               />
             </div>
           )}
+          <Legend items={[legend(channel)]} />
           <LineChart
             label={chartLabel(channel, x)}
             x={x}
@@ -321,11 +309,7 @@ function WorkoutCharts({
           const last = index === panels.length - 1;
           return (
             <div key={c.name}>
-              <div className="panel-label">
-                <i className="swatch" style={{ color: style(c.name).color }} aria-hidden="true" />
-                <strong>{style(c.name).label}</strong>
-                <span>{unitLabel(c)}</span>
-              </div>
+              <Legend items={[legend(c)]} />
               <LineChart
                 label={chartLabel(c, x)}
                 x={x}
@@ -359,7 +343,7 @@ function WorkoutCharts({
         <p className="subtitle">{sectionHint(intervals.some((b) => b.work), segments.length > 0)}</p>
       </div>
       {(intervals.length > 0 || segments.length > 0 || section) && (
-        <aside aria-label="Section" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
+        <aside aria-label="Section" className="sidebar">
           {section ? (
             <SectionCard
               section={section}
@@ -389,6 +373,10 @@ function unitLabel(c: Channel): string {
   return c.name === 'pace' ? c.unit.replace(/^s/, '') : c.unit;
 }
 
+function legend(c: Channel) {
+  return { ...style(c.name), note: axisUnit(unitLabel(c)) };
+}
+
 function formatValue(c: Channel, v: number): string {
   return c.name === 'pace' ? clock(v) : round(v, c.name === 'speed' ? 1 : 0);
 }
@@ -396,7 +384,7 @@ function formatValue(c: Channel, v: number): string {
 function chartLabel(c: Channel, x: number[]): string {
   const values = c.values.filter((v): v is number => v != null);
   const avg = values.reduce((a, b) => a + b, 0) / Math.max(values.length, 1);
-  return `${style(c.name).label} over ${clock(x[x.length - 1] ?? 0)}, averaging ${formatValue(c, avg)} ${unitLabel(c)}.`;
+  return `${style(c.name).label} over ${clock(x[x.length - 1] ?? 0)}, averaging ${withUnit(formatValue(c, avg), unitLabel(c))}.`;
 }
 
 interface Block {
@@ -463,10 +451,7 @@ function IntervalList({ blocks, onPick, active }: { blocks: Block[]; onPick: (fr
   if (work.length === 0) return null;
   return (
     <div>
-      <div className="panel-label">
-        <strong>Intervals</strong>
-        <span>{work.length}</span>
-      </div>
+      <ListHeading note={work.length}>Intervals</ListHeading>
       <div style={{ display: 'grid', gap: 2, maxHeight: 420, overflow: 'auto' }}>
         {work.map(({ b, i }) => {
           const isActive = active?.from === b.start && active?.to === b.end;
@@ -524,10 +509,7 @@ function SegmentList({ segments, onPick, active }: { segments: ZwiftSegment[]; o
   if (segments.length === 0) return null;
   return (
     <div>
-      <div className="panel-label">
-        <strong>Zwift segments</strong>
-        <span>{segments.length}</span>
-      </div>
+      <ListHeading note={segments.length}>Zwift segments</ListHeading>
       <ol className="segment-list">
         {segments.map((segment, i) => (
           <li key={segment.name}>
@@ -580,7 +562,7 @@ function SectionCard({
   const stats = section.stats;
   const rows: Array<[string, string | undefined]> = stats
     ? [
-        ['Duration', (stats.duration ?? clock(section.to - section.from)).replace(/^0:/, '').replace(/^0(\d)/, '$1')],
+        ['Duration', recordedTime(stats.duration ?? clock(section.to - section.from))],
         ['Average power', stats.average_power],
         ['Normalized power', stats.normalized_power],
         ['Average heart rate', stats.average_hr],
@@ -608,8 +590,8 @@ function SectionCard({
 
   return (
     <section className="section-card" aria-live="polite">
-      <div className="panel-label" style={{ justifyContent: 'space-between' }}>
-        <strong>{name}</strong>
+      <div className="section-head">
+        <h2 className="list-heading">{name}</h2>
         <button type="button" className="link" onClick={onClear}>
           Clear
         </button>
@@ -636,7 +618,7 @@ function SectionCard({
         </dl>
       )}
       {assistant !== null && !section.loading && !section.error && (
-        <Button icon="message" onClick={ask}>
+        <Button icon={asked ? 'check' : 'message'} onClick={ask}>
           {asked ? `Sent${assistant ? ` to ${assistant}` : ''}` : assistant ? `Ask ${assistant}` : 'Ask about this'}
         </Button>
       )}

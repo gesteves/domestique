@@ -1,7 +1,7 @@
 import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
-import { clock, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, signed } from '../shared/format.js';
-import { Header, Notice, Readouts, Skeleton, Status, ViewRoot, type ReadoutItem } from '../shared/ui.js';
+import { durationLabel, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, sentenceCase, signed } from '../shared/format.js';
+import { Header, Loading, Notice, Readouts, Span, Status, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 import { formZone } from '../training-load/form-zones.js';
 
 interface Planned {
@@ -64,13 +64,7 @@ export function TodayView() {
     );
   }
   if (!data) {
-    return (
-      <ViewRoot mode="inline" busy>
-        <Skeleton height={20} width={200} />
-        <Skeleton height={44} />
-        <Skeleton height={64} />
-      </ViewRoot>
-    );
+    return <Loading mode="inline" height={120} />;
   }
 
   const day = parseDay(data.current_time);
@@ -87,7 +81,7 @@ export function TodayView() {
     <ViewRoot mode="inline">
       <Header title={day != null ? longDay(day) : 'Today'} subtitle={subtitle} />
       <Readouts items={readiness(data)} />
-      {missing && <p className="subtitle">{missing}</p>}
+      {missing && <Notice>{missing}</Notice>}
       <WorkoutList planned={data.workouts?.planned ?? []} completed={data.workouts?.completed ?? []} />
       {(data.overview?.annotations ?? []).map((a, i) => (
         <p key={i} className="subtitle">
@@ -123,11 +117,11 @@ function readiness(data: Output): ReadoutItem[] {
     const usual = parseDuration(baseline?.sleep?.average);
     items.push({
       label: 'Sleep',
-      value: hoursMinutes(asleep),
+      value: <Span seconds={wholeMinutes(asleep)} />,
       note: whoop?.sleep?.sleep_performance
         ? `${whoop.sleep.sleep_performance} of need`
         : usual != null
-          ? `Usual ${hoursMinutes(usual)}`
+          ? `Usual ${durationLabel(wholeMinutes(usual))}`
           : undefined,
     });
   }
@@ -166,11 +160,8 @@ function sleepSeconds(data: Output): number | null {
   return parseDuration(data.readiness?.wellness?.sleep_duration);
 }
 
-function hoursMinutes(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.round((seconds % 3600) / 60);
-  if (h === 0) return `${m} min`;
-  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+function wholeMinutes(seconds: number): number {
+  return Math.round(seconds / 60) * 60;
 }
 
 export function WorkoutList({ planned, completed }: { planned: Planned[]; completed: Completed[] }) {
@@ -209,20 +200,20 @@ function isDone(planned: Planned, completed: Completed[]): boolean {
 
 function shortDuration(value: string | undefined): string | null {
   const seconds = parseDuration(value);
-  if (seconds == null) return null;
-  return seconds >= 3600 ? hoursMinutes(seconds) : `${clock(seconds).replace(/:\d\d$/, '')} min`;
+  return seconds == null ? null : durationLabel(wholeMinutes(seconds));
 }
 
 function weatherLine(w: NonNullable<Output['weather']>[number]): string {
   const d = w.daily_summary;
   const now = w.current_conditions;
+  const condition = now?.condition ?? d?.condition;
   const parts = [
-    now?.condition ?? d?.condition,
+    condition && (w.location ? condition.toLowerCase() : sentenceCase(condition)),
     now?.temperature ? `${tidy(now.temperature)} now` : null,
     d?.temperature_min && d?.temperature_max ? `${tidy(d.temperature_min)} to ${tidy(d.temperature_max)}` : null,
     d?.wind_speed ? `wind ${tidy(d.wind_speed)}` : null,
   ].filter(Boolean);
-  return `${w.location ? `${w.location}: ` : ''}${parts.join(', ')}`.replace(/: (\w)/, (_, c: string) => `: ${c.toLowerCase()}`);
+  return `${w.location ? `${w.location}: ` : ''}${parts.join(', ')}`;
 }
 
 /** "17.1 °F" → "17°F", "-0.0 °F" → "0°F". */

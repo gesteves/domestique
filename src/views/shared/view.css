@@ -138,9 +138,14 @@ body {
 /* Readouts: a value, then what it measures. */
 .readouts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  /* auto-fill: a value sits in the same column whether a view has two or five. */
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
   gap: 12px 16px;
   margin: 0;
+}
+
+.view[data-mode='fullscreen'] .readouts {
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
 }
 
 .readout {
@@ -243,6 +248,11 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* A lone control sits where the second of a pair would. */
+.controls.end {
+  justify-content: flex-end;
 }
 
 /* Actions sit at the bottom: at most two inline. */
@@ -384,18 +394,55 @@ body {
   font-weight: var(--strong);
 }
 
-.panel-label {
+/* Above every chart: each line's swatch, name and unit. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-bottom: 4px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend strong,
+.legend b {
+  color: var(--ink);
+  font-weight: var(--strong);
+}
+
+/* A value under the crosshair: ink, but lighter than the name beside it. */
+.legend b {
+  font-weight: var(--regular);
+}
+
+/* The heading of a list or a part of the view, with a count or a note. */
+.list-heading {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-bottom: 4px;
-  font-size: var(--text-xs);
-  color: var(--ink-2);
+  margin: 0 0 4px;
+  font-size: var(--text-sm);
+  font-weight: var(--strong);
 }
 
-.panel-label strong {
-  color: var(--ink);
-  font-weight: var(--strong);
+.list-heading span {
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: var(--regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar {
+  display: grid;
+  gap: 16px;
+  align-content: start;
 }
 
 /* Loading: the shape of what's coming, no spinners. */
@@ -474,6 +521,34 @@ body {
   color: var(--ink-2);
 }
 
+/* Something to look out for: the same box as a notice, with a status word. */
+.callout {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--wash);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+}
+
+.callout summary {
+  cursor: pointer;
+}
+
+.callout .status,
+.callout-detail {
+  vertical-align: middle;
+}
+
+.callout-detail {
+  margin-left: 8px;
+}
+
+.callout p {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 /* Tables: the same data as the chart, for screen readers and anyone who wants numbers. */
 .table-wrap {
   max-height: 360px;
@@ -519,8 +594,15 @@ thead th {
 }
 
 @container (max-width: 420px) {
-  .readouts {
+  .readouts,
+  .view[data-mode='fullscreen'] .readouts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Up to three fit side by side, instead of leaving one alone on a second row. */
+  .readouts[data-few],
+  .view[data-mode='fullscreen'] .readouts[data-few] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .header {
@@ -616,6 +698,17 @@ thead th {
   padding: 12px;
   border-radius: var(--radius);
   box-shadow: 0 0 0 0.5px var(--line-2);
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-head .list-heading {
+  margin: 0;
 }
 
 .section-stats {
@@ -724,46 +817,7 @@ thead th {
   }
 }
 
-/* Weather: alerts that open to their full text, and panels on one time axis. */
-.weather-alert {
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--wash);
-  font-size: var(--text-xs);
-}
-
-.weather-alert summary {
-  cursor: pointer;
-}
-
-.weather-alert .status,
-.weather-alert .until {
-  vertical-align: middle;
-}
-
-.weather-alert .until {
-  margin-left: 8px;
-  color: var(--ink-2);
-}
-
-.weather-alert p {
-  margin: 8px 0 0;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-}
-
-.storms {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-}
-
-.storms .status,
-.storms span {
-  vertical-align: middle;
-}
-
+/* Weather: panels on one time axis. */
 .forecast-panels {
   position: relative;
   display: grid;
@@ -785,13 +839,7 @@ thead th {
   color: var(--ink-2);
 }
 
-.forecast-panels .panel-label {
-  gap: 16px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Phone width: the switcher spans the card in equal columns, one row. The
-   chart shows one metric at a time in its own color, so the swatch can go. */
+/* Phone width: the switcher spans the card in equal columns, one row. */
 @container (max-width: 420px) {
   .segmented {
     display: grid;
@@ -804,10 +852,6 @@ thead th {
   .segmented button {
     justify-content: center;
     padding: 0 4px;
-  }
-
-  .segmented button .swatch {
-    display: none;
   }
 
   .segmented .long {
@@ -993,12 +1037,6 @@ thead th {
 }
 
 /* Zwift routes: a list to pick from, then the picked route. */
-.route-title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: var(--strong);
-}
-
 .route-list {
   --columns: minmax(0, 1fr) 64px 64px;
   display: grid;
@@ -1096,6 +1134,7 @@ thead th {
 }
 
 @media (pointer: coarse) {
+  .interval-row,
   .route-list button,
   .passes button {
     min-height: 44px;
@@ -1121,11 +1160,6 @@ thead th {
   display: none !important;
 }
 
-/* Three short values fit side by side on a phone. */
-.plan-readouts .readouts {
-  grid-template-columns: repeat(3, minmax(0, 136px));
-}
-
 .planned-step {
   transition: opacity 120ms;
 }
@@ -1134,18 +1168,8 @@ thead th {
   opacity: 0.4;
 }
 
-.missing-target {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0;
+.step-list {
   font-size: var(--text-sm);
-}
-
-.missing-target svg {
-  flex: none;
-  color: var(--caution);
-  transform: translateY(2px);
 }
 
 .step-list th,
@@ -1178,17 +1202,9 @@ thead th {
   gap: 14px;
 }
 
-.swim-sets h2 {
-  display: flex;
+.swim-sets .list-heading {
   justify-content: space-between;
-  gap: 12px;
-  margin: 0 0 2px;
-  font-size: var(--text-sm);
-  font-weight: var(--strong);
-}
-
-.swim-sets h2 span:last-child {
-  font-variant-numeric: tabular-nums;
+  margin-bottom: 2px;
 }
 
 .swim-sets ul {
@@ -1202,7 +1218,7 @@ thead th {
   color: var(--ink-2);
 }
 
-.copy-for-form {
+.swim-actions {
   display: grid;
   gap: 8px;
 }

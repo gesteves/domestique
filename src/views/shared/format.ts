@@ -82,6 +82,47 @@ export function spanLabel(seconds: number): string {
   return `${round(seconds / 3600)} h`;
 }
 
+/** A value and its unit: "248 W", but "4:35/km" and "60%". */
+export function withUnit(value: string | number, unit: string | undefined): string {
+  if (!unit) return String(value);
+  return /^[/%°]/.test(unit) ? `${value}${unit}` : `${value} ${unit}`;
+}
+
+/** A pace's unit on its own, for a chart's label: "/km" → "min/km". */
+export function axisUnit(unit: string): string {
+  return unit.startsWith('/') ? `min${unit}` : unit;
+}
+
+/** A length of time as whole hours, minutes and, under an hour, any seconds: 4800 → [[1, "h"], [20, "min"]]. */
+export function durationParts(seconds: number): Array<[number, string]> {
+  const total = seconds >= 3600 ? Math.round(seconds / 60) * 60 : Math.round(seconds);
+  const parts: Array<[number, string]> = [
+    [Math.floor(total / 3600), 'h'],
+    [Math.floor((total % 3600) / 60), 'min'],
+    [total % 60, 's'],
+  ];
+  const shown = parts.filter(([n]) => n > 0);
+  return shown.length ? shown : [[0, 'min']];
+}
+
+/** A length of time in words: 4800 → "1 h 20 min", 150 → "2 min 30 s". */
+export function durationLabel(seconds: number): string {
+  return durationParts(seconds)
+    .map(([n, unit]) => `${n} ${unit}`)
+    .join(' ');
+}
+
+/** A recorded time as a clock, without a leading zero hour: "0:52:30" → "52:30". */
+export function recordedTime(value: string | undefined): string {
+  const seconds = parseDuration(value);
+  return seconds == null ? (value ?? '—') : clock(seconds);
+}
+
+/** Google's "Partly Cloudy" → "Partly cloudy". */
+export function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
+}
+
 /** Meters in words for axes: 400 → "400 m", 21097 → "Half marathon". */
 export function distanceLabel(meters: number, imperial = false): string {
   const named: Record<number, string> = { 1609: 'Mile', 21097: 'Half marathon', 42195: 'Marathon', 1900: 'Half Ironman', 3800: 'Ironman' };

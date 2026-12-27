@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { scaleLinear, scaleLog, type ScaleContinuousNumeric } from 'd3-scale';
 import { line as d3line, area as d3area } from 'd3-shape';
 import { bisector, extent } from 'd3-array';
+import { withUnit } from './format.js';
 
 export type Scale = ScaleContinuousNumeric<number, number>;
 
@@ -223,7 +224,7 @@ export function LineChart(props: LineChartProps) {
           .sort((a, b) => Number(!!a.comparison) - Number(!!b.comparison))
           .map((s) => {
             const v = s.values[hover];
-            return `${s.label} ${v == null ? 'no value' : `${formatY(v)}${s.unit ? ` ${s.unit}` : ''}`}`;
+            return `${s.label} ${v == null ? 'no value' : withUnit(formatY(v), s.unit)}`;
           })
           .join(', ')}${anchor != null ? `. Section starts at ${formatX(x[anchor])}. Press Enter at its end.` : ''}`
       : '';

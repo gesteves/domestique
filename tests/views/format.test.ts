@@ -1,17 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import {
+  axisUnit,
   clock,
   distanceLabel,
+  durationLabel,
   longDay,
   parseClockTime,
   parseDay,
   parseDuration,
   parseNumber,
   parseUnit,
+  recordedTime,
   round,
   shortDay,
   signed,
   spanLabel,
+  withUnit,
 } from '../../src/views/shared/format.js';
 import { formZone } from '../../src/views/training-load/form-zones.js';
 
@@ -59,6 +63,25 @@ describe('writing view text', () => {
     expect(distanceLabel(400)).toBe('400 m');
     expect(distanceLabel(5000)).toBe('5 km');
     expect(distanceLabel(21097)).toBe('Half marathon');
+  });
+
+  it('writes planned time in words and recorded time as a clock', () => {
+    expect(durationLabel(3000)).toBe('50 min');
+    expect(durationLabel(4800)).toBe('1 h 20 min');
+    expect(durationLabel(7199)).toBe('2 h');
+    expect(durationLabel(150)).toBe('2 min 30 s');
+    expect(durationLabel(0)).toBe('0 min');
+    expect(recordedTime('0:52:30')).toBe('52:30');
+    expect(recordedTime('1:00:00')).toBe('1:00:00');
+    expect(recordedTime(undefined)).toBe('—');
+  });
+
+  it('writes units the same way everywhere', () => {
+    expect(withUnit('4:35', '/km')).toBe('4:35/km');
+    expect(withUnit(60, '%')).toBe('60%');
+    expect(withUnit(248, 'W')).toBe('248 W');
+    expect(axisUnit('/km')).toBe('min/km');
+    expect(axisUnit('bpm')).toBe('bpm');
   });
 
   it('signs deltas with a true minus and drops trailing zeros', () => {

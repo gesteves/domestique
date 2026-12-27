@@ -3,8 +3,8 @@ import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, edgeAnchor, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
-import { clock, distanceLabel, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, spanLabel } from '../shared/format.js';
-import { Button, ExpandButton, Header, Notice, Readouts, Segmented, Skeleton, ViewRoot, type ReadoutItem } from '../shared/ui.js';
+import { clock, distanceLabel, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, spanLabel, axisUnit, recordedTime, withUnit } from '../shared/format.js';
+import { Actions, Header, Legend, Loading, Notice, Readouts, Segmented, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
 export type Kind = 'power' | 'pace' | 'hr';
 
@@ -100,13 +100,7 @@ export function CurveView() {
     );
   }
   if (!output || !kind || !curve) {
-    return (
-      <ViewRoot mode={view.displayMode} busy>
-        <Skeleton height={20} width={180} />
-        <Skeleton height={44} />
-        <Skeleton height={220} />
-      </ViewRoot>
-    );
+    return <Loading mode={view.displayMode} height={220} />;
   }
 
   const metric = kind === 'power' ? METRICS.power : kind === 'hr' ? METRICS.heart_rate : METRICS.pace;
@@ -158,41 +152,33 @@ export function CurveView() {
         subtitle={`Best efforts from ${output.activity_count ?? 'your'} ${sportWord}, ${currentName}${output.sport === undefined || kind !== 'hr' || output.sport ? '' : ', all sports'}`}
       />
       <Readouts items={readouts(kind, output, fullscreen)} />
-      {(hasComparison || fullscreen) && (
-        <div className="controls">
-          {hasComparison ? (
-            <div className="panel-label" style={{ margin: 0 }}>
-              <span>
-                <i className="swatch" style={{ color: metric.color }} /> {currentName}
-              </span>
-              <span>
-                <i className="swatch dashed" /> {previousName}
-              </span>
-            </div>
-          ) : (
-            <span />
-          )}
-          {fullscreen && (
-            <Segmented
-              label="Show as"
-              choices={[
-                { value: 'chart', label: 'Chart' },
-                { value: 'table', label: 'Table' },
-              ]}
-              value={table ? 'table' : 'chart'}
-              onChange={(v) => setTable(v === 'table')}
-            />
-          )}
+      {fullscreen && (
+        <div className="controls end">
+          <Segmented
+            label="Show as"
+            choices={[
+              { value: 'chart', label: 'Chart' },
+              { value: 'table', label: 'Table' },
+            ]}
+            value={table ? 'table' : 'chart'}
+            onChange={(v) => setTable(v === 'table')}
+          />
         </div>
       )}
       {curve.x.length < 2 ? (
-        <Notice>No {sportWord} with this data in the range. Pick a longer range.</Notice>
+        <Notice>No {sportWord} with this data in the range. Ask for a longer range.</Notice>
       ) : table ? (
         <CurveTable curve={curve} kind={kind} currentName={currentName} previousName={hasComparison ? previousName : null} yFormat={yFormat} />
       ) : (
         <div style={{ cursor: hover != null && curve.activities[hover] ? 'pointer' : undefined }}>
+          <Legend
+            items={[
+              { ...metric, note: hasComparison ? `${axisUnit(curve.unit)}, ${currentName}` : axisUnit(curve.unit) },
+              ...(hasComparison ? [{ label: 'Earlier', dashed: true, note: previousName }] : []),
+            ]}
+          />
           <LineChart
-            label={`${title}: ${curve.marks.map((m) => `${m.name} ${yFormat(m.y)} ${curve.unit}`).join(', ')}.`}
+            label={`${title}: ${curve.marks.map((m) => `${m.name} ${withUnit(yFormat(m.y), curve.unit)}`).join(', ')}.`}
             x={curve.x}
             xScale="log"
             series={[
@@ -212,7 +198,6 @@ export function CurveView() {
             over={labels}
             topSpace={10}
           />
-          {kind === 'pace' && <p className="subtitle">Pace in min{curve.unit}. Faster is higher.</p>}
           <div className="visually-hidden">
             <CurveTable curve={curve} kind={kind} currentName={currentName} previousName={hasComparison ? previousName : null} yFormat={yFormat} />
           </div>
@@ -220,19 +205,10 @@ export function CurveView() {
       )}
       {!table && picked != null && pickedActivity && pickedValue != null && (
         <p className="subtitle" role="status">
-          Selected: {xName(curve.x[picked])}, {yFormat(pickedValue)} {curve.unit}
+          Selected: {xName(curve.x[picked])}, {withUnit(yFormat(pickedValue), curve.unit)}
         </p>
       )}
-      {(view.canFullscreen || (!table && pickedActivity)) && (
-        <div className="actions">
-          {view.canFullscreen && <ExpandButton mode={view.displayMode} onToggle={view.toggleFullscreen} />}
-          {!table && pickedActivity && (
-            <Button icon="external" onClick={() => void view.app?.openLink({ url: `https://intervals.icu/activities/${pickedActivity}` })}>
-              Open in Intervals.icu
-            </Button>
-          )}
-        </div>
-      )}
+      <Actions view={view} link={!table && pickedActivity ? { site: 'Intervals.icu', url: `https://intervals.icu/activities/${pickedActivity}` } : undefined} />
     </ViewRoot>
   );
 }
@@ -258,7 +234,7 @@ export function CurveTooltip({
   previousName: string | null;
   yFormat: (v: number) => string;
 }) {
-  const value = (v: number | null | undefined) => (v == null ? '—' : `${yFormat(v)} ${curve.unit}`);
+  const value = (v: number | null | undefined) => (v == null ? '—' : withUnit(yFormat(v), curve.unit));
   return (
     <>
       <div className="when">{kind === 'pace' ? distanceLabel(curve.x[i]) : spanLabel(curve.x[i])}</div>
@@ -375,9 +351,9 @@ function readouts(kind: Kind, output: Output, fullscreen: boolean): ReadoutItem[
   } else if (kind === 'hr') {
     for (const [key, label, short] of [
       ['max_5s', 'Peak 5 s', '5s'],
-      ['max_5min', 'Best 5 min', '5min'],
-      ['max_20min', 'Best 20 min', '20min'],
-      ['max_60min', 'Best 60 min', '60min'],
+      ['max_5min', 'Peak 5 min', '5min'],
+      ['max_20min', 'Peak 20 min', '20min'],
+      ['max_60min', 'Peak 60 min', '60min'],
     ] as const) {
       const b = best(key);
       if (b) items.push({ label, ...split(b.hr, delta(short)) });
@@ -389,7 +365,7 @@ function readouts(kind: Kind, output: Output, fullscreen: boolean): ReadoutItem[
         : ([['best_1km', '1 km'], ['best_5km', '5 km'], ['best_10km', '10 km'], ['best_half_marathon', 'half marathon']] as const);
     for (const [key, label] of keys) {
       const b = best(key);
-      if (b?.time) items.push({ label: `Best ${label}`, value: b.time.replace(/^0:/, '').replace(/^0(\d)/, '$1'), note: b.pace });
+      if (b?.time) items.push({ label: `Best ${label}`, value: recordedTime(b.time), note: b.pace });
     }
     if (model?.critical_pace) items.push({ label: 'Critical pace', value: model.critical_pace.split('/')[0], unit: `/${model.critical_pace.split('/')[1] ?? ''}` });
   }
@@ -427,9 +403,9 @@ function CurveTable({
               <tr key={m.x}>
                 <td>{m.name}</td>
                 <td>
-                  {yFormat(m.y)} {curve.unit}
+                  {withUnit(yFormat(m.y), curve.unit)}
                 </td>
-                {previousName && <td>{previous != null ? `${yFormat(previous)} ${curve.unit}` : '—'}</td>}
+                {previousName && <td>{previous != null ? withUnit(yFormat(previous), curve.unit) : '—'}</td>}
               </tr>
             );
           })}
