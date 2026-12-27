@@ -21,6 +21,7 @@ export const VIEWS = {
   today: { title: "Today's summary card" },
   weather: { title: 'Weather forecast' },
   'zwift-routes': { title: 'Zwift routes' },
+  'planned-workout': { title: 'Planned workout' },
 } as const;
 
 export type ViewName = keyof typeof VIEWS;
@@ -130,7 +131,9 @@ export function registerViewResources(server: McpServer, options: ViewResourceOp
     const token = name === 'workout' ? mapboxToken : null;
     const hasMap = name === 'workout' || name === 'zwift-routes';
     const csp = hasMap ? { resourceDomains: [ZWIFT_MAPS_ORIGIN, ...(token ? [MAPBOX_ORIGIN] : [])] } : {};
-    const ui = { prefersBorder: false, csp, ...(domain ? { domain } : {}) };
+    // A swim's text is copied into the FORM app. Hosts may refuse; the view copes.
+    const permissions = name === 'planned-workout' ? { permissions: { clipboardWrite: {} } } : {};
+    const ui = { prefersBorder: false, csp, ...permissions, ...(domain ? { domain } : {}) };
     const read = async (uri: string) => {
       const html = viewHtml(name);
       const text = token ? withMapboxToken(html, token) : html;

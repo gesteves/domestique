@@ -773,6 +773,7 @@ export class ToolRegistry {
       },
       outputSchema: schemas.createWorkoutOutputSchema,
       annotations: CREATES_EXTERNAL,
+      view: 'planned-workout',
       handler: async (args: CreateWorkoutInput) =>
         this.planningTools.createWorkout(args),
     });
@@ -809,6 +810,7 @@ export class ToolRegistry {
       },
       outputSchema: schemas.updateWorkoutOutputSchema,
       annotations: MODIFIES_EXTERNAL,
+      view: 'planned-workout',
       handler: async (args: UpdateWorkoutInput) =>
         this.planningTools.updateWorkout(args),
     });

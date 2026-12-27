@@ -17,7 +17,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
-- Interactive charts in Claude and other MCP Apps hosts for workouts, training load, best-effort curves and today's summary
+- Interactive charts in Claude and other MCP Apps hosts for completed and planned workouts, training load, best-effort curves and today's summary
 
 **Note:** Workouts imported from Strava can't be analyzed due to API restrictions. Sync them from Zwift, Garmin Connect, Dropbox, etc. instead, or use [Strava's own MCP](https://support.strava.com/en-us/articles/15401531-how-do-i-connect-strava-to-an-ai-assistant) as an alternative.
 

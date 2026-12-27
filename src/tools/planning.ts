@@ -31,6 +31,8 @@ import { mergeRaces } from '../utils/race-utils.js';
 import { generateWorkoutDoc, generateWorkoutName } from '../utils/workout-generator.js';
 import { hasParsedSteps, summarizePlannedWorkout, type ParsedWorkoutEvent, type PlannedWorkoutSummary } from '../utils/workout-check.js';
 import { summarizeFormWorkout } from '../utils/form-workout.js';
+import { plannedSteps, type PlannedWorkoutViewData } from '../utils/planned-steps.js';
+import { withViewData } from '../utils/response-builder.js';
 import {
   CALENDAR_API_TO_DISPLAY,
   apiCategoryForKind,
@@ -460,7 +462,7 @@ export class PlanningTools {
       );
     }
 
-    return {
+    const result: CreateWorkoutResponse = {
       id: response.id,
       uid: response.uid,
       name: response.name,
@@ -469,6 +471,12 @@ export class PlanningTools {
       workout_doc: params.workout_doc,
       ...(swim ? { planned: swim } : saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
+    return withViewData(result, {
+      sport: sportFromIntervalsType(params.type) ?? undefined,
+      indoor: params.indoor,
+      planned: result.planned,
+      ...plannedSteps(saved?.workout_doc),
+    } satisfies PlannedWorkoutViewData);
   }
 
   /**
@@ -640,7 +648,7 @@ export class PlanningTools {
     // Determine the scheduled date for the URL
     const scheduledDate = (updatePayload.start_date_local as string) ?? existingEvent.start_date_local;
 
-    return {
+    const result: UpdateWorkoutResponse = {
       id: response.id,
       uid: response.uid,
       name: response.name,
@@ -650,6 +658,14 @@ export class PlanningTools {
       workout_doc: newWorkoutDoc,
       ...(swim ? { planned: swim } : saved ? { planned: summarizePlannedWorkout(saved) } : {}),
     };
+    // The view shows the whole workout, also when its steps didn't change.
+    const shown = saved ?? (response.workout_doc !== undefined ? response : structure === undefined ? existingEvent : undefined);
+    return withViewData(result, {
+      sport: sport ?? undefined,
+      indoor: indoor ?? existingEvent.indoor ?? undefined,
+      planned: result.planned ?? (shown && hasParsedSteps(shown) ? summarizePlannedWorkout(shown) : undefined),
+      ...plannedSteps(shown?.workout_doc),
+    } satisfies PlannedWorkoutViewData);
   }
 
   /**

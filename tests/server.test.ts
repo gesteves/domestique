@@ -181,6 +181,7 @@ describe('Server', () => {
         viewUri('today'),
         viewUri('weather'),
         viewUri('zwift-routes'),
+        viewUri('planned-workout'),
       ]);
     });
 

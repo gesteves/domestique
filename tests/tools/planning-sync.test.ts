@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PlanningTools } from '../../src/tools/planning.js';
+import { getViewData } from '../../src/utils/response-builder.js';
 import { IntervalsClient } from '../../src/clients/intervals.js';
 import { TrainerRoadClient } from '../../src/clients/trainerroad.js';
 import type { PlannedWorkout } from '../../src/types/index.js';
@@ -357,6 +358,13 @@ describe('PlanningTools sync operations', () => {
         load: 52,
         steps_without_target: ['RPE4 0:10:00', 'Easy 0:03:00 (in "Main Set 5x")'],
       });
+      // For the view alone: the model sees none of it.
+      expect(getViewData(result)).toMatchObject({
+        sport: 'running',
+        axis: { metric: 'pace', unit: '/km' },
+        steps: [{ name: 'RPE4', duration: 600 }, { name: 'Main Set', reps: 5 }],
+      });
+      expect(Object.keys(result)).not.toContain('steps');
       expect(mockIntervalsClient.getEvent).not.toHaveBeenCalled();
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
     });

@@ -746,6 +746,7 @@ function customFieldValues(
 
 interface IntervalsEvent {
   id: number;
+  indoor?: boolean | null;
   uid?: string;
   /** The athlete ID of whoever created it, kept when someone else edits it. */
   created_by_id?: string | number | null;

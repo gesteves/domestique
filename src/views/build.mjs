@@ -13,7 +13,7 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 import { licenses } from './licenses.mjs';
 import { zwiftTracks } from './zwift-tracks.mjs';
 
-const VIEWS = ['workout', 'training-load', 'curve', 'today', 'weather', 'zwift-routes'];
+const VIEWS = ['workout', 'training-load', 'curve', 'today', 'weather', 'zwift-routes', 'planned-workout'];
 const root = dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
 // `node build.mjs curve today` builds only those views.
