@@ -42,7 +42,7 @@ function unsyncedRunsHint(workouts: PlannedWorkout[]): string | undefined {
 
   return (
     `Found ${unsyncedRuns.length} TrainerRoad running workout(s) with no copy in Intervals.icu, which is what syncs ` +
-    `runs to Zwift and Garmin. sync_trainerroad_runs compares the two calendars, and create_workout (sport: "running") adds a copy.`
+    `runs to Zwift and Garmin. compare_trainerroad_runs compares the two calendars, and create_workout (sport: "running") adds a copy.`
   );
 }
 

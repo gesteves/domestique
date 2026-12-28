@@ -1535,9 +1535,8 @@ export const deleteCalendarEventOutputSchema = {
   message: z.string().optional().describe('Human-readable result message'),
 } as const;
 
-export const syncTrainerRoadRunsOutputSchema = {
+export const compareTrainerRoadRunsOutputSchema = {
   tr_runs_found: z.number().optional().describe('Number of TrainerRoad runs found in the date range (synced or not)'),
-  orphans_deleted: z.number().optional().describe('Number of orphaned workouts deleted'),
   runs_to_sync: z.array(z.object({
     tr_uid: z.string().optional().describe('TrainerRoad workout UID'),
     tr_name: z.string().optional().describe('TrainerRoad workout name'),
@@ -1557,11 +1556,12 @@ export const syncTrainerRoadRunsOutputSchema = {
     icu_name: z.string().optional().describe('Current name of the ICU workout'),
     changes: z.array(z.string()).optional().describe('What changed in TrainerRoad: "name", "date" or both'),
   }).passthrough()).describe('Synced runs whose name or date changed in TrainerRoad — caller is expected to update each with update_workout.'),
-  deleted: z.array(z.object({
-    name: z.string().optional(),
-    reason: z.string().optional(),
-  }).passthrough()).describe('Details of deleted orphans'),
-  errors: z.array(z.string()).describe('Any errors encountered during sync'),
+  runs_to_delete: z.array(z.object({
+    icu_event_id: z.string().describe('Intervals.icu event ID, the event_id of delete_workout'),
+    icu_name: z.string().describe('Name of the copy in Intervals.icu'),
+    scheduled_for: z.string().describe('Scheduled date/time of the copy'),
+  }).passthrough()).describe('Copies in Intervals.icu, dated today or later, whose TrainerRoad run was removed'),
+  errors: z.array(z.string()).describe("What the comparison couldn't settle, such as extra copies of a run or an empty TrainerRoad calendar"),
 } as const;
 
 export const setWorkoutIntervalsOutputSchema = {

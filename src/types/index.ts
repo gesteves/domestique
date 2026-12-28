@@ -692,11 +692,9 @@ export interface UpdateWorkoutResponse {
 /**
  * Result from sync operation.
  */
-export interface SyncTRRunsResult {
+export interface CompareTrainerRoadRunsResult {
   /** Number of TrainerRoad runs found in the date range (synced or not) */
   tr_runs_found: number;
-  /** Number of orphaned workouts deleted */
-  orphans_deleted: number;
   /** TR runs that need to be synced (LLM should use create_workout with sport "running" for each) */
   runs_to_sync: Array<{
     tr_uid: string;
@@ -721,12 +719,13 @@ export interface SyncTRRunsResult {
     /** List of changed fields (e.g., ['name', 'date', 'description']) */
     changes: string[];
   }>;
-  /** Details of deleted orphans */
-  deleted: Array<{
-    name: string;
-    reason: string;
+  /** Copies in Intervals.icu whose TrainerRoad run is gone, for delete_workout */
+  runs_to_delete: Array<{
+    icu_event_id: string;
+    icu_name: string;
+    scheduled_for: string;
   }>;
-  /** Any errors encountered */
+  /** What the comparison couldn't settle, such as extra copies or an empty feed */
   errors: string[];
 }
 

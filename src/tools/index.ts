@@ -936,18 +936,17 @@ Options for other categories are refused. Planned workouts are made with create_
 
     if (this.syncsTrainerRoadRuns) {
       register({
-        name: 'sync_trainerroad_runs',
-        title: 'Sync TrainerRoad Runs',
-        description: `Reconciles TrainerRoad running workouts against the Intervals.icu calendar over a date range (defaults today through 30 days out). Runs only — TrainerRoad cycling and swimming are not synced. The response splits into \`runs_to_sync\` (new TR runs not yet on Intervals.icu), \`runs_to_update\` (synced runs whose name or date changed in TR), and \`deleted\` (copies dated today or later whose TR run was removed: this tool deletes them from Intervals.icu). It doesn't create or update anything itself. To add a run to sync, call \`create_workout\` with \`tr_uid\` as \`trainerroad_uid\` (without it the copy isn't linked, and the next sync reports the run as new again) and \`tr_name\` verbatim as \`name\` (case-sensitive, no decoration), so the completed activity can later be substring-matched to it. To update a run, call \`update_workout\` with \`icu_event_id\` as \`event_id\`, passing \`tr_name\` as \`name\` or the new date as \`scheduled_for\`, as \`changes\` says.`,
+        name: 'compare_trainerroad_runs',
+        title: 'Compare TrainerRoad Runs',
+        description: `Compares TrainerRoad's running workouts with their copies on the Intervals.icu calendar over a date range (defaults today through 30 days out), and changes nothing. Runs only — TrainerRoad cycling and swimming aren't copied. The response splits into \`runs_to_sync\` (TR runs not yet on Intervals.icu), \`runs_to_update\` (copied runs whose name or date changed in TR), and \`runs_to_delete\` (copies dated today or later whose TR run was removed). To add a run to sync, call \`create_workout\` with \`tr_uid\` as \`trainerroad_uid\` (without it the copy isn't linked, and the next comparison reports the run as new again) and \`tr_name\` verbatim as \`name\` (case-sensitive, no decoration), so the completed activity can later be substring-matched to it. To update a run, call \`update_workout\` with \`icu_event_id\` as \`event_id\`, passing \`tr_name\` as \`name\` or the new date as \`scheduled_for\`, as \`changes\` says. To delete a leftover copy, call \`delete_workout\` with its \`icu_event_id\` as \`event_id\`.`,
         inputSchema: {
           oldest: z.string().max(MAX_SHORT).optional().describe('Start date (defaults to today)'),
           newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to 30 days from start)'),
         },
-        outputSchema: schemas.syncTrainerRoadRunsOutputSchema,
-        // Can be destructive (deletes orphans), but also creates external resources
-        annotations: DESTRUCTIVE,
+        outputSchema: schemas.compareTrainerRoadRunsOutputSchema,
+        annotations: READ_ONLY,
         handler: async (args: { oldest?: string; newest?: string }) =>
-          this.planningTools.syncTRRuns(args),
+          this.planningTools.compareTrainerRoadRuns(args),
       });
     }
 

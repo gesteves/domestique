@@ -1084,7 +1084,7 @@ describe('PlanningTools sync operations', () => {
     });
   });
 
-  describe('syncTRRuns', () => {
+  describe('compareTrainerRoadRuns', () => {
     const trRuns: PlannedWorkout[] = [
       {
         id: 'tr-1',
@@ -1112,7 +1112,7 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([]);
 
-      await tools.syncTRRuns({ oldest: '2024-12-15' });
+      await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(mockTrainerRoadClient.getPlannedWorkouts).toHaveBeenCalledWith('2024-12-15', '2025-01-14', 'UTC');
     });
@@ -1121,7 +1121,7 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue(trRuns);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.tr_runs_found).toBe(2);
       expect(result.runs_to_sync).toHaveLength(2);
@@ -1145,7 +1145,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_sync).toHaveLength(1);
       expect(result.runs_to_sync[0].tr_uid).toBe('tr-2');
@@ -1176,26 +1176,25 @@ describe('PlanningTools sync operations', () => {
           start_date_local: '2024-12-17T09:00:00',
         },
       ]);
-      vi.mocked(mockIntervalsClient.deleteEvent).mockResolvedValue(undefined);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
-      expect(result.orphans_deleted).toBe(1);
-      expect(result.deleted).toHaveLength(1);
-      expect(result.deleted[0].reason).toContain('no longer exists');
+      expect(result.runs_to_delete).toEqual([
+        { icu_event_id: '101', icu_name: 'Deleted TR Run', scheduled_for: '2024-12-17T09:00:00' },
+      ]);
+      expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
     });
 
-    it('never deletes a past run, which may only have aged out of the feed', async () => {
+    it('never lists a past run for deletion, which may only have aged out of the feed', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         { id: 90, uid: 'uid-90', category: 'WORKOUT', type: 'Run', name: 'October Run', external_id: 'tr-october', tags: ['domestique'], start_date_local: '2024-10-10T09:00:00' },
         { id: 91, uid: 'uid-91', category: 'WORKOUT', type: 'Run', name: 'Removed Run', external_id: 'tr-removed', tags: ['domestique'], start_date_local: '2024-12-17T09:00:00' },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-10-01', newest: '2024-12-31' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-10-01', newest: '2024-12-31' });
 
-      expect(vi.mocked(mockIntervalsClient.deleteEvent).mock.calls).toEqual([[91]]);
-      expect(result.deleted.map((d) => d.name)).toEqual(['Removed Run']);
+      expect(result.runs_to_delete.map((d) => d.icu_name)).toEqual(['Removed Run']);
     });
 
     it('reports extra copies of a run and uses the one that is up to date', async () => {
@@ -1206,7 +1205,7 @@ describe('PlanningTools sync operations', () => {
         { ...copy, id: 101, start_date_local: '2024-12-16T09:00:00' },
       ]);
 
-      const result = await tools.syncTRRuns({});
+      const result = await tools.compareTrainerRoadRuns({});
 
       expect(result.runs_to_update).toEqual([]);
       expect(result.errors).toEqual([expect.stringMatching(/2 copies.*event 101.*100 \(2024-12-15\)/)]);
@@ -1238,13 +1237,12 @@ describe('PlanningTools sync operations', () => {
           start_date_local: '2024-12-19T09:00:00',
         },
       ]);
-      vi.mocked(mockIntervalsClient.deleteEvent).mockResolvedValue(undefined);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.tr_runs_found).toBe(2);
       expect(result.runs_to_sync).toHaveLength(1); // tr-2 not synced
-      expect(result.orphans_deleted).toBe(1);
+      expect(result.runs_to_delete).toHaveLength(1);
     });
 
     it('keeps the copy of a run TrainerRoad moved out of the range', async () => {
@@ -1255,10 +1253,10 @@ describe('PlanningTools sync operations', () => {
         { id: 100, uid: 'uid-100', category: 'WORKOUT', type: 'Run', name: 'Easy Run', external_id: 'tr-1', tags: ['domestique'], start_date_local: '2024-12-16T09:00:00' },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
-      expect(result.orphans_deleted).toBe(0);
+      expect(result.runs_to_delete).toEqual([]);
     });
 
     it('finds the old copy of a run TrainerRoad moved into the range, instead of creating a second', async () => {
@@ -1268,7 +1266,7 @@ describe('PlanningTools sync operations', () => {
         { id: 100, uid: 'uid-100', category: 'WORKOUT', type: 'Run', name: 'Easy Run', external_id: 'tr-1', tags: ['domestique'], start_date_local: '2025-02-14T09:00:00' },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       const [, from, to] = vi.mocked(mockIntervalsClient.getEventsByTag).mock.calls[0];
       expect(from < '2024-12-15' && to > '2025-01-14').toBe(true);
@@ -1276,7 +1274,7 @@ describe('PlanningTools sync operations', () => {
       expect(result.runs_to_update).toEqual([expect.objectContaining({ tr_uid: 'tr-1', icu_event_id: '100', changes: ['date'] })]);
     });
 
-    it('never deletes a tagged event that is not a synced run', async () => {
+    it('never lists a tagged event that is not a synced run', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
         // Another app's ride that picked up the tag, and a note.
@@ -1284,16 +1282,16 @@ describe('PlanningTools sync operations', () => {
         { id: 201, uid: 'uid-201', category: 'NOTE', type: 'Note', name: 'Travel', external_id: 'x', tags: ['domestique'], start_date_local: '2024-12-17T00:00:00' },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
-      expect(result.orphans_deleted).toBe(0);
+      expect(result.runs_to_delete).toEqual([]);
     });
 
     it('should handle missing TrainerRoad config', async () => {
       const toolsWithoutTr = new PlanningTools(mockIntervalsClient, null);
 
-      const result = await toolsWithoutTr.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await toolsWithoutTr.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.errors).toContain('TrainerRoad is not configured');
       expect(result.tr_runs_found).toBe(0);
@@ -1304,14 +1302,14 @@ describe('PlanningTools sync operations', () => {
         new Error('Network error')
       );
 
-      await expect(tools.syncTRRuns({ oldest: '2024-12-15' })).rejects.toThrow('Network error');
+      await expect(tools.compareTrainerRoadRuns({ oldest: '2024-12-15' })).rejects.toThrow('Network error');
     });
 
     it('should use correct date range defaults', async () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([]);
 
-      await tools.syncTRRuns({});
+      await tools.compareTrainerRoadRuns({});
 
       // Should default to today + 30 days (Dec 15 + 30 = Jan 14)
       // Note: date-fns addDays may vary slightly, so we just verify the start date
@@ -1327,7 +1325,7 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_sync[0]).toHaveProperty('tr_uid');
       expect(result.runs_to_sync[0]).toHaveProperty('tr_name');
@@ -1340,7 +1338,7 @@ describe('PlanningTools sync operations', () => {
       vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([trRuns[0]]);
       vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_sync[0].tr_description).toBe('30min Easy RPE4');
     });
@@ -1360,35 +1358,11 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(mockIntervalsClient.deleteEvent).not.toHaveBeenCalled();
-      expect(result.orphans_deleted).toBe(0);
+      expect(result.runs_to_delete).toEqual([]);
       expect(result.errors[0]).toContain("TrainerRoad's calendar came back empty");
-    });
-
-    it('should handle errors during orphan deletion', async () => {
-      // A ride keeps the feed from looking empty.
-      vi.mocked(mockTrainerRoadClient.getPlannedWorkouts).mockResolvedValue([{ ...trRuns[0], id: 'tr-ride', sport: 'Cycling' }]);
-      vi.mocked(mockIntervalsClient.getEventsByTag).mockResolvedValue([
-        {
-          category: 'WORKOUT',
-          type: 'Run',
-          id: 101,
-          uid: 'uid-101',
-          name: 'Failed Delete',
-          external_id: 'tr-fail',
-          tags: ['domestique'],
-          start_date_local: '2024-12-17T09:00:00',
-        },
-      ]);
-      vi.mocked(mockIntervalsClient.deleteEvent).mockRejectedValue(new Error('Delete failed'));
-
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
-
-      expect(result.errors).toHaveLength(1);
-      expect(result.errors[0]).toContain('Failed to delete orphan');
-      expect(result.orphans_deleted).toBe(0);
     });
   });
 
@@ -1483,7 +1457,7 @@ describe('PlanningTools sync operations', () => {
   // and added to _hints in the structuredContent, not in the raw tool response.
   // Tests for hints are in tests/utils/hints/*.test.ts
 
-  describe('change detection in syncTRRuns', () => {
+  describe('change detection in compareTrainerRoadRuns', () => {
     const baseTrRuns: PlannedWorkout[] = [
       {
         id: 'tr-1',
@@ -1513,7 +1487,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_update).toHaveLength(1);
       expect(result.runs_to_update[0].changes).toContain('name');
@@ -1537,7 +1511,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_update).toHaveLength(1);
       expect(result.runs_to_update[0].changes).toContain('date');
@@ -1559,7 +1533,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_update).toEqual([]);
     });
@@ -1581,7 +1555,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       // No changes should be detected
       expect(result.runs_to_update).toHaveLength(0);
@@ -1604,7 +1578,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_update).toHaveLength(1);
       expect(result.runs_to_update[0].changes).toEqual(['name', 'date']);
@@ -1626,7 +1600,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_update).toHaveLength(0);
       expect(result.runs_to_sync).toHaveLength(0);
@@ -1675,9 +1649,8 @@ describe('PlanningTools sync operations', () => {
           start_date_local: '2024-12-19T09:00:00',
         },
       ]);
-      vi.mocked(mockIntervalsClient.deleteEvent).mockResolvedValue(undefined);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       // tr-new should be in runs_to_sync (new)
       expect(result.runs_to_sync).toHaveLength(1);
@@ -1689,8 +1662,8 @@ describe('PlanningTools sync operations', () => {
       expect(result.runs_to_update[0].changes).toContain('name');
 
       // tr-orphan should be deleted
-      expect(result.orphans_deleted).toBe(1);
-      expect(result.deleted[0].name).toBe('Orphan Run');
+      expect(result.runs_to_delete).toHaveLength(1);
+      expect(result.runs_to_delete[0].icu_name).toBe('Orphan Run');
     });
 
     it('should return runs_to_update with correct structure', async () => {
@@ -1708,7 +1681,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       expect(result.runs_to_update[0]).toHaveProperty('tr_uid');
       expect(result.runs_to_update[0]).toHaveProperty('tr_name');
@@ -1746,7 +1719,7 @@ describe('PlanningTools sync operations', () => {
         },
       ]);
 
-      const result = await tools.syncTRRuns({ oldest: '2024-12-15' });
+      const result = await tools.compareTrainerRoadRuns({ oldest: '2024-12-15' });
 
       // Should not detect a change since only the time is different
       expect(result.runs_to_update).toHaveLength(0);

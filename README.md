@@ -23,7 +23,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 
 ## Available Tools
 
-Tools appear only when what they need is connected: `get_strain_history` and `get_recovery_trends` need Whoop, `sync_trainerroad_runs` needs a TrainerRoad calendar with runs, and `get_weather_forecast` needs a Google API key.
+Tools appear only when what they need is connected: `get_strain_history` and `get_recovery_trends` need Whoop, `compare_trainerroad_runs` needs a TrainerRoad calendar with runs, and `get_weather_forecast` needs a Google API key.
 
 ### Today's Data
 - `get_todays_summary` - Full snapshot of today, grouped into overview (training phase, race, calendar annotations, workout totals), readiness (recovery, sleep, HRV, wellness), load (CTL/ATL/TSB, strain), workouts, and a compact weather forecast, noting any data that's missing and why.
@@ -50,7 +50,7 @@ Tools appear only when what they need is connected: `get_strain_history` and `ge
 - `create_workout` - Create a structured cycling/running/swimming workout from a plain-language description; swims are written as text to paste into the FORM app, and workouts without a name get one in a consistent format.
 - `update_workout` - Update a planned workout on the Intervals.icu calendar.
 - `delete_workout` - Delete a planned workout from the Intervals.icu calendar.
-- `sync_trainerroad_runs` - Sync running workouts from TrainerRoad to Intervals.icu, detecting changes and orphans.
+- `compare_trainerroad_runs` - Compare TrainerRoad's running workouts with their copies in Intervals.icu, to find new, changed and leftover ones.
 - `set_workout_intervals` - Set intervals on a completed activity.
 - `update_activity` - Update a completed activity's name, description, RPE, feel, carbs, flags, gear, tags, and custom fields.
 - `add_activity_comment` - Add a comment to a completed activity.

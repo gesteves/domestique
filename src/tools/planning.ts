@@ -57,7 +57,7 @@ import type {
   UpdateWorkoutInput,
   UpdateWorkoutResponse,
   AnnotationCategory,
-  SyncTRRunsResult,
+  CompareTrainerRoadRunsResult,
   SetWorkoutIntervalsInput,
   SetWorkoutIntervalsResponse,
   UpdateActivityInput,
@@ -213,7 +213,7 @@ export async function assertOwnActivity(intervals: IntervalsClient, activityId: 
 }
 
 /**
- * How far either side of the requested range sync_trainerroad_runs looks for
+ * How far either side of the requested range compare_trainerroad_runs looks for
  * runs it synced before, to find ones TrainerRoad moved into the range.
  */
 const SYNC_SEARCH_MARGIN_DAYS = 90;
@@ -388,7 +388,7 @@ export class PlanningTools {
       throw new ToolInputError(SWIM_DESCRIPTION_ERROR);
     }
     const givenName = input.name?.trim();
-    // sync_trainerroad_runs compares names exactly, so any other name would
+    // compare_trainerroad_runs compares names exactly, so any other name would
     // be reported as a change on every sync.
     if (!givenName && input.sport === 'running' && input.trainerroad_uid) {
       throw new ToolInputError('A run mirrored from TrainerRoad needs its `name`: pass the TrainerRoad workout name verbatim.');
@@ -893,19 +893,19 @@ export class PlanningTools {
   }
 
   /**
-   * Sync TrainerRoad running workouts to Intervals.icu.
-   * Identifies TR runs that need syncing, updating, and orphaned Domestique workouts.
+   * Compare TrainerRoad's running workouts with their copies in Intervals.icu:
+   * which have none, which changed, and which copies are left over. Changes
+   * nothing: create_workout, update_workout and delete_workout do.
    */
-  async syncTRRuns(params: {
+  async compareTrainerRoadRuns(params: {
     oldest?: string;
     newest?: string;
-  }): Promise<SyncTRRunsResult> {
-    const result: SyncTRRunsResult = {
+  }): Promise<CompareTrainerRoadRunsResult> {
+    const result: CompareTrainerRoadRunsResult = {
       tr_runs_found: 0,
-      orphans_deleted: 0,
       runs_to_sync: [],
       runs_to_update: [],
-      deleted: [],
+      runs_to_delete: [],
       errors: [],
     };
 
@@ -956,7 +956,7 @@ export class PlanningTools {
       const extras = copies.filter((d) => d !== existingIcu);
       if (extras.length > 0) {
         result.errors.push(
-          `"${trRun.name}" has ${copies.length} copies in Intervals.icu. This sync uses event ${existingIcu.id}; ` +
+          `"${trRun.name}" has ${copies.length} copies in Intervals.icu. This comparison uses event ${existingIcu.id}; ` +
             `delete_workout can remove the others: ${extras.map((d) => `${d.id} (${d.start_date_local.slice(0, 10)})`).join(', ')}.`
         );
       }
@@ -1004,28 +1004,21 @@ export class PlanningTools {
     const feedIds = inRange.length > 0 ? await this.trainerroad.getEventIds() : new Set<string>();
     const orphans = inRange.filter((d) => !feedIds.has(d.external_id!));
 
-    // 5. Delete orphans, unless the feed came back with nothing at all: a
+    // 5. List orphans, unless the feed came back with nothing at all: a
     // lapsed subscription or a broken feed looks just like that, and would
-    // otherwise wipe every synced run.
+    // otherwise have every synced run deleted.
     if (orphans.length > 0 && feedIds.size === 0) {
       result.errors.push(
-        `TrainerRoad's calendar came back empty, so ${orphans.length} synced run(s) were kept. ` +
+        `TrainerRoad's calendar came back empty, so ${orphans.length} synced run(s) aren't listed as left over. ` +
           'If the TrainerRoad calendar really is empty, delete them with delete_workout.'
       );
       return result;
     }
-    for (const orphan of orphans) {
-      try {
-        await this.intervals.deleteEvent(orphan.id);
-        result.orphans_deleted++;
-        result.deleted.push({
-          name: orphan.name,
-          reason: 'TrainerRoad workout no longer exists',
-        });
-      } catch (error) {
-        result.errors.push(`Failed to delete orphan "${orphan.name}": ${error}`);
-      }
-    }
+    result.runs_to_delete = orphans.map((orphan) => ({
+      icu_event_id: String(orphan.id),
+      icu_name: orphan.name,
+      scheduled_for: orphan.start_date_local,
+    }));
 
     return result;
   }
