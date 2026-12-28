@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasParsedSteps, stepsWithoutTarget, summarizePlannedWorkout } from '../../src/utils/workout-check.js';
+import { hasParsedSteps, stepsWithMisreadMessages, stepsWithoutTarget, summarizePlannedWorkout } from '../../src/utils/workout-check.js';
 
 // Step shapes as Intervals.icu returns them in an event's `workout_doc`.
 const warmup = { text: 'RPE4', warmup: true, duration: 600 };
@@ -50,6 +50,31 @@ describe('workout-check', () => {
         { power: { units: '%ftp', value: 95 }, duration: 600 },
         { hr: { units: 'hr_zone', value: 2 }, duration: 600 },
       ])).toEqual([]);
+    });
+  });
+
+  describe('stepsWithMisreadMessages', () => {
+    const power = { units: '%ftp', value: 75 };
+    // `- Settle in 60^Halfway<!> 3m 75%`: no space after the `^`.
+    const misread = { text: 'Settle in 60^Halfway', power, duration: 180 };
+    const read = {
+      text: 'Settle in. Halfway.',
+      text_events: [{ text: 'Settle in', timeoffset: 0 }, { text: 'Halfway', timeoffset: 60 }],
+      power,
+      duration: 180,
+    };
+
+    it('lists steps that kept the time code in their text, with their repeat', () => {
+      expect(stepsWithMisreadMessages([misread, read, { reps: 3, text: 'Main Set 3x', steps: [misread, read] }])).toEqual([
+        'Settle in 60^Halfway 0:03:00',
+        'Settle in 60^Halfway 0:03:00 (in "Main Set 3x")',
+      ]);
+    });
+
+    it('is reported in the summary only when there are any', () => {
+      expect(summarizePlannedWorkout({ workout_doc: { steps: [misread] } }).misread_messages)
+        .toEqual(['Settle in 60^Halfway 0:03:00']);
+      expect(summarizePlannedWorkout({ workout_doc: { steps: [read, warmup, repeat] } })).not.toHaveProperty('misread_messages');
     });
   });
 

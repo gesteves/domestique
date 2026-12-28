@@ -1484,6 +1484,7 @@ const PlannedWorkoutSummarySchema = z.looseObject({
   distance: z.string().optional().describe('Planned distance. For swims, the total of every set and round, in the unit of the pool'),
   load: z.number().optional().describe('Planned training load'),
   steps_without_target: z.array(z.string()).optional().describe('Steps Intervals.icu found no pace, power or heart-rate target on, each with its cue and length, and its repeat if any. Expected for RPE-only or free-ride steps; anywhere else, the structure was missing a target. For swims, steps with no effort.'),
+  misread_messages: z.array(z.string()).optional().describe('Steps with a timed message Intervals.icu read as plain text, so it would show at the start of the step with its time code. Absent when every timed message was read.'),
 }).describe('What Intervals.icu read from the saved workout. A duration far from what was intended means a step was misread, such as `400m` (400 minutes) where 0.4 km was meant. For swims, Domestique reads it from the FORM text, and there is only a distance, no duration or load.');
 
 export const createWorkoutOutputSchema = {
