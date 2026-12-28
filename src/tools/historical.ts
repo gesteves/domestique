@@ -9,8 +9,8 @@ import type { GarminClient } from '../clients/garmin.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { parseDateStringInTimezone, parseDateRangeInTimezone, getTodayInTimezone, addDaysToYMD, buildPeriod, type Period, assertRangeOrder, assertRangeWithin, RANGE_LIMITS } from '../utils/tz.js';
-import { enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, withZoneTimesOnly } from '../utils/workout-utils.js';
-import { groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad } from '../utils/training-load.js';
+import { enrichCompletedWorkouts, fetchAndMergePlannedWorkouts, normalizeActivityTypeToSport, sportToActivityType, toListedWorkout } from '../utils/workout-utils.js';
+import { eftpChangesOnly, groupTrainingLoadByWeek, plannedLoadByDay, projectTrainingLoad, weekStart } from '../utils/training-load.js';
 import { mergeAnnotations } from '../utils/annotation-utils.js';
 import { normalizeActivityType } from '../utils/activity-matcher.js';
 import { fetchWellnessStats } from '../utils/wellness-stats.js';
@@ -79,6 +79,7 @@ import type {
   ActivityHRCurve,
   WellnessTrends,
   WhoopRecoveryTrendEntry,
+  WhoopRecoveryWeek,
   ActivityTotalsResponse,
   ZoneTotalEntry,
   SportTotals,
@@ -120,6 +121,16 @@ interface RecoverySummary {
   avg_hrv?: string;
   avg_sleep_duration?: string;
   avg_time_in_bed?: string;
+}
+
+/**
+ * A day's entry without Whoop's stock text for its levels, which says the same
+ * on every day with that level. The levels themselves stay.
+ */
+function withoutLevelDescriptions({ sleep, recovery, ...entry }: WhoopRecoveryTrendEntry): WhoopRecoveryTrendEntry {
+  const { sleep_performance_level_description: _sleep, ...sleepRest } = sleep;
+  const { recovery_level_description: _recovery, ...recoveryRest } = recovery;
+  return { ...entry, sleep: sleepRest, recovery: recoveryRest };
 }
 
 /** Sort workouts oldest → newest by start time (parsed, so mixed UTC offsets compare correctly). */
@@ -393,7 +404,7 @@ export class HistoricalTools {
       : sortChronologically(
           await enrichCompletedWorkouts(rawWorkouts, { whoop: this.whoop, garmin: this.garmin }, startDate, endDate)
         )
-          .map(withZoneTimesOnly);
+          .map((workout) => toListedWorkout(workout, params.include_details));
     return {
       period: buildPeriod(startDate, endDate),
       workouts: params.include_comments ? await this.withComments(workouts) : workouts,
@@ -455,7 +466,7 @@ export class HistoricalTools {
       { sport: params.sport, oldest, newest, racesOnly: params.races_only, limit: params.limit ?? DEFAULT_SEARCH_RESULTS }
     );
     return {
-      workouts: workouts.map(withZoneTimesOnly),
+      workouts: workouts.map((workout) => toListedWorkout(workout, params.include_details)),
       total_matches: totalMatches,
       ...(searchedBackTo ? { searched_back_to: searchedBackTo } : {}),
     };
@@ -479,22 +490,24 @@ export class HistoricalTools {
 
   /**
    * Get recovery trends over time.
-   * Returns entries with nested sleep and recovery objects.
+   * Returns entries with nested sleep and recovery objects, or weekly averages.
    */
   async getRecoveryTrends(
     params: GetRecoveryTrendsInput
   ): Promise<{
     period: Period;
     summary: RecoverySummary;
-    data: WhoopRecoveryTrendEntry[];
+    data?: WhoopRecoveryTrendEntry[];
+    weeks?: WhoopRecoveryWeek[];
   }> {
+    const weekly = params.granularity === 'week';
     // Use athlete's timezone for date parsing
     const timezone = await this.intervals.getAthleteTimezone();
     const { startDate, endDate } = parseDateRangeInTimezone(params.oldest, params.newest, timezone, RANGE_LIMITS.dailyWhoop);
     const period = buildPeriod(startDate, endDate);
 
     if (!this.whoop) {
-      return { period, summary: {}, data: [] };
+      return { period, summary: {}, ...(weekly ? { weeks: [] } : { data: [] }) };
     }
 
     const entries = await this.whoop.getRecoveries(startDate, endDate);
@@ -502,7 +515,25 @@ export class HistoricalTools {
     // here (formatting happens later), so a string compare is a date compare.
     const data = [...entries].sort((a, b) => a.date.localeCompare(b.date));
 
-    return { period, summary: this.calculateRecoverySummary(data), data };
+    const summary = this.calculateRecoverySummary(data);
+    if (weekly) return { period, summary, weeks: this.groupRecoveryByWeek(data) };
+    return { period, summary, data: data.map(withoutLevelDescriptions) };
+  }
+
+  /** Weekly averages of recovery and sleep, Monday to Sunday, from entries sorted by date. */
+  private groupRecoveryByWeek(data: WhoopRecoveryTrendEntry[]): WhoopRecoveryWeek[] {
+    const weeks = new Map<string, WhoopRecoveryTrendEntry[]>();
+    for (const entry of data) {
+      const start = weekStart(entry.date);
+      weeks.set(start, [...(weeks.get(start) ?? []), entry]);
+    }
+    return [...weeks].map(([week_start, entries]) => ({
+      week_start,
+      end_date: entries[entries.length - 1].date,
+      days: entries.length,
+      ...(this.calculateRecoverySummary(entries) as Required<RecoverySummary>),
+      avg_resting_heart_rate: formatHR(this.average(entries.map((d) => parseFloat(d.recovery.resting_heart_rate)))),
+    }));
   }
 
   private calculateRecoverySummary(data: WhoopRecoveryTrendEntry[]): RecoverySummary {
@@ -640,7 +671,7 @@ export class HistoricalTools {
       }));
       return withViewData({ ...rest, weeks: groupTrainingLoadByWeek(data ?? []) }, { daily });
     }
-    return result;
+    return result.data ? { ...result, data: eftpChangesOnly(result.data) } : result;
   }
 
   // ============================================

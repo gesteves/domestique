@@ -278,11 +278,15 @@ export class SettingsTools {
               : `refused the request (HTTP ${result.httpStatus}). The athlete has to check its trigger URL and token`;
         return new ApiError(`The routine ${fix} on ${this.routineUrl(id)}.`, 'authorization', false, operation, 'routine', result.httpStatus);
       }
-      case 'failed':
-        return new ApiError(
+      case 'failed': {
+        const error = new ApiError(
           `The routine didn't start${result.httpStatus ? ` (HTTP ${result.httpStatus})` : ': it didn\'t answer'}.`,
           'service_unavailable', true, operation, 'routine', result.httpStatus
         );
+        // Without an answer, or with a server error, it may have started.
+        error.outcomeUnknown = result.httpStatus === undefined || result.httpStatus >= 500;
+        return error;
+      }
     }
   }
 

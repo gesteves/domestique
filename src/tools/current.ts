@@ -461,7 +461,13 @@ export class CurrentTools {
 
     const strain = await this.whoop.getStrainData(startDate, endDate);
     // Oldest → newest; dates are still YYYY-MM-DD at this point.
-    return { period, strain: [...strain].sort((a, b) => a.date.localeCompare(b.date)) };
+    // Whoop's stock text for each level says the same on every such day.
+    return {
+      period,
+      strain: strain
+        .map(({ strain_level_description: _description, ...day }) => day)
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    };
   }
 
   /**

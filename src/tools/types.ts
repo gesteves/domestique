@@ -29,11 +29,13 @@ export const GetActivityHistoryParams = z.object({
   sport: SportFilterSchema,
   type: ActivityTypeFilterSchema,
   include_comments: z.boolean().optional().describe("Also return each activity's comments"),
+  include_details: z.boolean().optional().describe('Also return zone times, links and the less common metrics'),
 });
 
 export const GetRecoveryTrendsParams = z.object({
   oldest: DateParamSchema.describe('Start date for the query'),
   newest: DateParamSchema.optional().describe('End date (defaults to today)'),
+  granularity: z.enum(['day', 'week']).optional().describe('Daily rows (default) or weekly averages'),
 });
 
 export const GetUpcomingActivitiesParams = z.object({
@@ -88,6 +90,7 @@ export interface SearchActivitiesInput {
   newest?: string;
   races_only?: boolean;
   limit?: number;
+  include_details?: boolean;
 }
 
 /** A window of a recorded activity, in minutes from its start. */

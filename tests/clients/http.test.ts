@@ -95,6 +95,33 @@ describe('httpRequestJson', () => {
   });
 });
 
+describe('writes with an unknown outcome', () => {
+  const send = async (method: string) =>
+    (await httpRequestJson({ url: 'https://example.test/a', method, retry: false, context: ctx, ...builders }).catch((e) => e)) as ApiError;
+  const failure = (code?: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
+
+  it.each([
+    ['a timeout', () => mockFetch.mockRejectedValue(Object.assign(new Error('x'), { name: 'TimeoutError' }))],
+    ['a dropped connection', () => mockFetch.mockRejectedValue(failure('ECONNRESET'))],
+    ['a server error', () => mockFetch.mockResolvedValue(new Response('', { status: 502 }))],
+    ['an answer that cannot be read', () => mockFetch.mockResolvedValue(new Response('{"id":', { status: 200 }))],
+  ])('are marked after %s', async (_name, fail) => {
+    fail();
+    expect((await send('POST')).outcomeUnknown).toBe(true);
+  });
+
+  it('are not marked when the request was refused or never sent, or for a read', async () => {
+    mockFetch.mockResolvedValue(new Response('', { status: 400 }));
+    expect((await send('POST')).outcomeUnknown).toBe(false);
+    mockFetch.mockResolvedValue(new Response('', { status: 429 }));
+    expect((await send('POST')).outcomeUnknown).toBe(false);
+    mockFetch.mockRejectedValue(failure('ECONNREFUSED'));
+    expect((await send('POST')).outcomeUnknown).toBe(false);
+    mockFetch.mockResolvedValue(new Response('', { status: 502 }));
+    expect((await send('GET')).outcomeUnknown).toBe(false);
+  });
+});
+
 describe('retries', () => {
   const json = (body: unknown, init?: ResponseInit) => new Response(JSON.stringify(body), init);
   const dropped = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });

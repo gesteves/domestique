@@ -107,6 +107,7 @@ const NOTE_AUTHOR_NOTE =
 const SCHEDULED_ORDERING_NOTE =
   'Workouts scheduled for the same day are not necessarily in the order the athlete will do them.';
 import { HistoricalTools } from './historical.js';
+import { buildInstructions } from './instructions.js';
 import { DEFAULT_SEARCH_RESULTS, type GetActivityStreamsInput, type GetWorkoutDetailsInput, type SearchActivitiesInput } from './types.js';
 import { STREAM_CHANNELS, DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS } from '../utils/streams.js';
 import {
@@ -121,7 +122,7 @@ import { CALENDAR_COLORS, CALENDAR_COLOR_PATTERN, CALENDAR_EVENT_KINDS, CALENDAR
 const CALENDAR_SPORTS = Object.keys(CALENDAR_EVENT_SPORT_TYPES) as [keyof typeof CALENDAR_EVENT_SPORT_TYPES, ...Array<keyof typeof CALENDAR_EVENT_SPORT_TYPES>];
 import * as schemas from '../schemas/index.js';
 import { DEFAULT_ZWIFT_ROUTES, searchZwiftRoutes, ZWIFT_ROUTE_SORTS, ZWIFT_WORLDS, type SearchZwiftRoutesInput } from '../utils/zwift-routes.js';
-import { buildToolResponse, getViewData, type ToolResponse } from '../utils/response-builder.js';
+import { buildToolResponse, getViewData, MAX_RESULT_CHARACTERS, type ToolResponse } from '../utils/response-builder.js';
 import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import { viewUri, type ViewName } from './views.js';
 import { formatResponseDates } from '../utils/date-formatting.js';
@@ -138,7 +139,7 @@ import {
   powerCurveProgressHint,
   paceCurveProgressHint,
 } from '../utils/hints/index.js';
-import { ApiError, DateParseError, OutputMismatchError } from '../errors/index.js';
+import { ApiError, DateParseError, OutputMismatchError, ResultTooLargeError, UnknownOutcomeError } from '../errors/index.js';
 import { logError, logUnexpectedError, logToolCall, logWarn } from '../utils/logger.js';
 
 interface ResponseOptions<TResult = unknown> {
@@ -146,8 +147,12 @@ interface ResponseOptions<TResult = unknown> {
   hints?: HintGenerator<TResult>[];
   /** The tool's output schema, checked before the SDK does, so a mismatch is reported. */
   outputSchema?: z.ZodType;
-  /** Whether the tool changes nothing, for what a mismatch means. */
-  readOnly?: boolean;
+  /** The tool's annotations: what a mismatch or an unanswered write means depends on them. */
+  annotations?: ToolAnnotations;
+  /** How to ask for less, for a tool whose result can outgrow MAX_RESULT_CHARACTERS. */
+  narrowWith?: string;
+  /** Where to look when it's unknown if a change was saved, for a tool that isn't idempotent. */
+  checkWith?: string;
 }
 
 /**
@@ -156,7 +161,7 @@ interface ResponseOptions<TResult = unknown> {
  * outputSchema — that object becomes structuredContent in the tool response per
  * the 2026-07-28 MCP spec.
  */
-interface ToolDef<TArgs, TResult> extends Pick<ResponseOptions<TResult>, 'hints'> {
+interface ToolDef<TArgs, TResult> extends Pick<ResponseOptions<TResult>, 'hints' | 'narrowWith' | 'checkWith'> {
   name: string;
   title: string;
   description: string;
@@ -198,8 +203,21 @@ interface ErrorResponse {
  * Build a structured error response for LLM consumption.
  * All errors are caught and formatted consistently.
  */
-function buildErrorResponse(error: unknown, toolName?: string, args?: unknown): ErrorResponse {
+function buildErrorResponse(
+  error: unknown,
+  toolName: string,
+  args?: unknown,
+  { annotations, checkWith }: Pick<ResponseOptions, 'annotations' | 'checkWith'> = {}
+): ErrorResponse {
   let errorDetails: ErrorDetails;
+
+  if (!(error instanceof ApiError)) logUnexpectedError(error, toolName, args);
+  // A tool that adds something each time must not be told to try again when
+  // the first call may have worked. Repeating the others is harmless.
+  const repeatable = !annotations || annotations.readOnlyHint === true || annotations.idempotentHint === true;
+  if (!repeatable && (!(error instanceof ApiError) || error.outcomeUnknown)) {
+    error = new UnknownOutcomeError(toolName, checkWith, error);
+  }
 
   // Handle DateParseError specifically for better date guidance
   if (error instanceof DateParseError) {
@@ -227,12 +245,10 @@ function buildErrorResponse(error: unknown, toolName?: string, args?: unknown): 
       source: error.source,
     };
   } else {
-    // Handle unknown errors - these need logging since they weren't caught at the client level
-    logUnexpectedError(error, toolName, args);
-    const message = error instanceof Error ? error.message : 'An unknown error occurred';
+    // Its own message is about the code, not the request, so it's only logged.
     errorDetails = {
       error: true,
-      message,
+      message: `${toolName} failed unexpectedly.`,
       what_happened: 'An unexpected error occurred while processing the request.',
       how_to_fix: 'Please try again. If the issue persists, there may be a problem with the service.',
       can_retry: true,
@@ -296,11 +312,15 @@ function withToolResponse<TArgs, TResult>(
         const checked = options.outputSchema?.safeParse(response.structuredContent);
         if (checked && !checked.success) {
           logError('Tool', `${toolName} returned data that doesn't match its output schema`, checked.error);
-          return buildErrorResponse(new OutputMismatchError(toolName, options.readOnly ?? false), toolName);
+          return buildErrorResponse(new OutputMismatchError(toolName, options.annotations?.readOnlyHint ?? false), toolName);
+        }
+        const characters = response.content[0].text.length;
+        if (options.narrowWith && characters > MAX_RESULT_CHARACTERS) {
+          throw new ResultTooLargeError(toolName, characters, MAX_RESULT_CHARACTERS, options.narrowWith);
         }
         return response;
       } catch (error) {
-        return buildErrorResponse(error, toolName, args);
+        return buildErrorResponse(error, toolName, args, options);
       }
     });
   };
@@ -417,7 +437,7 @@ export class ToolRegistry {
     const wrapped = withToolResponse(
       def.name,
       def.handler,
-      { hints: def.hints, outputSchema, readOnly: def.annotations.readOnlyHint },
+      { hints: def.hints, outputSchema, annotations: def.annotations, narrowWith: def.narrowWith, checkWith: def.checkWith },
       getTimezone,
       getUnitPreferences
     );
@@ -454,6 +474,15 @@ export class ToolRegistry {
   /** The athlete's TrainerRoad client; null without a calendar feed. */
   getTrainerRoadClient(): TrainerRoadClient | null {
     return this.trainerroadClient;
+  }
+
+  /** The server's instructions, naming only what this athlete has. */
+  getInstructions(): string {
+    return buildInstructions({
+      hasWhoop: this.hasWhoop,
+      hasTrainerRoad: this.trainerroadClient !== null,
+      hasCoach: this.coachTools !== null,
+    });
   }
 
   /** The shared Whoop client, or null when Whoop isn't configured. */
@@ -556,6 +585,7 @@ export class ToolRegistry {
         },
         outputSchema: schemas.strainHistoryOutputSchema,
         annotations: READ_ONLY,
+        narrowWith: 'Pass a shorter date range.',
         handler: async (args: { oldest: string; newest?: string }) =>
           this.currentTools.getStrainHistory(args),
       });
@@ -564,18 +594,20 @@ export class ToolRegistry {
     register({
       name: 'get_activity_history',
       title: 'Activity History',
-      description: `Completed workouts and fitness activities in a past date range, with comprehensive summary metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). To read what was said about many workouts at once, set \`include_comments\`: each workout then carries its comments in \`notes\`, for ranges of up to ${RANGE_LIMITS.activityComments.maxDays} days. Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. Covers past dates only, not today (\`get_todays_activities\` has today), and at most ${RANGE_LIMITS.activityHistory.maxDays} days per call; for longer ranges, use \`get_activity_totals\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
+      description: `Completed workouts and fitness activities in a past date range, with their key metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. \`include_details\` adds zone times, links and less common metrics (such as W', rolling FTP and Z2 efficiency) to each. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). To read what was said about many workouts at once, set \`include_comments\`: each workout then carries its comments in \`notes\`, for ranges of up to ${RANGE_LIMITS.activityComments.maxDays} days. Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. Covers past dates only, not today (\`get_todays_activities\` has today), and at most ${RANGE_LIMITS.activityHistory.maxDays} days per call; for longer ranges, use \`get_activity_totals\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago"). Cannot be today.'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to yesterday). Cannot be today.'),
         sport: z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength']).optional().describe('Filter by sport type'),
         type: z.enum(['workouts', 'races']).optional().describe("Filter to a single event type. History is workouts-only, so 'races' yields an empty workouts array (annotations are still returned). Omit to return all available event types."),
         include_comments: z.boolean().optional().describe(`Also return each activity's comments, with who wrote them. Off by default, since it takes a request per activity; limits the range to ${RANGE_LIMITS.activityComments.maxDays} days`),
+        include_details: z.boolean().optional().describe('Also return zone times, links and less common metrics for each workout. Off by default, since it more than doubles the length of the result'),
       },
       outputSchema: schemas.activityHistoryOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength'; type?: 'workouts' | 'races'; include_comments?: boolean }) =>
+      handler: async (args: { oldest: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength'; type?: 'workouts' | 'races'; include_comments?: boolean; include_details?: boolean }) =>
         this.historicalTools.getActivityHistory(args),
+      narrowWith: 'Pass a shorter date range or a sport, or leave out include_details and include_comments. get_activity_totals has long-range volume.',
       hints: activityHistoryHints,
     });
 
@@ -601,9 +633,11 @@ export class ToolRegistry {
         newest: z.string().max(MAX_SHORT).optional().describe('Only activities on or before this date'),
         races_only: z.boolean().optional().describe('Only activities marked as a race in Intervals.icu. Some legs of a multisport race may not be marked'),
         limit: z.number().int().min(1).max(50).optional().describe(`Most activities to return (default ${DEFAULT_SEARCH_RESULTS})`),
+        include_details: z.boolean().optional().describe('Also return zone times, links and less common metrics for each activity'),
       },
       outputSchema: schemas.searchActivitiesOutputSchema,
       annotations: READ_ONLY,
+      narrowWith: 'Pass a lower limit or a shorter date range, or leave out include_details.',
       handler: async (args: SearchActivitiesInput) => this.historicalTools.searchActivities(args),
     });
 
@@ -639,6 +673,7 @@ export class ToolRegistry {
       },
       outputSchema: schemas.activityStreamsOutputSchema,
       annotations: READ_ONLY,
+      narrowWith: 'Pass fewer channels, fewer points or a shorter window.',
       handler: async (args: GetActivityStreamsInput) => this.historicalTools.getActivityStreams(args),
     });
 
@@ -646,14 +681,16 @@ export class ToolRegistry {
       register({
         name: 'get_recovery_trends',
         title: 'Recovery Trends',
-        description: `Daily Whoop recovery, sleep, and HRV over a date range, plus per-period summary statistics. Use to spot recovery trends, correlate recovery against training load or completed workouts, or flag periods of poor recovery that suggest overtraining. Date parameters accept ISO YYYY-MM-DD or natural language ("yesterday", "7 days ago", "last week").`,
+        description: `Daily Whoop recovery, sleep, and HRV over a date range, plus per-period summary statistics. Pass \`granularity: 'week'\` for weekly averages instead of daily rows, which suits ranges of more than a couple of months. Use to spot recovery trends, correlate recovery against training load or completed workouts, or flag periods of poor recovery that suggest overtraining. Date parameters accept ISO YYYY-MM-DD or natural language ("yesterday", "7 days ago", "last week").`,
         inputSchema: {
           oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago")'),
           newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to today)'),
+          granularity: z.enum(['day', 'week']).optional().describe('Daily rows (default) or weekly averages'),
         },
         outputSchema: schemas.recoveryTrendsOutputSchema,
         annotations: READ_ONLY,
-        handler: async (args: { oldest: string; newest?: string }) =>
+        narrowWith: "Pass granularity: 'week' or a shorter date range.",
+        handler: async (args: { oldest: string; newest?: string; granularity?: 'day' | 'week' }) =>
           this.historicalTools.getRecoveryTrends(args),
       });
     }
@@ -668,6 +705,7 @@ export class ToolRegistry {
       },
       outputSchema: schemas.wellnessTrendsOutputSchema,
       annotations: READ_ONLY,
+      narrowWith: 'Pass a shorter date range. get_activity_totals with group_by has weekly and monthly wellness averages.',
       handler: async (args: { oldest: string; newest?: string }) =>
         this.historicalTools.getWellnessTrends(args),
     });
@@ -715,6 +753,7 @@ export class ToolRegistry {
         return weather?.length ? { ...upcoming, weather } : upcoming;
       },
       hints: [trainerroadSyncHint],
+      narrowWith: 'Pass a shorter date range or a sport.',
     });
 
     register({
@@ -774,6 +813,7 @@ export class ToolRegistry {
       outputSchema: schemas.createWorkoutOutputSchema,
       annotations: CREATES_EXTERNAL,
       view: 'planned-workout',
+      checkWith: 'get_upcoming_activities lists the workouts on the calendar.',
       handler: async (args: CreateWorkoutInput) =>
         this.planningTools.createWorkout(args),
     });
@@ -848,6 +888,7 @@ Options for other categories are refused. Planned workouts are made with create_
       },
       outputSchema: schemas.createCalendarEventOutputSchema,
       annotations: CREATES_EXTERNAL,
+      checkWith: 'get_upcoming_activities, or get_activity_history for past dates, lists the calendar entries.',
       handler: async (args: CreateCalendarEventInput) => this.planningTools.createCalendarEvent(args),
     });
 
@@ -933,7 +974,9 @@ Options for other categories are refused. Planned workouts are made with create_
           .describe('Whether to replace all existing intervals (true, default) or merge with existing (false)'),
       },
       outputSchema: schemas.setWorkoutIntervalsOutputSchema,
-      annotations: MODIFIES_EXTERNAL,
+      // Merging (replace_existing_intervals: false) could add the intervals again.
+      annotations: { ...MODIFIES_EXTERNAL, idempotentHint: false },
+      checkWith: "get_workout_details has the activity's intervals.",
       handler: async (args: {
         activity_id: string;
         intervals: Array<{
@@ -986,6 +1029,7 @@ Options for other categories are refused. Planned workouts are made with create_
       },
       outputSchema: schemas.addActivityCommentOutputSchema,
       annotations: CREATES_EXTERNAL,
+      checkWith: "get_workout_details has the activity's comments, in `notes`.",
       handler: async (args: { activity_id: string; comment: string }) => this.planningTools.addActivityComment(args),
     });
 
@@ -1005,6 +1049,7 @@ Options for other categories are refused. Planned workouts are made with create_
         outputSchema: schemas.postCoachCommentOutputSchema,
         // replace_rating overwrites; post_another adds a comment each time.
         annotations: { ...MODIFIES_EXTERNAL, idempotentHint: false },
+        checkWith: "get_workout_details has the activity's comments, in `notes`.",
         handler: async (args: PostCoachCommentInput) => coachTools.postCoachComment(args),
       });
 
@@ -1044,6 +1089,7 @@ Writing a note doesn't change any workout. There is one note per type and date (
         },
         outputSchema: schemas.getCoachNotesOutputSchema,
         annotations: READ_ONLY,
+        narrowWith: 'Pass a lower limit, a type or a shorter date range.',
         handler: async (args: GetCoachNotesInput) => coachTools.getCoachNotes(args),
       });
     }
@@ -1066,6 +1112,7 @@ Writing a note doesn't change any workout. There is one note per type and date (
       },
       outputSchema: schemas.logActivityOutputSchema,
       annotations: CREATES_EXTERNAL,
+      checkWith: 'search_activities finds the activity by name if it was saved.',
       handler: async (args: Parameters<PlanningTools['logActivity']>[0]) => this.planningTools.logActivity(args),
     });
 
@@ -1129,6 +1176,7 @@ Writing a note doesn't change any workout. There is one note per type and date (
       outputSchema: schemas.trainingLoadTrendsOutputSchema,
       annotations: READ_ONLY,
       view: 'training-load',
+      narrowWith: "Pass granularity: 'week' or a shorter date range.",
       handler: async (args: { oldest: string; newest?: string; granularity?: 'day' | 'week' }) =>
         this.historicalTools.getTrainingLoadTrends(args),
     });
@@ -1233,6 +1281,7 @@ Writing a note doesn't change any workout. There is one note per type and date (
       },
       outputSchema: schemas.createRoutineOutputSchema,
       annotations: LOCAL_CREATES,
+      checkWith: 'list_routines has the saved routines.',
       handler: async (args: CreateRoutineArgs) => tools.createRoutine(args),
     });
 
@@ -1294,6 +1343,7 @@ Writing a note doesn't change any workout. There is one note per type and date (
       },
       outputSchema: schemas.runRoutineOutputSchema,
       annotations: STARTS_ROUTINE,
+      checkWith: 'A run that started shows up as a session in Claude Code.',
       handler: async (args: { id: string; activity_id?: string }) => tools.runRoutine(args),
     });
 

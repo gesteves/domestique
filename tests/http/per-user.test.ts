@@ -17,6 +17,7 @@ vi.mock('../../src/tools/index.js', () => ({
       // The owner's Whoop user is 100 (whoopUsers below).
       getWhoopClient: vi.fn(() => (config.whoop ? { tokenScope: config.whoop.tokenScope, getUserId: async () => 100 } : null)),
       getIntervalsClient: vi.fn(() => ({ athleteId: config.intervals.athleteId })),
+      getInstructions: () => 'Test instructions',
       registerTools: vi.fn(),
     };
   }),

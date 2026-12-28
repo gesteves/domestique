@@ -22,6 +22,20 @@ Tool, field and hint text says what a tool does, not how the model should behave
 - Name other tools exactly (`get_todays_summary`), and only when they're always registered or the text is conditional.
 - Put the most important facts first, and keep a description under 2,048 characters: older Claude Code versions cut it there.
 
+## Server instructions
+
+`src/tools/instructions.ts` holds what no single description can say: what Domestique covers and how its tools and IDs fit together. Clients that load tools on demand see only it and the tool names at first. The rules for descriptions apply, and it names only tools and services the athlete has.
+
+## Size
+
+- Claude takes about 150,000 characters in a tool result, and Claude Code moves one over 50,000 characters (or 25,000 tokens) to a file. Lists leave out what `get_workout_details` has (`toListedWorkout`), and text that repeats on every row goes on none or only where it changes.
+- A tool whose result grows with its arguments sets `narrowWith` in `src/tools/index.ts`: past `MAX_RESULT_CHARACTERS` the call fails and says that, rather than being cut.
+
+## Errors
+
+- Throw `ToolInputError` or another `ApiError` for anything the model should read. The message of any other error is only logged.
+- A write that timed out or got a 5xx may have gone through (`outcomeUnknown`, set in `src/clients/http.ts`). For a tool without `idempotentHint` the wrapper turns that into "may or may not have been saved" with `can_retry: false`, so give such a tool a `checkWith` that says where to look, and set `idempotentHint` only when a repeat changes nothing more.
+
 ## Units
 
 Tool responses use **unit-in-value** strings.

@@ -16,6 +16,7 @@ vi.mock('../../src/tools/index.js', () => ({
     return {
       getWhoopClient: vi.fn(() => null),
       getIntervalsClient: vi.fn(() => ({})),
+      getInstructions: () => 'Test instructions',
       registerTools: vi.fn((server: any) => {
         server.registerTool(
           'whoami',

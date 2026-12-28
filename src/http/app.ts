@@ -177,13 +177,17 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
       if (!athlete) throw new Error('MCP request without an authenticated athlete');
       // Nothing ever sends a list-changed notification (each request gets a
       // fresh server), so don't invite clients to listen for one.
+      const registry = await registryFor(athlete);
       const server = new McpServer(
-        { name: 'domestique', version: '1.0.0' },
+        { name: 'domestique', title: 'Domestique', version: '1.0.0' },
         {
+          instructions: registry.getInstructions(),
           capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
           // The tool list is large and only changes with a deploy or the
           // athlete's connections. Private: it depends on who's asking.
           cacheHints: {
+            // Private too: the instructions depend on the athlete's connections.
+            'server/discover': { ttlMs: CACHE_HINT_MS, cacheScope: 'private' },
             'tools/list': { ttlMs: CACHE_HINT_MS, cacheScope: 'private' },
             'resources/list': { ttlMs: CACHE_HINT_MS, cacheScope: 'private' },
             'resources/read': { ttlMs: CACHE_HINT_MS, cacheScope: 'private' },
@@ -197,7 +201,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
         : ctx.requestInfo
           ? publicMcpUrl(ctx.requestInfo)
           : undefined;
-      (await registryFor(athlete)).registerTools(server);
+      registry.registerTools(server);
       registerViewResources(server, { serverUrl, mapboxToken: config.mapboxAccessToken });
       return server;
     },

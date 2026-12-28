@@ -138,7 +138,32 @@ describe('HistoricalTools', () => {
       expect(result.period).toEqual({ start_date: '2024-12-01', end_date: '2024-12-14', days: 14 });
     });
 
-    it('keeps only zone names and times in list view', async () => {
+    it('leaves detail out of the list unless asked for it', async () => {
+      vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue([
+        {
+          ...mockWorkouts[0],
+          efficiency_factor: 1.4,
+          w_prime: '18 kJ',
+          strava_url: 'https://www.strava.com/activities/1',
+          intervals_icu_url: 'https://intervals.icu/activities/1',
+          hr_zones: [{ name: 'Recovery', low_hr: '0 bpm', high_hr: '138 bpm', time_in_zone: '1:00:14' }],
+        },
+      ]);
+      vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue(mockWhoopActivities);
+      const range = { oldest: '2024-12-01', newest: '2024-12-14' };
+
+      const [listed] = (await tools.getActivityHistory(range)).workouts;
+      expect(listed).toMatchObject({ id: '1', tss: 85, efficiency_factor: 1.4, whoop: { strain_score: 12.5 } });
+      expect(listed.whoop).toEqual({ strain_score: 12.5 });
+      expect(listed.intervals_icu_url).toBeDefined();
+      for (const field of ['hr_zones', 'w_prime', 'strava_url']) expect(listed).not.toHaveProperty(field);
+
+      const [full] = (await tools.getActivityHistory({ ...range, include_details: true })).workouts;
+      expect(full).toMatchObject({ w_prime: '18 kJ', whoop: { id: 'whoop-1' } });
+      expect(full.hr_zones).toEqual([{ name: 'Recovery', time_in_zone: '1:00:14' }]);
+    });
+
+    it('keeps only zone names and times, even with details', async () => {
       vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue([
         {
           ...mockWorkouts[0],
@@ -150,7 +175,7 @@ describe('HistoricalTools', () => {
       ]);
       vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue([]);
 
-      const result = await tools.getActivityHistory({ oldest: '2024-12-01', newest: '2024-12-14' });
+      const result = await tools.getActivityHistory({ oldest: '2024-12-01', newest: '2024-12-14', include_details: true });
 
       expect(result.workouts[0].power_zones).toEqual([{ name: 'Endurance', time_in_zone: '0:53:57' }]);
       expect(result.workouts[0].hr_zones).toEqual([{ name: 'Recovery', time_in_zone: '1:00:14' }]);
@@ -544,7 +569,10 @@ describe('HistoricalTools', () => {
       });
 
       expect(result.period).toEqual({ start_date: '2024-12-13', end_date: '2024-12-15', days: 3 });
-      expect(result.data).toEqual(mockRecoveries);
+      expect(result.data!.map((d) => d.recovery.recovery_score)).toEqual(['80%', '70%', '90%']);
+      // The level stays; Whoop's stock text about it doesn't repeat every day.
+      expect(result.data![0].recovery.recovery_level).toBe('Sufficient');
+      expect(JSON.stringify(result.data)).not.toContain('level_description');
       expect(result.summary.avg_recovery).toBe('80%'); // (80 + 70 + 90) / 3
       expect(result.summary.avg_hrv).toBe('62 ms'); // (60 + 55 + 70) / 3
       expect(result.summary.avg_time_in_bed).toBe('7:50:00'); // (8 + 7 + 8.5) / 3 hrs
@@ -553,12 +581,38 @@ describe('HistoricalTools', () => {
       expect(result.summary.max_recovery).toBe('90%');
     });
 
+    it('averages Monday-to-Sunday weeks with granularity week', async () => {
+      // 2024-12-15 is a Sunday; move the last entry into the next week.
+      const [a, b, c] = mockRecoveries;
+      vi.mocked(mockWhoopClient.getRecoveries).mockResolvedValue([{ ...c, date: '2024-12-16' }, b, a]);
+
+      const result = await tools.getRecoveryTrends({ oldest: '2024-12-13', newest: '2024-12-16', granularity: 'week' });
+
+      expect(result.data).toBeUndefined();
+      expect(result.summary.avg_recovery).toBe('80%');
+      expect(result.weeks).toEqual([
+        {
+          week_start: '2024-12-09',
+          end_date: '2024-12-14',
+          days: 2,
+          avg_recovery: '75%',
+          min_recovery: '70%',
+          max_recovery: '80%',
+          avg_hrv: '58 ms',
+          avg_resting_heart_rate: '53 bpm',
+          avg_sleep_duration: '7:00:00',
+          avg_time_in_bed: '7:30:00',
+        },
+        expect.objectContaining({ week_start: '2024-12-16', end_date: '2024-12-16', days: 1, avg_recovery: '90%' }),
+      ]);
+    });
+
     it('returns entries oldest to newest regardless of source order', async () => {
       vi.mocked(mockWhoopClient.getRecoveries).mockResolvedValue([...mockRecoveries].reverse());
 
       const result = await tools.getRecoveryTrends({ oldest: '2024-12-13', newest: '2024-12-15' });
 
-      expect(result.data.map((d) => d.date)).toEqual(['2024-12-13', '2024-12-14', '2024-12-15']);
+      expect(result.data!.map((d) => d.date)).toEqual(['2024-12-13', '2024-12-14', '2024-12-15']);
     });
 
     it('should return empty summary when no Whoop client', async () => {
@@ -842,7 +896,19 @@ describe('HistoricalTools', () => {
       });
     });
 
+    it('gives daily eFTP only on the first day and when it changes', async () => {
+      const [day] = mockTrainingLoadTrends.data!;
+      const ride = (eftp: string) => [{ sport: 'cycling', eftp }];
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue({
+        ...mockTrainingLoadTrends,
+        data: ['250 W', '250 W', '255 W', '255 W'].map((w, i) => ({ ...day, date: `2024-12-0${i + 1}`, eftp: ride(w) })),
+      });
+      const { data } = await tools.getTrainingLoadTrends({ oldest: '2024-12-01', newest: '2024-12-04' });
+      expect(data!.map((d) => d.eftp)).toEqual([ride('250 W'), undefined, ride('255 W'), undefined]);
+    });
+
     it('sends no view data for daily rows, which the view draws as they are', async () => {
+      vi.mocked(mockIntervalsClient.getTrainingLoadTrends).mockResolvedValue(mockTrainingLoadTrends);
       const result = await tools.getTrainingLoadTrends({ oldest: '2024-12-01', newest: '2024-12-08' });
       expect(getViewData(result)).toBeUndefined();
     });
