@@ -35,6 +35,7 @@ import {
   isTimestampInLocalDateRange,
 } from '../utils/tz.js';
 import { whoopCycleDate } from '../utils/whoop-cycle.js';
+import { cancelSignal, throwIfCancelled } from '../utils/cancellation.js';
 import { memoize } from '../utils/memo.js';
 import { trackWork } from '../utils/pending-work.js';
 import { describeFetchError, requestTimeoutSignal } from './http.js';
@@ -935,15 +936,19 @@ export class WhoopClient {
     url: string,
     errorContext: { operation: string; resource?: string; parameters?: Record<string, string> }
   ): Promise<Response> {
+    throwIfCancelled();
+    const cancel = cancelSignal();
+    const timeout = requestTimeoutSignal();
     try {
       return await fetch(url, {
         headers: {
           Authorization: `Bearer ${this.tokens.accessToken}`,
           Accept: 'application/json',
         },
-        signal: requestTimeoutSignal(),
+        signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout,
       });
     } catch (error) {
+      throwIfCancelled();
       const networkError = WhoopApiError.networkError(errorContext, describeFetchError(error));
       logApiError(networkError, { method: 'GET', url });
       throw networkError;
@@ -1061,7 +1066,12 @@ export class WhoopClient {
       throw httpError;
     }
 
-    return response.json() as Promise<T>;
+    try {
+      return (await response.json()) as T;
+    } catch (error) {
+      throwIfCancelled();
+      throw error;
+    }
   }
 
   /**

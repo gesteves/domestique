@@ -1,8 +1,11 @@
+import { runDetached } from './cancellation.js';
+
 /**
  * Wrap an async fetcher with a cache plus single-flight.
  *
  * - First caller triggers the fetch.
- * - Concurrent callers share the in-flight promise (no thundering herd).
+ * - Concurrent callers share the in-flight promise (no thundering herd), so
+ *   it runs to the end even if the call that started it is cancelled.
  * - Once resolved, subsequent calls return the cached value until `ttlMs`
  *   elapses (or forever when `ttlMs` is omitted); the next call after expiry
  *   refetches.
@@ -20,7 +23,7 @@ export function memoize<T>(fetcher: () => Promise<T>, ttlMs?: number): () => Pro
   return async () => {
     if (cached && Date.now() < cached.expiresAt) return cached.value;
     if (inFlight) return inFlight;
-    inFlight = fetcher()
+    inFlight = runDetached(fetcher)
       .then((value) => {
         cached = { value, expiresAt: ttlMs === undefined ? Infinity : Date.now() + ttlMs };
         return value;

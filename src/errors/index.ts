@@ -571,6 +571,15 @@ export class UnknownOutcomeError extends ApiError {
   }
 }
 
+/** Thrown to stop a tool call whose client has gone. Nobody reads it, and it isn't reported. */
+export class RequestCancelledError extends ApiError {
+  public override readonly name = 'RequestCancelledError';
+
+  constructor() {
+    super('The client cancelled the request.', 'network', false, { operation: 'tool call' }, 'tool');
+  }
+}
+
 /** Error for a result too long for clients to take in; says how to ask for less. */
 export class ResultTooLargeError extends ApiError {
   public override readonly name = 'ResultTooLargeError';

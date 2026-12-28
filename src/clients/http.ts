@@ -1,4 +1,5 @@
 import { ApiError, type ErrorContext } from '../errors/index.js';
+import { beginWrite, cancelSignal, throwIfCancelled } from '../utils/cancellation.js';
 import { logApiError, logDebug } from '../utils/logger.js';
 
 /**
@@ -194,15 +195,20 @@ async function performFetch(opts: HttpRequestOptions): Promise<Response> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   const retries = (method === 'GET' || method === 'HEAD') && opts.retry !== false ? MAX_RETRIES : 0;
   const logUrl = opts.logUrl ?? opts.url;
+  if (method !== 'GET' && method !== 'HEAD') beginWrite();
   for (let attempt = 0; ; attempt++) {
+    throwIfCancelled();
+    const cancel = cancelSignal();
+    const timeout = requestTimeoutSignal(timeoutMs);
     let response: Response;
     try {
       response = await fetchWithRedirectPolicy(
         opts.url,
-        { method, headers: opts.headers, body: opts.body, signal: requestTimeoutSignal(timeoutMs) },
+        { method, headers: opts.headers, body: opts.body, signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout },
         opts.redirect
       );
     } catch (error) {
+      throwIfCancelled();
       if (attempt < retries && isDroppedConnection(error)) {
         logDebug('HTTP', `Connection dropped; retrying ${method} ${logUrl}`);
         await sleep(retryWait(null, attempt)!);
@@ -233,6 +239,7 @@ async function readBody<T>(response: Response, opts: HttpRequestOptions, read: (
   try {
     return await read(response);
   } catch (error) {
+    throwIfCancelled();
     const networkError = markOutcome(opts.toNetworkError(opts.context, describeFetchError(error, opts.timeoutMs)), opts);
     logApiError(networkError, { method: opts.method ?? 'GET', url: opts.logUrl ?? opts.url });
     throw networkError;

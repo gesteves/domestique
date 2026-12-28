@@ -21,6 +21,7 @@ import { ApiError, ToolInputError } from '../errors/index.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
+import { cancelSignal, throwIfCancelled } from './cancellation.js';
 import { getWorkoutModel } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
 import { logApiCall, logError } from './logger.js';
@@ -187,8 +188,9 @@ async function askClaude<T extends z.ZodType>(
       messages: [{ role: 'user', content }],
       output_config: { effort: 'medium', format },
     },
-    { timeout: ANTHROPIC_TIMEOUT_MS, maxRetries: 1 }
+    { timeout: ANTHROPIC_TIMEOUT_MS, maxRetries: 1, signal: cancelSignal() }
   ).catch((error: unknown) => {
+    throwIfCancelled();
     // The conversion comes before anything is written to the calendar.
     logError('Anthropic', `${label} failed`, error);
     throw new ApiError(
