@@ -50,6 +50,7 @@ Tool responses use **unit-in-value** strings.
 ## outputSchema
 
 - Clients check results against the schema they fetched when they connected, so a deploy can break open sessions. Adding a field is safe as long as every object is open (`z.looseObject`, or `.passthrough()`; a test checks); a required field that goes away isn't, so make it `.optional()` in an earlier release than the one that drops it.
+- Claude Code doesn't show output schemas to the model, only checks results against them. Anything the model needs to read a result right (a sparse field, an unusual scale) also goes in the tool's description or the value itself.
 - Every tool needs an `outputSchema` (in `src/schemas/index.ts`). Handlers return a JSON object: wrap arrays at the registration site, e.g. `{ strain: await this.currentTools.getStrainHistory(args) }`. Field descriptions live in `.describe()` and ship via `tools/list`.
 - `buildToolResponse` strips every `null` before validation, so a nullable output field must be `.nullable().optional()` (or `.optional()`), never `.nullable()` alone. `tests/tools/output-schema-conformance.test.ts` enforces this.
 - No underscore-prefixed property names: MCP Inspector strips `_*` as protocol-private, then flags the value as an unexpected property. `_meta` is only for genuine out-of-band metadata.
