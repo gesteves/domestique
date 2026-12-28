@@ -46,8 +46,8 @@ export interface CreateCoachNoteInput {
 
 export interface GetCoachNotesInput {
   type?: CoachNoteType;
-  start_date?: string;
-  end_date?: string;
+  oldest?: string;
+  newest?: string;
   query?: string;
   limit?: number;
 }
@@ -214,19 +214,19 @@ export class CoachTools {
     const coachId = await this.coachId("the coach's notes couldn't be told from the athlete's");
     const timezone = await this.athlete.getAthleteTimezone();
     const today = getTodayInTimezone(timezone);
-    const start = input.start_date
-      ? parseDateStringInTimezone(input.start_date, timezone, 'start_date', { preferPast: true })
+    const start = input.oldest
+      ? parseDateStringInTimezone(input.oldest, timezone, 'oldest', { preferPast: true })
       : undefined;
-    const end = input.end_date
-      ? parseDateStringInTimezone(input.end_date, timezone, 'end_date')
+    const end = input.newest
+      ? parseDateStringInTimezone(input.newest, timezone, 'newest')
       : addDaysToYMD(today, DEFAULT_LOOKAHEAD_DAYS);
     // With only an end, the default start keeps its distance from it.
     const startDate = start ?? addDaysToYMD(end < today ? end : today, -DEFAULT_LOOKBACK_DAYS);
     const endDate = end;
     if (differenceInCalendarDays(parseISO(endDate), parseISO(startDate)) < 0) {
-      throw new ToolInputError(`start_date (${startDate}) must be on or before end_date (${endDate}).`);
+      throw new ToolInputError(`oldest (${startDate}) must be on or before newest (${endDate}).`);
     }
-    assertRangeWithin(startDate, endDate, RANGE_LIMITS.totals, input.start_date);
+    assertRangeWithin(startDate, endDate, RANGE_LIMITS.totals, input.oldest);
 
     const query = input.query?.trim().toLowerCase();
     const matches = (await this.athlete.getNotesBy(coachId, startDate, endDate))

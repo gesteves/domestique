@@ -27,7 +27,6 @@ export const GetActivityHistoryParams = z.object({
   oldest: DateParamSchema.describe('Start date for the query'),
   newest: DateParamSchema.optional().describe('End date (defaults to yesterday). Cannot be today.'),
   sport: SportFilterSchema,
-  type: ActivityTypeFilterSchema,
   include_comments: z.boolean().optional().describe("Also return each activity's comments"),
   include_details: z.boolean().optional().describe('Also return zone times, links and the less common metrics'),
 });

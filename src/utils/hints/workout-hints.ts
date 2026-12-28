@@ -11,7 +11,6 @@ import type {
   TodaysWorkouts,
   DailySummary,
   DataStatus,
-  WorkoutWithWhoop,
 } from '../../types/index.js';
 
 /** Response type for upcoming activities (subset used by hints) */
@@ -87,29 +86,6 @@ export const dailySummaryWorkoutDetailHint: HintGenerator<DailySummary> = (data)
 export const dailySummaryHints: HintGenerator<DailySummary>[] = [
   todaysSyncHint,
   dailySummaryWorkoutDetailHint,
-];
-
-/** Response type for activity history */
-interface ActivityHistoryResponse {
-  workouts: WorkoutWithWhoop[];
-}
-
-/**
- * Hint for drilling into activity history details.
- * Guides LLM on which tools to call for deeper workout analysis.
- */
-export const activityHistoryHint: HintGenerator<ActivityHistoryResponse | WorkoutWithWhoop[]> = (data) => {
-  const workouts = Array.isArray(data) ? data : data.workouts;
-  if (workouts.length === 0) return undefined;
-
-  return `For intervals, notes, and weather on any of these workouts, call get_workout_details with its id.`;
-};
-
-/**
- * Combined hint generators for activity history.
- */
-export const activityHistoryHints: HintGenerator<ActivityHistoryResponse | WorkoutWithWhoop[]>[] = [
-  activityHistoryHint,
 ];
 
 /**

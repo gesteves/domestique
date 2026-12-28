@@ -228,6 +228,22 @@ describe('ToolRegistry', () => {
       expect(mockServer.registerTool).toHaveBeenCalledTimes(31);
     });
 
+    it('leaves every object in an output schema open to new fields', () => {
+      // A client checks results against the schema it fetched when it
+      // connected, so a closed object turns the next added field into an error.
+      const closed: string[] = [];
+      const walk = (node: unknown, path: string) => {
+        if (!node || typeof node !== 'object') return;
+        const { type, additionalProperties } = node as Record<string, unknown>;
+        if (type === 'object' && additionalProperties === false) closed.push(path);
+        for (const [key, value] of Object.entries(node)) walk(value, `${path}/${key}`);
+      };
+      new ToolRegistry({ ...fullConfig, coach: { apiKey: 'coach-key' }, googleWeather: { apiKey: 'k' }, settings: {} as any }).registerTools({
+        registerTool: vi.fn((name: string, config: { outputSchema: z.ZodType }) => walk(z.toJSONSchema(config.outputSchema, { io: 'output' }), name)),
+      } as any);
+      expect(closed).toEqual([]);
+    });
+
     it('skips Whoop-dependent tools when Whoop is not configured', () => {
       const registryNoWhoop = new ToolRegistry({ ...fullConfig, whoop: null });
       const names = collectRegisteredTools(registryNoWhoop);

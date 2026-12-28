@@ -341,9 +341,9 @@ describe('CoachTools', () => {
 
     it('filters by text and by dates, finding a week note from midweek', async () => {
       expect((await tools.getCoachNotes({ query: 'KNEE' })).notes.map((n) => n.title)).toEqual(['Week 1']);
-      expect((await tools.getCoachNotes({ start_date: '2026-12-23', end_date: '2026-12-23' })).notes.map((n) => n.title)).toEqual(['Build']);
-      expect((await tools.getCoachNotes({ end_date: '2026-12-15' })).notes.map((n) => n.title)).toEqual(['Week 1']);
-      await expect(tools.getCoachNotes({ start_date: '2026-12-20', end_date: '2026-12-01' })).rejects.toThrow('on or before');
+      expect((await tools.getCoachNotes({ oldest: '2026-12-23', newest: '2026-12-23' })).notes.map((n) => n.title)).toEqual(['Build']);
+      expect((await tools.getCoachNotes({ newest: '2026-12-15' })).notes.map((n) => n.title)).toEqual(['Week 1']);
+      await expect(tools.getCoachNotes({ oldest: '2026-12-20', newest: '2026-12-01' })).rejects.toThrow('on or before');
     });
 
     it("lists a coach's note without one of our IDs, with no type", async () => {
