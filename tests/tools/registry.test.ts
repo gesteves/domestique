@@ -200,7 +200,7 @@ describe('ToolRegistry', () => {
       expect(registeredTools).toContain('create_workout');
       expect(registeredTools).toContain('update_workout');
       expect(registeredTools).toContain('delete_workout');
-      expect(registeredTools).toContain('sync_trainerroad_runs');
+      expect(registeredTools).toContain('compare_trainerroad_runs');
       expect(registeredTools).toContain('set_workout_intervals');
       expect(registeredTools).toContain('update_activity');
       expect(registeredTools).toContain('add_activity_comment');
@@ -261,19 +261,25 @@ describe('ToolRegistry', () => {
       const registryNoTr = new ToolRegistry({ ...fullConfig, trainerroad: null });
       const names = collectRegisteredTools(registryNoTr);
 
-      expect(names).not.toContain('sync_trainerroad_runs');
+      expect(names).not.toContain('compare_trainerroad_runs');
       // Planning tools that only need Intervals stay registered
       expect(names).toContain('get_upcoming_activities');
       expect(names).toContain('create_workout');
       expect(names.length).toBe(30);
     });
 
+    it('compares TrainerRoad runs without changing anything', () => {
+      const annotations = new Map<string, unknown>();
+      registry.registerTools({ registerTool: vi.fn((name: string, config: { annotations: unknown }) => annotations.set(name, config.annotations)) } as any);
+      expect(annotations.get('compare_trainerroad_runs')).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    });
+
     it("doesn't offer to sync TrainerRoad runs when TrainerRoad doesn't plan them", () => {
       const names = (sports: ('cycling' | 'running')[]) =>
         collectRegisteredTools(new ToolRegistry({ ...fullConfig, trainerroad: { calendarUrl: 'https://test.com', sports } }));
 
-      expect(names(['cycling'])).not.toContain('sync_trainerroad_runs');
-      expect(names(['cycling', 'running'])).toContain('sync_trainerroad_runs');
+      expect(names(['cycling'])).not.toContain('compare_trainerroad_runs');
+      expect(names(['cycling', 'running'])).toContain('compare_trainerroad_runs');
     });
 
     it('registers only Intervals-only tools when all optional clients are missing', () => {
@@ -286,7 +292,7 @@ describe('ToolRegistry', () => {
 
       expect(names).not.toContain('get_strain_history');
       expect(names).not.toContain('get_recovery_trends');
-      expect(names).not.toContain('sync_trainerroad_runs');
+      expect(names).not.toContain('compare_trainerroad_runs');
       // 29 - 3 skipped (Whoop x2, TR x1) = 26
       expect(names.length).toBe(28);
     });

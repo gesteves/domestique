@@ -269,7 +269,7 @@ describe('Tool Response Wrapper', () => {
       // Workout management tools
       expect(registeredHandlers.has('create_workout')).toBe(true);
       expect(registeredHandlers.has('delete_workout')).toBe(true);
-      expect(registeredHandlers.has('sync_trainerroad_runs')).toBe(true);
+      expect(registeredHandlers.has('compare_trainerroad_runs')).toBe(true);
       // Calendar event tools (replaced the annotation tools)
       expect(registeredHandlers.has('create_calendar_event')).toBe(true);
       expect(registeredHandlers.has('update_calendar_event')).toBe(true);

@@ -302,7 +302,7 @@ export class SettingsTools {
     await this.config.trainerRoad.save(parsed);
     return {
       saved: true,
-      message: 'TrainerRoad calendar saved. Its workouts show up from the next tool call; TrainerRoad-only tools like sync_trainerroad_runs appear once the app reloads its tools.',
+      message: 'TrainerRoad calendar saved. Its workouts show up from the next tool call; TrainerRoad-only tools like compare_trainerroad_runs appear once the app reloads its tools.',
     };
   }
 
