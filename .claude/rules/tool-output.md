@@ -35,6 +35,7 @@ Tool, field and hint text says what a tool does, not how the model should behave
 
 - Throw `ToolInputError` or another `ApiError` for anything the model should read. The message of any other error is only logged.
 - A write that timed out or got a 5xx may have gone through (`outcomeUnknown`, set in `src/clients/http.ts`). For a tool without `idempotentHint` the wrapper turns that into "may or may not have been saved" with `can_retry: false`, so give such a tool a `checkWith` that says where to look, and set `idempotentHint` only when a repeat changes nothing more.
+- When the client disconnects, a tool's outbound requests stop (`src/utils/cancellation.ts`): a read-only tool's at any time, another tool's only before its first write. `src/clients/http.ts` handles it; a client that calls `fetch` itself has to use `cancelSignal` and `throwIfCancelled`. Never for a token refresh.
 
 ## Units
 

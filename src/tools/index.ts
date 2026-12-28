@@ -107,6 +107,7 @@ const NOTE_AUTHOR_NOTE =
 const SCHEDULED_ORDERING_NOTE =
   'Workouts scheduled for the same day are not necessarily in the order the athlete will do them.';
 import { HistoricalTools } from './historical.js';
+import { runCancellable } from '../utils/cancellation.js';
 import { buildInstructions } from './instructions.js';
 import { DEFAULT_SEARCH_RESULTS, type GetActivityStreamsInput, type GetWorkoutDetailsInput, type SearchActivitiesInput } from './types.js';
 import { STREAM_CHANNELS, DEFAULT_STREAM_POINTS, MAX_STREAM_POINTS } from '../utils/streams.js';
@@ -138,8 +139,8 @@ import {
   powerCurveProgressHint,
   paceCurveProgressHint,
 } from '../utils/hints/index.js';
-import { ApiError, DateParseError, OutputMismatchError, ResultTooLargeError, UnknownOutcomeError } from '../errors/index.js';
-import { logError, logUnexpectedError, logToolCall, logWarn } from '../utils/logger.js';
+import { ApiError, DateParseError, OutputMismatchError, RequestCancelledError, ResultTooLargeError, UnknownOutcomeError } from '../errors/index.js';
+import { logDebug, logError, logUnexpectedError, logToolCall, logWarn } from '../utils/logger.js';
 
 interface ResponseOptions<TResult = unknown> {
   /** Optional hint generators to provide actionable next steps. */
@@ -152,6 +153,11 @@ interface ResponseOptions<TResult = unknown> {
   narrowWith?: string;
   /** Where to look when it's unknown if a change was saved, for a tool that isn't idempotent. */
   checkWith?: string;
+}
+
+/** The part of the SDK's per-call context the wrapper uses. */
+interface ToolCallContext {
+  mcpReq?: { signal?: AbortSignal };
 }
 
 /**
@@ -280,8 +286,8 @@ function withToolResponse<TArgs, TResult>(
   options: ResponseOptions<TResult>,
   getTimezone?: () => Promise<string>,
   getUnitPreferences?: () => Promise<UnitPreferences>
-): (args: TArgs) => Promise<ToolResponse | ErrorResponse> {
-  return async (args: TArgs) => {
+): (args: TArgs, ctx?: ToolCallContext) => Promise<ToolResponse | ErrorResponse> {
+  return (args, ctx) => runCancellable(ctx?.mcpReq?.signal, options.annotations?.readOnlyHint === true, async () => {
     logToolCall(toolName);
     let prefs: UnitPreferences = METRIC_DEFAULTS;
     if (getUnitPreferences) {
@@ -319,10 +325,11 @@ function withToolResponse<TArgs, TResult>(
         }
         return response;
       } catch (error) {
+        if (error instanceof RequestCancelledError) logDebug('Tool', `${toolName} stopped: the client is gone`);
         return buildErrorResponse(error, toolName, args, options);
       }
     });
-  };
+  });
 }
 
 export interface ToolsConfig {
