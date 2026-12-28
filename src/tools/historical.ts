@@ -335,9 +335,7 @@ export class HistoricalTools {
    * Returns completed workouts plus calendar annotations (sickness, injury, holiday, note)
    * overlapping the queried range, so volume changes can be interpreted.
    *
-   * History is workouts-only — past races are not surfaced. The optional `type` filter
-   * is accepted for API symmetry with the today's/upcoming activity tools; when set to
-   * `'races'` workouts are zeroed out (annotations are still returned).
+   * History is workouts-only — past races are not surfaced.
    */
   async getActivityHistory(
     params: GetActivityHistoryInput
@@ -399,12 +397,9 @@ export class HistoricalTools {
       ...trainerroadAnnotations,
       ...trainerroadPhaseStarts,
     ]);
-    const workouts = params.type === 'races'
-      ? []
-      : sortChronologically(
-          await enrichCompletedWorkouts(rawWorkouts, { whoop: this.whoop, garmin: this.garmin }, startDate, endDate)
-        )
-          .map((workout) => toListedWorkout(workout, params.include_details));
+    const workouts = sortChronologically(
+      await enrichCompletedWorkouts(rawWorkouts, { whoop: this.whoop, garmin: this.garmin }, startDate, endDate)
+    ).map((workout) => toListedWorkout(workout, params.include_details));
     return {
       period: buildPeriod(startDate, endDate),
       workouts: params.include_comments ? await this.withComments(workouts) : workouts,

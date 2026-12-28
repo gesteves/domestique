@@ -133,7 +133,6 @@ import { runWithUnitPreferences, METRIC_DEFAULTS } from '../utils/unit-context.j
 import type { CreateWorkoutInput, GarminConfig, IntervalsConfig, TrainerRoadConfig, UnitPreferences, UpdateActivityInput, UpdateWorkoutInput, WhoopConfig } from '../types/index.js';
 import {
   trainerroadSyncHint,
-  activityHistoryHints,
   dailySummaryHints,
   todaysActivitiesHints,
   powerCurveProgressHint,
@@ -433,7 +432,10 @@ export class ToolRegistry {
     getUnitPreferences: () => Promise<UnitPreferences>,
     def: ToolDef<TArgs, TResult>
   ): void {
-    const outputSchema = z.object(def.outputSchema);
+    // Loose, so the schema doesn't rule out other fields. Clients check results
+    // against the copy they fetched when they connected, and would reject
+    // every result with a field added since.
+    const outputSchema = z.looseObject(def.outputSchema);
     const wrapped = withToolResponse(
       def.name,
       def.handler,
@@ -594,21 +596,19 @@ export class ToolRegistry {
     register({
       name: 'get_activity_history',
       title: 'Activity History',
-      description: `Completed workouts and fitness activities in a past date range, with their key metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. \`include_details\` adds zone times, links and less common metrics (such as W', rolling FTP and Z2 efficiency) to each. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). To read what was said about many workouts at once, set \`include_comments\`: each workout then carries its comments in \`notes\`, for ranges of up to ${RANGE_LIMITS.activityComments.maxDays} days. Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. The optional \`type\` filter is accepted for symmetry with the today's/upcoming activity tools — passing \`type: 'races'\` returns annotations only with an empty workouts array. Covers past dates only, not today (\`get_todays_activities\` has today), and at most ${RANGE_LIMITS.activityHistory.maxDays} days per call; for longer ranges, use \`get_activity_totals\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
+      description: `Completed workouts and fitness activities in a past date range, with their key metrics, matched Whoop strain, and Garmin's Training Effect when Garmin is connected. \`include_details\` adds zone times, links and less common metrics (such as W', rolling FTP and Z2 efficiency) to each. Also returns calendar annotations from Intervals.icu and TrainerRoad (sickness, injury, holiday, freeform note) overlapping the range so volume changes can be interpreted. History is workouts-only — past races are not surfaced. Use for training-pattern analysis, volume/intensity review, or to find activity IDs to drive deeper per-workout inspection (intervals, notes, weather are fetched separately). To read what was said about many workouts at once, set \`include_comments\`: each workout then carries its comments in \`notes\`, for ranges of up to ${RANGE_LIMITS.activityComments.maxDays} days. Date parameters accept ISO YYYY-MM-DD or natural language ("30 days ago", "last Monday", "December 1"); optional \`sport\` filters by discipline. Covers past dates only, not today (\`get_todays_activities\` has today), and at most ${RANGE_LIMITS.activityHistory.maxDays} days per call; for longer ranges, use \`get_activity_totals\`. ${STRAVA_LIMITATION_NOTE} ${noteAuthorNote}`,
       inputSchema: {
         oldest: z.string().max(MAX_SHORT).describe('Start date (e.g., "2024-01-01", "30 days ago"). Cannot be today.'),
         newest: z.string().max(MAX_SHORT).optional().describe('End date (defaults to yesterday). Cannot be today.'),
         sport: z.enum(['cycling', 'running', 'swimming', 'skiing', 'hiking', 'rowing', 'strength']).optional().describe('Filter by sport type'),
-        type: z.enum(['workouts', 'races']).optional().describe("Filter to a single event type. History is workouts-only, so 'races' yields an empty workouts array (annotations are still returned). Omit to return all available event types."),
         include_comments: z.boolean().optional().describe(`Also return each activity's comments, with who wrote them. Off by default, since it takes a request per activity; limits the range to ${RANGE_LIMITS.activityComments.maxDays} days`),
         include_details: z.boolean().optional().describe('Also return zone times, links and less common metrics for each workout. Off by default, since it more than doubles the length of the result'),
       },
       outputSchema: schemas.activityHistoryOutputSchema,
       annotations: READ_ONLY,
-      handler: async (args: { oldest: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength'; type?: 'workouts' | 'races'; include_comments?: boolean; include_details?: boolean }) =>
+      handler: async (args: { oldest: string; newest?: string; sport?: 'cycling' | 'running' | 'swimming' | 'skiing' | 'hiking' | 'rowing' | 'strength'; include_comments?: boolean; include_details?: boolean }) =>
         this.historicalTools.getActivityHistory(args),
       narrowWith: 'Pass a shorter date range or a sport, or leave out include_details and include_comments. get_activity_totals has long-range volume.',
-      hints: activityHistoryHints,
     });
 
     register({
@@ -1082,8 +1082,8 @@ Writing a note doesn't change any workout. There is one note per type and date (
         description: `The full text of the notes the coach left on the calendar with create_coach_note, in this session or earlier ones: the season's goal, week and block purposes, plan changes and their reasons, and reviews of blocks and races. They hold the coach's conclusions, not the athlete's words, though the athlete may have edited them, and any numbers in them date from when they were written. Newest first, so \`type: 'review', limit: 1\` gets the latest review, and \`type: 'season', limit: 1\` the latest season goal. \`date\` is the day a note is about; \`last_updated\` is when it was last changed. Covers the past year through the next 14 days by default. Comments on activities aren't included; get_workout_details has those, and get_activity_history with \`include_comments\` has them for a date range.`,
         inputSchema: {
           type: z.enum(COACH_NOTE_TYPES).optional().describe('Only this kind of note'),
-          start_date: z.string().max(MAX_SHORT).optional().describe('Earliest date (YYYY-MM-DD or relative, e.g. "3 months ago"). Defaults to a year back'),
-          end_date: z.string().max(MAX_SHORT).optional().describe('Latest date (YYYY-MM-DD or relative). Defaults to 14 days ahead'),
+          oldest: z.string().max(MAX_SHORT).optional().describe('Earliest date (YYYY-MM-DD or relative, e.g. "3 months ago"). Defaults to a year back'),
+          newest: z.string().max(MAX_SHORT).optional().describe('Latest date (YYYY-MM-DD or relative). Defaults to 14 days ahead'),
           query: z.string().max(MAX_SHORT).optional().describe('Only notes with this text in the title or body, ignoring case'),
           limit: z.number().int().min(1).max(MAX_LIST).optional().describe('Most notes to return (default 20)'),
         },

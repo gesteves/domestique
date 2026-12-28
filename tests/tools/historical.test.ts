@@ -423,38 +423,6 @@ describe('HistoricalTools', () => {
         tools.getActivityHistory({ oldest: '2024-12-01', newest: 'today' })
       ).rejects.toThrow(/get_todays_summary/);
     });
-
-    it('should zero out workouts when type is "races" but still return annotations', async () => {
-      const mockTrainerRoadClient = new TrainerRoadClient({ calendarUrl: 'https://test.com' });
-      vi.mocked(mockTrainerRoadClient.getAnnotations).mockResolvedValue([]);
-      vi.mocked(mockTrainerRoadClient.getTrainingPhaseStarts).mockResolvedValue([]);
-      vi.mocked(mockIntervalsClient.getAnnotations).mockResolvedValue([
-        {
-          id: 'icu-1',
-          category: 'Sick',
-          name: 'Cold',
-          start_date: '2024-12-10',
-        },
-      ]);
-      vi.mocked(mockIntervalsClient.getActivities).mockResolvedValue(mockWorkouts);
-      vi.mocked(mockWhoopClient.getWorkouts).mockResolvedValue(mockWhoopActivities);
-
-      const toolsWithTr = new HistoricalTools(
-        mockIntervalsClient,
-        mockWhoopClient,
-        mockTrainerRoadClient
-      );
-
-      const result = await toolsWithTr.getActivityHistory({
-        oldest: '2024-12-01',
-        newest: '2024-12-14',
-        type: 'races',
-      });
-
-      expect(result.workouts).toEqual([]);
-      expect(result.annotations).toHaveLength(1);
-      expect(result.annotations[0].id).toBe('icu-1');
-    });
   });
 
   describe('getRecoveryTrends', () => {

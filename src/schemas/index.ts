@@ -118,7 +118,7 @@ const WorkoutIntervalZ = z.object({
   average_speed: z.string().optional().describe('Average speed during this interval'),
   average_pace: z.string().optional().describe('Average pace during this interval (running, walking, hiking, swimming)'),
   by_third: z
-    .object({
+    .looseObject({
       power: z.array(z.string()).optional(),
       heart_rate: z.array(z.string()).optional(),
       cadence: z.array(z.string()).optional(),
@@ -234,19 +234,19 @@ const GarminMatchedDataZ = z.object({
 // it with the fields that need extra per-activity calls (intervals, weather)
 // and is returned by get_workout_details and get_todays_activities.
 
-const LeftRightZ = z.object({
+const LeftRightZ = z.looseObject({
   left: z.string().optional().describe('Left side'),
   right: z.string().optional().describe('Right side'),
 });
 
-const RunningDynamicsZ = z.object({
+const RunningDynamicsZ = z.looseObject({
   ground_contact_time: z.string().optional().describe('Average time each foot spends on the ground per step'),
   ground_contact_balance: LeftRightZ.optional().describe("Each foot's share of ground contact time; 50/50 is even"),
   vertical_oscillation: z.string().optional().describe('Average bounce: how far the torso rises and falls each step'),
   vertical_ratio: z.string().optional().describe('Vertical oscillation as a share of step length; lower is more efficient'),
 });
 
-const PedalingMetricsZ = z.object({
+const PedalingMetricsZ = z.looseObject({
   balance: LeftRightZ.optional().describe("Each leg's share of power; 50/50 is even"),
   torque_effectiveness: LeftRightZ.optional().describe('Share of each pedal stroke that drives the pedal forward rather than resisting it; higher is better'),
   pedal_smoothness: LeftRightZ.optional().describe('Average power over peak power within each pedal stroke; higher means a more even stroke'),
@@ -522,7 +522,7 @@ const StrainDataZ = z.object({
 // Fitness / training load
 // ============================================
 
-const EstimatedFtpZ = z.object({
+const EstimatedFtpZ = z.looseObject({
   sport: z.string().describe('Sport the estimate is for (cycling, running, or the Intervals.icu activity type)'),
   eftp: z.string().describe('FTP estimated by Intervals.icu from recent efforts in this sport'),
 });
@@ -563,7 +563,7 @@ const TrainingLoadProjectionZ = z.object({
   planned_workouts: z.number().describe('Planned workouts in the projected days'),
   planned_load: z.number().describe('Total planned load in the projected days'),
   workouts_without_load: z.number().describe('Planned workouts with no expected load, which the projection counts as zero'),
-  planned_load_ends: z.array(z.object({
+  planned_load_ends: z.array(z.looseObject({
     sport: z.string().describe('Sport'),
     date: z.string().describe('Last projected day with planned load in this sport'),
   })).describe("Where each sport's plan runs out within the projected days. After that date the sport adds no load, so a falling CTL can mean that it isn't planned yet, not that fitness will drop. A sport that isn't listed has no planned load at all"),
@@ -1479,7 +1479,7 @@ export const todaysActivitiesOutputSchema = {
 // Workout management responses
 // ============================================
 
-const PlannedWorkoutSummarySchema = z.object({
+const PlannedWorkoutSummarySchema = z.looseObject({
   duration: z.string().optional().describe('Planned duration'),
   distance: z.string().optional().describe('Planned distance. For swims, the total of every set and round, in the unit of the pool'),
   load: z.number().optional().describe('Planned training load'),
@@ -1611,7 +1611,7 @@ export const createCoachNoteOutputSchema = {
 } as const;
 
 export const getCoachNotesOutputSchema = {
-  notes: z.array(z.object(CoachNoteFields)).describe("The coach's notes, newest first"),
+  notes: z.array(z.looseObject(CoachNoteFields)).describe("The coach's notes, newest first"),
   total_matches: z.number().describe('How many notes matched, including any past the limit'),
 } as const;
 
@@ -1648,7 +1648,7 @@ const routineSummarySchema = z.object({
   ),
   sports: z.array(z.string()).optional().describe('For activity_uploaded: the Intervals.icu activity types it runs for'),
   wait_for_whoop: z.boolean().optional().describe('For activity_uploaded: whether it waits for Whoop to score the workout (up to an hour) before running'),
-  quiet_hours: z.object({
+  quiet_hours: z.looseObject({
     start: z.string().describe('When quiet hours start, as 24-hour HH:mm'),
     end: z.string().describe('When they end, as 24-hour HH:mm; before start means overnight'),
   }).optional().describe("Times, in the athlete's Intervals.icu timezone, when its trigger doesn't start it; absent when it has none"),
