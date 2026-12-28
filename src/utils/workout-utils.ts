@@ -315,6 +315,47 @@ export function withZoneTimesOnly<T extends Pick<NormalizedWorkout, 'hr_zones' |
   };
 }
 
+/**
+ * What a list of workouts leaves out unless it's asked for: zone times, links,
+ * and figures that matter when looking into one workout. All of it comes back
+ * with get_workout_details.
+ */
+const DETAIL_ONLY_FIELDS = [
+  'end_time',
+  'hr_zones', 'power_zones', 'pace_zones', 'heat_zones', 'sweet_spot_time',
+  'garmin_connect_url', 'zwift_url', 'strava_url',
+  'trimp', 'session_rpe', 'icu_strain_score', 'power_load', 'hr_load', 'pace_load',
+  'activity_eftp', 'activity_cp', 'w_prime', 'pmax', 'rolling_ftp', 'rolling_ftp_delta', 'lthr',
+  'polarization_index', 'work_above_ftp', 'max_wbal_depletion',
+  'power_hr_z2', 'power_hr_z2_time', 'cadence_z2',
+  'max_speed', 'max_cadence', 'coasting_time', 'coasting_percentage',
+  'elevation_loss', 'average_altitude', 'min_altitude', 'max_altitude',
+  'carbs_used', 'weight', 'resting_hr',
+] as const satisfies ReadonlyArray<keyof NormalizedWorkout>;
+
+/**
+ * A workout as get_activity_history and search_activities list it. A long
+ * list in full is more than clients take in, so without `details` it keeps
+ * what tells workouts apart and compares them.
+ */
+export function toListedWorkout<T extends NormalizedWorkout & Partial<Pick<WorkoutWithWhoop, 'whoop' | 'garmin'>>>(
+  workout: T,
+  details = false
+): T {
+  if (details) return withZoneTimesOnly(workout);
+  const listed: T = { ...workout };
+  for (const field of DETAIL_ONLY_FIELDS) delete listed[field];
+  if (workout.whoop) listed.whoop = { strain_score: workout.whoop.strain_score };
+  if (workout.garmin) {
+    const effect = workout.garmin.training_effect;
+    listed.garmin = {
+      activity_id: workout.garmin.activity_id,
+      ...(effect ? { training_effect: { aerobic: effect.aerobic, anaerobic: effect.anaerobic, label: effect.label } } : {}),
+    };
+  }
+  return listed;
+}
+
 // ============================================
 // Sport Type Normalization
 // ============================================

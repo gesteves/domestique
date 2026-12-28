@@ -41,6 +41,13 @@ export type ErrorSource = 'tool' | 'intervals' | 'whoop' | 'routine' | 'trainerr
 export class ApiError extends Error {
   public override readonly name: string = 'ApiError';
 
+  /**
+   * True when a write was sent but nothing says whether it went through (a
+   * timeout, a dropped connection, a server error). Set by `clients/http.ts`.
+   * Repeating such a write can duplicate it, whatever `isRetryable` says.
+   */
+  public outcomeUnknown = false;
+
   constructor(
     message: string,
     public readonly category: ErrorCategory,
@@ -534,6 +541,57 @@ export class TrainerRoadApiError extends ApiError {
 /** Whether an API refused the credentials: trying again won't help. */
 export function isAuthError(error: unknown): boolean {
   return error instanceof ApiError && (error.category === 'authentication' || error.category === 'authorization');
+}
+
+/**
+ * Error for a change that may or may not have been saved, from a tool that
+ * makes a second one when it's called again.
+ */
+export class UnknownOutcomeError extends ApiError {
+  public override readonly name = 'UnknownOutcomeError';
+
+  constructor(private readonly toolName: string, private readonly checkWith: string | undefined, cause: unknown) {
+    const { category, source, statusCode } =
+      cause instanceof ApiError ? cause : { category: 'internal' as const, source: 'tool' as const, statusCode: undefined };
+    const reason =
+      category === 'network'
+        ? 'The connection failed before the answer came back'
+        : statusCode !== undefined
+          ? `The service answered with an error (${statusCode})`
+          : 'Something unexpected went wrong';
+    super(`${reason}, so the change may or may not have been saved.`, category, false, { operation: toolName }, source, statusCode);
+  }
+
+  override getWhatHappened(): string {
+    return `${this.toolName} sent the change, or was about to, but couldn't confirm it.`;
+  }
+
+  override getHowToFix(): string {
+    return `Calling ${this.toolName} again could repeat the change.${this.checkWith ? ` ${this.checkWith}` : ''}`;
+  }
+}
+
+/** Error for a result too long for clients to take in; says how to ask for less. */
+export class ResultTooLargeError extends ApiError {
+  public override readonly name = 'ResultTooLargeError';
+
+  constructor(toolName: string, characters: number, maxCharacters: number, private readonly narrowWith: string) {
+    super(
+      `The result has ${characters.toLocaleString('en-US')} characters, over the ${maxCharacters.toLocaleString('en-US')} a client can take in, so it was left out.`,
+      'validation',
+      false,
+      { operation: toolName },
+      'tool'
+    );
+  }
+
+  override getWhatHappened(): string {
+    return 'The request matched more data than fits in one result.';
+  }
+
+  override getHowToFix(): string {
+    return this.narrowWith;
+  }
 }
 
 /** Error for a tool result that doesn't match the tool's output schema: a bug on our side. */

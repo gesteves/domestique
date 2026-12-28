@@ -73,9 +73,28 @@ export function projectTrainingLoad(
 }
 
 /** Monday of the ISO week containing `date` (YYYY-MM-DD). */
-function weekStart(date: string): string {
+export function weekStart(date: string): string {
   const dow = new Date(`${date}T00:00:00Z`).getUTCDay(); // 0 = Sunday
   return addDaysToYMD(date, -((dow + 6) % 7));
+}
+
+/**
+ * Daily rows with estimated FTPs only on the first day and the days they
+ * change: they stay the same for weeks, so repeating them is most of a long
+ * range's text.
+ */
+export function eftpChangesOnly(data: DailyTrainingLoad[]): DailyTrainingLoad[] {
+  let last: string | undefined;
+  return data.map((day) => {
+    if (!day.eftp) return day;
+    const current = JSON.stringify(day.eftp);
+    if (current !== last) {
+      last = current;
+      return day;
+    }
+    const { eftp: _eftp, ...rest } = day;
+    return rest;
+  });
 }
 
 /**

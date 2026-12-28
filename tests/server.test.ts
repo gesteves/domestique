@@ -35,6 +35,7 @@ vi.mock('../src/tools/index.js', () => ({
     return {
       getWhoopClient: vi.fn(() => null),
       getIntervalsClient: vi.fn(() => ({})),
+      getInstructions: () => 'Test instructions',
       registerTools: vi.fn((server: any) => {
         server.registerTool(
           'echo',
@@ -154,6 +155,8 @@ describe('Server', () => {
       expect(response.status).toBe(200);
       expect(body.result.resultType).toBe('complete');
       expect(body.result.supportedVersions).toContain(MODERN_VERSION);
+      expect(body.result.instructions).toBe('Test instructions');
+      expect(body.result).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' });
     });
 
     it('lists tools with cache hints and no session header', async () => {

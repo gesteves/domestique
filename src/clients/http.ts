@@ -163,6 +163,21 @@ function retryWait(response: Response | null, attempt: number): number | null {
   return Math.min(retryBaseMs * 2 ** attempt, MAX_RETRY_WAIT_MS);
 }
 
+/** Connection failures from before anything was sent, so a write can't have gone through. */
+const NEVER_SENT_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT']);
+
+/**
+ * Mark the error of a write that may have gone through anyway: it was sent,
+ * and what came back (nothing, half an answer, or a server error) doesn't say.
+ */
+function markOutcome<E extends ApiError>(error: E, opts: HttpRequestOptions, cause?: unknown): E {
+  const method = opts.method ?? 'GET';
+  if (method === 'GET' || method === 'HEAD') return error;
+  const code = (cause as { cause?: { code?: unknown } } | null | undefined)?.cause?.code;
+  error.outcomeUnknown = !(typeof code === 'string' && NEVER_SENT_CODES.has(code));
+  return error;
+}
+
 function isDroppedConnection(error: unknown): boolean {
   const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
   return error instanceof TypeError && typeof code === 'string' && RETRY_ERROR_CODES.has(code);
@@ -193,7 +208,7 @@ async function performFetch(opts: HttpRequestOptions): Promise<Response> {
         await sleep(retryWait(null, attempt)!);
         continue;
       }
-      const networkError = opts.toNetworkError(opts.context, describeFetchError(error, timeoutMs));
+      const networkError = markOutcome(opts.toNetworkError(opts.context, describeFetchError(error, timeoutMs)), opts, error);
       logApiError(networkError, { method, url: logUrl });
       throw networkError;
     }
@@ -218,7 +233,7 @@ async function readBody<T>(response: Response, opts: HttpRequestOptions, read: (
   try {
     return await read(response);
   } catch (error) {
-    const networkError = opts.toNetworkError(opts.context, describeFetchError(error, opts.timeoutMs));
+    const networkError = markOutcome(opts.toNetworkError(opts.context, describeFetchError(error, opts.timeoutMs)), opts);
     logApiError(networkError, { method: opts.method ?? 'GET', url: opts.logUrl ?? opts.url });
     throw networkError;
   }
@@ -239,6 +254,8 @@ async function throwIfNotOk(response: Response, opts: HttpRequestOptions): Promi
   }
 
   const httpError = opts.toHttpError(response.status, opts.context, body);
+  // A 4xx is a refusal: nothing was written.
+  if (response.status >= 500) markOutcome(httpError, opts);
   logApiError(httpError, {
     method: opts.method ?? 'GET',
     url: opts.logUrl ?? opts.url,

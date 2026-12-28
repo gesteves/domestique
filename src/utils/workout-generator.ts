@@ -17,13 +17,13 @@
  * failures also throw and are surfaced to the caller.
  */
 
-import { ToolInputError } from '../errors/index.js';
+import { ApiError, ToolInputError } from '../errors/index.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { getWorkoutModel } from './classifier-model.js';
 import { loadPrompt } from './load-prompt.js';
-import { logApiCall } from './logger.js';
+import { logApiCall, logError } from './logger.js';
 
 export type WorkoutGeneratorSport = 'cycling' | 'running' | 'swimming';
 
@@ -84,8 +84,8 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
  * Convert a plain-language `structure` description into workout syntax:
  * Intervals.icu's for cycling and running, FORM's for swimming.
  *
- * @throws Error when `ANTHROPIC_API_KEY` is not set (caller decides how to
- *         surface). Transport and parse failures also throw.
+ * @throws ToolInputError when `ANTHROPIC_API_KEY` is not set or Claude gives no
+ *         usable answer, and a retryable ApiError when Claude can't be reached.
  */
 export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promise<string> {
   const structure = input.structure.trim();
@@ -95,7 +95,7 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
 
   const anthropic = getClient();
   if (!anthropic) {
-    throw new Error(
+    throw new ToolInputError(
       'Set `ANTHROPIC_API_KEY` to enable workout-structure conversion. ' +
         '`create_workout` and `update_workout` need it to turn the `structure` field into workout syntax.'
     );
@@ -110,20 +110,20 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
   );
 
   if (message.stop_reason === 'refusal') {
-    throw new Error("Claude declined to convert this workout's structure. Rephrase the structure and try again.");
+    throw new ToolInputError("Claude declined to convert this workout's structure. Rephrase the structure and try again.");
   }
   if (message.stop_reason === 'max_tokens') {
-    throw new Error("Claude's workout conversion ran out of room before it finished. Try a shorter structure.");
+    throw new ToolInputError("Claude's workout conversion ran out of room before it finished. Try a shorter structure.");
   }
   if (message.stop_reason !== 'end_turn') {
-    throw new Error(
+    throw new ToolInputError(
       `Claude couldn't convert this workout's structure (it stopped with ${message.stop_reason}). Try again, or rephrase the structure.`
     );
   }
 
   const workoutDoc = message.output?.workout_doc.trim();
   if (!workoutDoc) {
-    throw new Error('Claude returned an empty workout_doc for the given structure.');
+    throw new ToolInputError('Claude returned an empty workout_doc for the given structure.');
   }
   return workoutDoc;
 }
@@ -132,7 +132,7 @@ export async function generateWorkoutDoc(input: GenerateWorkoutDocInput): Promis
  * Name a workout from its `structure` (and goals, when given), following the
  * naming conventions in `src/prompts/workout-name.md`.
  *
- * @throws Error asking the caller for a name when there's no API key or Claude
+ * @throws ToolInputError asking the caller for a name when there's no API key or Claude
  *         gives no name. Transport failures also throw.
  */
 export async function generateWorkoutName(
@@ -140,7 +140,7 @@ export async function generateWorkoutName(
 ): Promise<string> {
   const anthropic = getClient();
   if (!anthropic) {
-    throw new Error('Set `ANTHROPIC_API_KEY` to have workouts named automatically, or pass a `name`.');
+    throw new ToolInputError('Set `ANTHROPIC_API_KEY` to have workouts named automatically, or pass a `name`.');
   }
 
   const goals = input.description?.trim();
@@ -154,7 +154,7 @@ export async function generateWorkoutName(
 
   const name = message.output?.name.replace(/\s+/g, ' ').trim();
   if (!name) {
-    throw new Error("Claude couldn't name this workout. Pass a `name` and try again.");
+    throw new ToolInputError("Claude couldn't name this workout. Pass a `name` and try again.");
   }
   return name;
 }
@@ -188,7 +188,17 @@ async function askClaude<T extends z.ZodType>(
       output_config: { effort: 'medium', format },
     },
     { timeout: ANTHROPIC_TIMEOUT_MS, maxRetries: 1 }
-  );
+  ).catch((error: unknown) => {
+    // The conversion comes before anything is written to the calendar.
+    logError('Anthropic', `${label} failed`, error);
+    throw new ApiError(
+      "Claude couldn't be reached to convert the workout, so nothing was saved.",
+      'service_unavailable',
+      true,
+      { operation: 'convert workout' },
+      'tool'
+    );
+  });
 
   // The last text block: an earlier one can hold unfinished JSON.
   const text = message.content.filter((block) => block.type === 'text').at(-1)?.text;

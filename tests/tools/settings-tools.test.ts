@@ -217,8 +217,11 @@ describe('routine and TrainerRoad tools', () => {
     expect(rejected.structuredContent.error).toMatchObject({ can_retry: false });
     expect(rejected.structuredContent.error.message).toContain(`${BASE}/settings/tasks/${created.id}`);
 
-    runRoutineNow.mockResolvedValue({ status: 'failed' });
+    // Refused before starting: safe to repeat. No answer: it may have started.
+    runRoutineNow.mockResolvedValue({ status: 'failed', httpStatus: 429 });
     expect((await call('run_routine', { id: created.id })).structuredContent.error).toMatchObject({ can_retry: true });
+    runRoutineNow.mockResolvedValue({ status: 'failed' });
+    expect((await call('run_routine', { id: created.id })).structuredContent.error).toMatchObject({ can_retry: false });
 
     const bad = await call('run_routine', { id: created.id, activity_id: 'not an id' });
     expect(bad.structuredContent.error.message).toContain('activity_id');

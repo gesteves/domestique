@@ -27,6 +27,12 @@ import { countTokens } from './token-counter.js';
 export const VIEW_DATA_META_KEY = 'domestique/view';
 
 /**
+ * The longest result a tool that can narrow its request returns, in
+ * characters. Claude takes about 150,000; past that a result is lost or cut.
+ */
+export const MAX_RESULT_CHARACTERS = 140_000;
+
+/**
  * A tool method attaches its view data to its result under this symbol.
  * Symbol keys are invisible to Object.entries and JSON.stringify, so the data
  * skips date formatting, null stripping and structuredContent on its way to

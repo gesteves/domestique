@@ -162,14 +162,14 @@ describe('generateWorkoutDoc', () => {
     ).rejects.toThrow(/empty workout_doc/);
   });
 
-  it('propagates transport errors', async () => {
+  it('says nothing was saved when Claude is unreachable, and that it can be retried', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-test';
     mockCreate.mockRejectedValueOnce(new Error('boom'));
     const { generateWorkoutDoc } = await loadModule();
 
     await expect(
       generateWorkoutDoc({ sport: 'cycling', structure: 'easy ride' })
-    ).rejects.toThrow('boom');
+    ).rejects.toMatchObject({ message: expect.stringContaining('nothing was saved'), isRetryable: true });
   });
 
   it('reuses the Anthropic client across calls', async () => {

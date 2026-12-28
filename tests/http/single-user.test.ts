@@ -23,6 +23,7 @@ vi.mock('../../src/tools/index.js', () => ({
     return {
       getWhoopClient: () => fakeWhoop,
       getIntervalsClient: () => ({ getActivities: vi.fn(async () => []) }),
+      getInstructions: () => 'Test instructions',
       registerTools: vi.fn(),
     };
   }),

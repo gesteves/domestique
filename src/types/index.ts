@@ -230,7 +230,7 @@ export interface ZoneTime {
  * comparable to other training load metrics like TSS.
  */
 export interface WhoopMatchedData {
-  id: string;
+  id?: string; // Left out of lists
   strain_score: number;
   average_heart_rate?: string; // e.g., "165 bpm"
   max_heart_rate?: string;
@@ -280,7 +280,7 @@ export interface GarminMatchedData {
   step_speed_loss?: string;
   /** Mechanical load on the body, as an equivalent distance */
   impact_load?: string;
-  url: string;
+  url?: string; // Left out of lists
 }
 
 // ============================================
@@ -392,7 +392,7 @@ export interface WhoopRecoveryData {
   /** Recovery level: Sufficient (≥67%), Adequate (34-66%), Low (<34%) */
   recovery_level: 'Sufficient' | 'Adequate' | 'Low';
   /** Human-readable description from Whoop */
-  recovery_level_description: string;
+  recovery_level_description?: string;
   /** Heart Rate Variability — RMSSD (e.g., "55 ms") */
   hrv_rmssd: string;
   /** Resting heart rate (e.g., "52 bpm") */
@@ -413,6 +413,22 @@ export interface WhoopRecoveryTrendEntry {
   recovery: WhoopRecoveryData;
 }
 
+/** A Monday-to-Sunday week of Whoop recovery and sleep, as averages. */
+export interface WhoopRecoveryWeek {
+  week_start: string;
+  /** Last day of the week with data */
+  end_date: string;
+  /** Days with data */
+  days: number;
+  avg_recovery: string;
+  min_recovery: string;
+  max_recovery: string;
+  avg_hrv: string;
+  avg_resting_heart_rate: string;
+  avg_sleep_duration: string;
+  avg_time_in_bed: string;
+}
+
 // Whoop strain data
 export interface StrainData {
   date: string;
@@ -420,7 +436,7 @@ export interface StrainData {
   /** Strain level: Light (0-9), Moderate (10-13), High (14-17), All out (18-21) */
   strain_level: 'Light' | 'Moderate' | 'High' | 'All out';
   /** Human-readable description from Whoop */
-  strain_level_description: string;
+  strain_level_description?: string;
   average_heart_rate?: string;
   max_heart_rate?: string;
   calories?: string; // e.g., "650 kcal"

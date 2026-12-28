@@ -85,6 +85,10 @@ describe('tool annotations', () => {
     }
   });
 
+  it("don't call set_workout_intervals idempotent, since merging can add the intervals twice", () => {
+    expect(annotations.get('set_workout_intervals')).toMatchObject({ idempotentHint: false });
+  });
+
   it('mark log_wellness destructive: it replaces ratings and custom fields', () => {
     expect(annotations.get('log_wellness')).toMatchObject({ destructiveHint: true, readOnlyHint: false });
   });

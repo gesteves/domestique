@@ -188,7 +188,7 @@ const WhoopZoneDurationsZ = z.object({
 }).passthrough();
 
 const WhoopMatchedDataZ = z.object({
-  id: z.string().describe('Whoop workout ID for the matched activity. Stable across syncs; useful for correlating Intervals.icu activities with Whoop workouts'),
+  id: z.string().optional().describe('Whoop workout ID for the matched activity. Stable across syncs; useful for correlating Intervals.icu activities with Whoop workouts'),
   strain_score: z.number().optional().describe('Whoop cardiovascular strain score for the matched workout (0-21, logarithmic). Light: 0-9, Moderate: 10-13, High: 14-17, All out: 18-21'),
   average_heart_rate: z.string().optional().describe('Average heart rate Whoop recorded during this matched workout'),
   max_heart_rate: z.string().optional().describe('Peak heart rate Whoop recorded during this matched workout'),
@@ -220,7 +220,7 @@ const GarminMatchedDataZ = z.object({
   }).passthrough().optional().describe("Garmin's stamina estimate, as a share of the athlete's potential. Only from Garmin devices that track it, and only in single-workout views"),
   step_speed_loss: z.string().optional().describe('Average speed lost on each footstrike, from a Garmin watch that measures it. Lower is more efficient. Only in single-workout views'),
   impact_load: z.string().optional().describe("Garmin's estimate of the mechanical load of a run on the body, as an equivalent distance. Only in single-workout views"),
-  url: z.string().describe('Garmin Connect page for the matched activity'),
+  url: z.string().optional().describe('Garmin Connect page for the matched activity'),
 }).passthrough();
 
 // ============================================
@@ -472,6 +472,19 @@ const WhoopRecoveryTrendEntryZ = z.object({
   recovery: WhoopRecoveryZ.optional(),
 }).passthrough();
 
+const WhoopRecoveryWeekZ = z.object({
+  week_start: z.string().describe('Monday of the week'),
+  end_date: z.string().describe('Last day of the week with data'),
+  days: z.number().describe('Days with data'),
+  avg_recovery: z.string().describe('Average recovery score'),
+  min_recovery: z.string().describe('Lowest recovery score'),
+  max_recovery: z.string().describe('Highest recovery score'),
+  avg_hrv: z.string().describe('Average HRV'),
+  avg_resting_heart_rate: z.string().describe('Average resting heart rate'),
+  avg_sleep_duration: z.string().describe('Average time actually asleep per night'),
+  avg_time_in_bed: z.string().describe('Average time in bed per night, including time awake'),
+}).passthrough();
+
 const WhoopBodyMeasurementsZ = z.object({
   height: z.string().optional().describe("The user's height"),
   weight: z.string().optional().describe("The user's weight"),
@@ -524,7 +537,7 @@ const DailyTrainingLoadZ = z.object({
   atl_load: z.number().optional().describe("Weighted contribution to ATL from this day's training"),
   planned_load: z.number().optional().describe('Planned load for a projected day, from TrainerRoad and Intervals.icu planned workouts'),
   projected: z.boolean().optional().describe('True for days after today, projected by Domestique from planned workouts rather than reported by Intervals.icu'),
-  eftp: z.array(EstimatedFtpZ).optional().describe("Intervals.icu's estimated FTP per sport on this day. Not on projected days"),
+  eftp: z.array(EstimatedFtpZ).optional().describe("Intervals.icu's estimated FTP per sport, on the first day and each day it changes; days without it have the last value given. Not on projected days"),
 }).passthrough();
 
 const WeeklyTrainingLoadZ = z.object({
@@ -1041,7 +1054,7 @@ export const strainHistoryOutputSchema = {
 
 export const activityHistoryOutputSchema = {
   period: periodField,
-  workouts: z.array(WorkoutSummaryZ).describe('Completed workouts and fitness activities in the date range, sorted oldest to newest, with comprehensive metrics and matched Whoop strain data when available. Comments are in notes when include_comments is set. Full per-activity detail (intervals, notes, weather) is available separately by activity ID.'),
+  workouts: z.array(WorkoutSummaryZ).describe('Completed workouts and fitness activities in the date range, sorted oldest to newest, with key metrics and matched Whoop strain. Zone times, links and other metrics are present when include_details is set, and comments are in notes when include_comments is set. Full per-activity detail (intervals, notes, weather) is available separately by activity ID.'),
   annotations: annotationsField,
   hints: hintsField,
 } as const;
@@ -1063,7 +1076,8 @@ export const recoveryTrendsOutputSchema = {
     avg_sleep_duration: z.string().optional().describe('Average time actually asleep per night (light + slow wave + REM)'),
     avg_time_in_bed: z.string().optional().describe('Average time in bed per night, including time awake'),
   }).passthrough().describe('Aggregate recovery statistics over the period'),
-  data: z.array(WhoopRecoveryTrendEntryZ).describe('Daily recovery and sleep entries for the requested range, sorted oldest to newest'),
+  data: z.array(WhoopRecoveryTrendEntryZ).optional().describe('Daily recovery and sleep entries for the requested range, sorted oldest to newest. Omitted when granularity is week'),
+  weeks: z.array(WhoopRecoveryWeekZ).optional().describe('Weekly averages, sorted oldest to newest. Only when granularity is week'),
 } as const;
 
 const WellnessMetricStatsZ = z.object({
