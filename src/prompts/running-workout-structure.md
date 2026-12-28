@@ -131,11 +131,30 @@ Any text before the first duration/intensity becomes the step cue:
 
 ### Timed Text Prompts
 
-Add prompts at specific times within a step using `time^` syntax and `<!>` separator:
+A step can show messages at set times while it runs. Write a timed message only when the input asks for one. The format is the opening cue, then each message as `<seconds>^ <message>`, then `<!>`, then the duration and target:
 
 ```
-- First prompt 33^Second prompt at 33s <!> 10m ramp 4:30-5:00/km pace
+- Settle in 33^ Find your rhythm<!> 10m ramp 7:15-6:00/km pace
+- Smooth start 240^ Halfway, relax 420^ Last minute<!> 8m 4:30/km pace
 ```
+
+- The number is whole seconds from the start of the step (90 for a minute and a half), without a unit. It must be less than the time the step takes.
+- **Always put a space after `^`.** `33^Find your rhythm` isn't read as a message; `33^ Find your rhythm` is.
+- **Always put `<!>` right after the last message**, before the duration. Without it, numbers in a message are read as the step's duration or target.
+- The opening cue shows at the start of the step. Leave it out if the input gives none: `- 60^ Halfway<!> 2m ...`.
+- Never use `^` or `<!>` inside a message.
+
+**Write out a repeat of exactly two steps when either step has a timed message**, because Zwift gets the messages of both steps mixed together. Leave `Nx` out of the header and list every repetition. For example, 2 repeats of a work step and a recovery step:
+
+```
+Main Set
+- Go 90^ Halfway<!> 3m 4:30/km pace
+- Recover 30^ Breathe<!> 2m 7:00/km pace
+- Go 90^ Halfway<!> 3m 4:30/km pace
+- Recover 30^ Breathe<!> 2m 7:00/km pace
+```
+
+Repeats of three or more steps, and repeats without timed messages, keep `Nx`.
 
 ## Complete Examples
 
