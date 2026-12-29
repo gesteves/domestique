@@ -5,7 +5,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import { assistantName, callTool, useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS, leadChannel, type WorkoutChannel } from '../shared/metrics.js';
-import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, axisUnit, recordedTime, withUnit } from '../shared/format.js';
+import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, axisUnit, recordedTime, withUnit, zwiftPlace } from '../shared/format.js';
 import { RouteMap } from './map.js';
 import { isZwift } from '../../utils/zwift-worlds.js';
 import { buildRoute, samplesBetween } from './route.js';
@@ -42,6 +42,8 @@ interface Workout {
   start_time?: string;
   activity_type?: string;
   is_indoor?: boolean;
+  zwift_route?: string;
+  zwift_world?: string;
   duration?: string;
   distance?: string;
   tss?: number;
@@ -119,7 +121,7 @@ export function WorkoutView() {
   const day = parseDay(workout.start_time);
   const time = parseClockTime(workout.start_time);
   const kind = sportNoun(workout.activity_type, workout.is_indoor);
-  const subtitle = [day != null ? `${longDay(day)}${time ? ` at ${time}` : ''}` : null, kind].filter(Boolean).join(', ');
+  const subtitle = [day != null ? `${longDay(day)}${time ? ` at ${time}` : ''}` : null, kind, zwiftPlace(workout)].filter(Boolean).join(', ');
 
   return (
     <ViewRoot mode={view.displayMode} busy={!streams && !streamError && !workout.unavailable}>
@@ -212,6 +214,7 @@ function WorkoutCharts({
       app={app}
       route={route}
       zwift={isZwift(workout)}
+      place={zwiftPlace(workout)}
       distance={workout.distance}
       theme={theme}
       fullscreen={fullscreen}

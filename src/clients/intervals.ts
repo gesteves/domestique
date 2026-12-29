@@ -277,7 +277,7 @@ export interface CustomFieldDefinition {
 
 /**
  * Activity custom fields Domestique already emits under their own names
- * (FORM swim scores), or works out itself (`CarbIntakeRate`, which goes stale
+ * (FORM swim scores, the Zwift route and world), or works out itself (`CarbIntakeRate`, which goes stale
  * when carbs are added after the upload); left out of `custom_fields`.
  */
 const MAPPED_ACTIVITY_CUSTOM_FIELDS = new Set([
@@ -287,8 +287,15 @@ const MAPPED_ACTIVITY_CUSTOM_FIELDS = new Set([
   'FormTimeToNeutral',
   'FormSetPacing',
   'FormIntervalPacing',
+  'ZwiftRoute',
+  'ZwiftWorld',
   'CarbIntakeRate',
 ]);
+
+/** Text from a custom field. Athletes define these themselves, so it may hold another type. */
+function customText(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim() || undefined : undefined;
+}
 
 /** Carbs eaten per hour, e.g. "75 g/h"; undefined when the intake or duration isn't recorded. */
 function formatCarbIntakeRate(grams: number | null | undefined, seconds: number | null | undefined): string | undefined {
@@ -625,6 +632,10 @@ interface IntervalsActivity {
   FormTimeToNeutral?: number; // Time spent returning head to neutral after inhaling, vs the swimmer's 5-swim average
   FormSetPacing?: number; // Pacing consistency within a set
   FormIntervalPacing?: number; // Pacing consistency within an interval
+
+  // Where in Zwift the activity took place (custom fields)
+  ZwiftRoute?: unknown; // e.g. "Chili Pepper"
+  ZwiftWorld?: unknown; // e.g. "Watopia"
 }
 
 interface IntervalsWellness {
@@ -3287,6 +3298,8 @@ export class IntervalsClient {
       description: activity.description,
       // is_indoor: true if trainer flag is set, OR activity type contains "virtual", OR source is Zwift
       is_indoor: isIndoor,
+      zwift_route: customText(activity.ZwiftRoute),
+      zwift_world: customText(activity.ZwiftWorld),
       // Only flag commutes/races; `false` on every other activity is noise.
       is_commute: activity.commute || undefined,
       is_race: activity.race || undefined,

@@ -116,6 +116,8 @@ export interface NormalizedWorkout {
 
   // Activity context flags
   is_indoor?: boolean; // trainer/indoor workout
+  zwift_route?: string; // e.g., "Chili Pepper"; from a custom field on Intervals.icu
+  zwift_world?: string; // e.g., "Watopia"; from a custom field on Intervals.icu
   is_commute?: boolean;
   is_race?: boolean;
 

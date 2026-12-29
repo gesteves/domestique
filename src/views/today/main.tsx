@@ -1,6 +1,6 @@
 import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
-import { durationLabel, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, sentenceCase, signed } from '../shared/format.js';
+import { durationLabel, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, sentenceCase, signed, zwiftPlace } from '../shared/format.js';
 import { Header, Loading, Notice, Readouts, Span, Status, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 import { formZone } from '../training-load/form-zones.js';
 
@@ -18,6 +18,8 @@ interface Completed {
   duration?: string;
   tss?: number;
   activity_type?: string;
+  zwift_route?: string;
+  zwift_world?: string;
 }
 
 interface Stat {
@@ -174,7 +176,10 @@ export function WorkoutList({ planned, completed }: { planned: Planned[]; comple
     <ul className="day-list" aria-label="Today’s workouts">
       {completed.map((w, i) => (
         <li key={`c${i}`}>
-          <span className="day-name">{w.name ?? w.activity_type ?? 'Workout'}</span>
+          <div className="day-title">
+            <span className="day-name">{w.name ?? w.activity_type ?? 'Workout'}</span>
+            {zwiftPlace(w) && <span className="day-place">{zwiftPlace(w)}</span>}
+          </div>
           <span className="day-meta">{[shortDuration(w.duration), w.tss != null ? `${Math.round(w.tss)} load` : null].filter(Boolean).join(', ')}</span>
           <Status tone="good">{parseClockTime(w.start_time) ? `Done at ${parseClockTime(w.start_time)}` : 'Done'}</Status>
         </li>
