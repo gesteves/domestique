@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { ToolInputError } from '../errors/index.js';
 import { logWarn } from '../utils/logger.js';
-import { IntervalsClient } from '../clients/intervals.js';
+import { IntervalsClient, type SportProfileThresholds } from '../clients/intervals.js';
 import { TrainerRoadClient } from '../clients/trainerroad.js';
 import {
   addDaysToYMD,
@@ -19,6 +19,7 @@ import {
   LOG_ACTIVITY_SPORT_TYPES,
   parseBloodPressure,
   parseDistanceToMeters,
+  parseThresholdPace,
   parseTimeOfDay,
   parseWeightToKg,
   type LogActivitySport,
@@ -65,8 +66,11 @@ import type {
   WeeklyTarget,
   PlanDayWeather,
   PlannedWorkoutSource,
+  SportSettings,
+  SportThresholdField,
+  UpdateSportsSettingsResponse,
 } from '../types/index.js';
-import type { GetUpcomingActivitiesInput } from './types.js';
+import type { GetUpcomingActivitiesInput, UpdateSportsSettingsInput } from './types.js';
 
 /**
  * Response type for upcoming activities — planned workouts, races, and annotations.
@@ -264,6 +268,18 @@ function sportFromIntervalsType(type: string): 'cycling' | 'running' | 'swimming
 const SWIM_DESCRIPTION_ERROR =
   "Swim workouts don't take a `description`: the event holds only the text to paste into FORM. " +
   'The steps go in `structure`, and `description` has to be left out.';
+
+/** Whether a sport profile already has a threshold; paces match within 0.1%, well under a second. */
+function sameThreshold(field: SportThresholdField, current: SportProfileThresholds, value: number): boolean {
+  const existing = current[field];
+  if (existing == null) return false;
+  return field === 'threshold_pace' ? Math.abs(existing - value) / value < 0.001 : existing === value;
+}
+
+/** A threshold as get_sports_settings shows it. Indoor FTP is left out there when it equals FTP. */
+function shownThreshold(settings: SportSettings, field: SportThresholdField): string | undefined {
+  return field === 'indoor_ftp' ? settings.indoor_ftp ?? settings.ftp : settings[field];
+}
 
 export class PlanningTools {
   constructor(
@@ -1047,6 +1063,74 @@ export class PlanningTools {
     }
 
     return changes;
+  }
+
+  /**
+   * Change a sport's thresholds in Intervals.icu. Sends only the values that
+   * differ, then reads the settings back, so the response shows what
+   * Intervals.icu has and not what was asked for.
+   */
+  async updateSportsSettings(input: UpdateSportsSettingsInput): Promise<UpdateSportsSettingsResponse> {
+    const { sport, ftp, indoor_ftp, lthr, max_hr, threshold_pace } = input;
+    if ([ftp, indoor_ftp, lthr, max_hr, threshold_pace].every((value) => value === undefined)) {
+      throw new ToolInputError('Give at least one of ftp, indoor_ftp, lthr, max_hr or threshold_pace.');
+    }
+    if (sport === 'swimming' && (ftp !== undefined || indoor_ftp !== undefined)) {
+      throw new ToolInputError('Swimming has no FTP. Its threshold is threshold_pace (critical swim speed).');
+    }
+    let speed: number | undefined;
+    if (threshold_pace !== undefined) {
+      if (sport === 'cycling') throw new ToolInputError('Cycling has no threshold pace. Its threshold is ftp.');
+      speed = parseThresholdPace(threshold_pace, sport);
+    }
+
+    const current = await this.intervals.getSportProfileThresholds(sport);
+    const before = await this.intervals.getSportSettingsForSport(sport);
+    if (!current || !before) {
+      throw new ToolInputError(`There are no ${sport} settings in Intervals.icu to change. They're added in Intervals.icu's own settings.`);
+    }
+
+    // An indoor FTP equal to FTP isn't a separate one (get_sports_settings
+    // doesn't show it), so it moves along instead of staying at the old FTP.
+    const indoorFollows = ftp !== undefined && current.indoor_ftp != null && current.indoor_ftp === current.ftp;
+    const requested: Partial<Record<SportThresholdField, number>> = {
+      ftp,
+      indoor_ftp: indoor_ftp ?? (indoorFollows ? ftp : undefined),
+      lthr,
+      max_hr,
+      threshold_pace: speed,
+    };
+    const fields = (Object.keys(requested) as SportThresholdField[]).filter(
+      (field) => requested[field] !== undefined && !sameThreshold(field, current, requested[field])
+    );
+
+    const newLthr = lthr ?? current.lthr;
+    const newMaxHr = max_hr ?? current.max_hr;
+    if ((lthr !== undefined || max_hr !== undefined) && newLthr && newMaxHr && newLthr >= newMaxHr) {
+      throw new ToolInputError(`LTHR (${newLthr} bpm) has to be below max HR (${newMaxHr} bpm). Both can be changed in one call.`);
+    }
+
+    if (fields.length === 0) {
+      return { sport, changes: [], hr_zones_recalculated: false, settings: before.settings };
+    }
+
+    const recalcHrZones = fields.includes('lthr') || fields.includes('max_hr');
+    await this.intervals.updateSportProfileThresholds(
+      current.id,
+      Object.fromEntries(fields.map((field) => [field, requested[field]])),
+      recalcHrZones
+    );
+    const after = (await this.intervals.getSportSettingsForSport(sport)) ?? before;
+    return {
+      sport,
+      changes: fields.map((field) => ({
+        field,
+        before: current[field] == null ? undefined : shownThreshold(before.settings, field),
+        after: shownThreshold(after.settings, field),
+      })),
+      hr_zones_recalculated: recalcHrZones,
+      settings: after.settings,
+    };
   }
 
   /**

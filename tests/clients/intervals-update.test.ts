@@ -248,17 +248,20 @@ describe('IntervalsClient sport profile thresholds', () => {
     client = new IntervalsClient({ accessToken: 'test-key', athleteId: 'i12345' });
   });
 
-  it('reads the profiles afresh every time, with only their thresholds', async () => {
+  it("reads a sport's profile afresh every time, with only its thresholds", async () => {
     mockFetch.mockResolvedValue(ok(profiles));
 
-    const first = await client.getSportProfileThresholds();
-    await client.getSportProfileThresholds();
+    const cycling = await client.getSportProfileThresholds('cycling');
+    const running = await client.getSportProfileThresholds('running');
 
-    expect(first).toEqual([
-      { id: 1, types: ['Ride', 'VirtualRide'], ftp: 288, indoor_ftp: 288, lthr: 172, max_hr: 190, threshold_pace: undefined },
-      { id: 2, types: ['Run'], ftp: undefined, indoor_ftp: undefined, lthr: 172, max_hr: 190, threshold_pace: 4 },
-    ]);
+    expect(cycling).toEqual({ id: 1, types: ['Ride', 'VirtualRide'], ftp: 288, indoor_ftp: 288, lthr: 172, max_hr: 190, threshold_pace: undefined });
+    expect(running).toEqual({ id: 2, types: ['Run'], ftp: undefined, indoor_ftp: undefined, lthr: 172, max_hr: 190, threshold_pace: 4 });
     expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns null for a sport without a profile', async () => {
+    mockFetch.mockResolvedValue(ok(profiles));
+    expect(await client.getSportProfileThresholds('swimming')).toBeNull();
   });
 
   it('puts only the changed fields, and drops the cached settings the tools read', async () => {

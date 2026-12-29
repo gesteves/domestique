@@ -32,6 +32,7 @@ Tools appear only when what they need is connected: `get_strain_history` and `ge
 ### Profile & Settings
 - `get_athlete_profile` - Athlete profile, unit preferences, age, location, seasons, gear, custom wellness fields, Whoop body measurements, and Garmin's running and cycling VO2max.
 - `get_sports_settings` - FTP, zones, and thresholds per sport.
+- `update_sports_settings` - Change a sport's FTP, LTHR, max HR, or threshold pace.
 
 ### Historical/Trends
 - `get_strain_history` - Whoop strain, steps, and activities over a date range.

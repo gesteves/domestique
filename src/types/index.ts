@@ -1153,6 +1153,17 @@ export interface SportSettingsResponse {
   settings: SportSettings;
 }
 
+export type SportThresholdField = 'ftp' | 'indoor_ftp' | 'lthr' | 'max_hr' | 'threshold_pace';
+
+/** Response for update_sports_settings. */
+export interface UpdateSportsSettingsResponse {
+  sport: string;
+  changes: Array<{ field: SportThresholdField; before?: string; after?: string }>;
+  hr_zones_recalculated: boolean;
+  /** As get_sports_settings returns them, read back after the change */
+  settings: SportSettings;
+}
+
 // ============================================
 // Training Load Trends
 // ============================================

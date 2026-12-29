@@ -129,12 +129,12 @@ describe('ToolRegistry', () => {
 
     const withCoach = describeAll(new ToolRegistry({ ...fullConfig, coach: { apiKey: 'coach-key' } }));
     expect([...withCoach.keys()]).toEqual(expect.arrayContaining(coachTools));
-    expect(withCoach.size).toBe(34);
+    expect(withCoach.size).toBe(35);
     expect(withCoach.get('create_calendar_event')).toContain('create_coach_note');
     for (const type of COACH_NOTE_TYPES) expect(withCoach.get('create_coach_note')).toContain(`\`${type}\`: `);
 
     const without = describeAll(new ToolRegistry({ ...fullConfig, coach: null }));
-    expect(without.size).toBe(31);
+    expect(without.size).toBe(32);
     for (const description of without.values()) expect(description).not.toMatch(/coach_note|coach_comment/);
   });
 
@@ -192,6 +192,7 @@ describe('ToolRegistry', () => {
       expect(registeredTools).toContain('get_hr_curve');
       // Sports settings
       expect(registeredTools).toContain('get_sports_settings');
+      expect(registeredTools).toContain('update_sports_settings');
       // Wellness
       expect(registeredTools).toContain('get_wellness_trends');
       // Activity totals
@@ -215,7 +216,7 @@ describe('ToolRegistry', () => {
       expect(registeredTools).not.toContain('create_annotation');
       expect(registeredTools).not.toContain('regenerate_descriptions');
       expect(registeredTools).not.toContain('update_location');
-      expect(registeredTools.length).toBe(31);
+      expect(registeredTools.length).toBe(32);
     });
 
     it('should call server.registerTool for each tool', () => {
@@ -225,7 +226,7 @@ describe('ToolRegistry', () => {
 
       registry.registerTools(mockServer as any);
 
-      expect(mockServer.registerTool).toHaveBeenCalledTimes(31);
+      expect(mockServer.registerTool).toHaveBeenCalledTimes(32);
     });
 
     it('leaves every object in an output schema open to new fields', () => {
@@ -254,7 +255,7 @@ describe('ToolRegistry', () => {
       expect(names).toContain('get_todays_summary');
       expect(names).toContain('get_todays_activities');
       expect(names).toContain('get_activity_history');
-      expect(names.length).toBe(29);
+      expect(names.length).toBe(30);
     });
 
     it('skips TrainerRoad-dependent tools when TrainerRoad is not configured', () => {
@@ -265,7 +266,7 @@ describe('ToolRegistry', () => {
       // Planning tools that only need Intervals stay registered
       expect(names).toContain('get_upcoming_activities');
       expect(names).toContain('create_workout');
-      expect(names.length).toBe(30);
+      expect(names.length).toBe(31);
     });
 
     it('compares TrainerRoad runs without changing anything', () => {
@@ -294,7 +295,7 @@ describe('ToolRegistry', () => {
       expect(names).not.toContain('get_recovery_trends');
       expect(names).not.toContain('compare_trainerroad_runs');
       // 29 - 3 skipped (Whoop x2, TR x1) = 26
-      expect(names.length).toBe(28);
+      expect(names.length).toBe(29);
     });
 
     it('should pass config object with title, description, and annotations to each tool', () => {

@@ -80,7 +80,7 @@ describe('tool annotations', () => {
   registry.registerTools(server as unknown as Parameters<typeof registry.registerTools>[0]);
 
   it('mark every update that overwrites fields as destructive', () => {
-    for (const tool of ['update_workout', 'update_calendar_event', 'update_activity', 'set_workout_intervals']) {
+    for (const tool of ['update_workout', 'update_calendar_event', 'update_activity', 'set_workout_intervals', 'update_sports_settings']) {
       expect(annotations.get(tool), tool).toMatchObject({ destructiveHint: true });
     }
   });

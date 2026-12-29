@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseDistanceToMeters, parseTimeOfDay } from '../../src/utils/activity-input.js';
+import { ToolInputError } from '../../src/errors/index.js';
+import { parseDistanceToMeters, parseThresholdPace, parseTimeOfDay } from '../../src/utils/activity-input.js';
 
 describe('parseDistanceToMeters', () => {
   it('reads distances with their units', () => {
@@ -21,5 +22,29 @@ describe('parseTimeOfDay', () => {
     expect(parseTimeOfDay('17:45')).toBe('17:45:00');
     expect(() => parseTimeOfDay('25:00')).toThrow(/24-hour/);
     expect(() => parseTimeOfDay('6pm')).toThrow(/24-hour/);
+  });
+});
+
+describe('parseThresholdPace', () => {
+  it.each([
+    ['4:10/km', 'running', 4],
+    ['6:50 / mi', 'running', 1609.344 / 410],
+    ['1:40/100m', 'swimming', 1],
+    ['95s/100m', 'swimming', 100 / 95],
+    ['1:27/100yd', 'swimming', 91.44 / 87],
+  ] as const)('reads %s for %s', (input, sport, speed) => {
+    expect(parseThresholdPace(input, sport)).toBeCloseTo(speed, 6);
+  });
+
+  it.each([
+    ['4:15', 'running'],
+    ['4/km', 'running'],
+    ['4:75/km', 'running'],
+    ['0:00/km', 'running'],
+    ['1:45/km', 'running'],
+    ['4:15/100m', 'running'],
+    ['4:15/km', 'swimming'],
+  ] as const)('refuses %s for %s', (input, sport) => {
+    expect(() => parseThresholdPace(input, sport)).toThrow(ToolInputError);
   });
 });

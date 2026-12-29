@@ -359,7 +359,7 @@ export interface AthleteCurvePoints {
   activity_ids: string[];
 }
 
-/** The thresholds of one Intervals.icu sport profile, as the threshold sync reads and writes them. */
+/** The thresholds of one Intervals.icu sport profile, as stored. */
 export interface SportProfileThresholds {
   id: number;
   /** Activity types the profile covers, e.g. Ride, VirtualRide. */
@@ -371,6 +371,16 @@ export interface SportProfileThresholds {
   /** Threshold speed, in m/s. */
   threshold_pace?: number;
 }
+
+/** Sports whose settings the tools read and change. */
+export type SettingsSport = 'cycling' | 'running' | 'swimming';
+
+/** The Intervals.icu activity types that stand for each sport in its sport settings. */
+const SETTINGS_SPORT_TYPES: Record<SettingsSport, string[]> = {
+  cycling: ['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide'],
+  running: ['Run', 'VirtualRun', 'TrailRun'],
+  swimming: ['Swim', 'OpenWaterSwim'],
+};
 
 interface IntervalsSportSettings {
   id: number;
@@ -1321,21 +1331,24 @@ export class IntervalsClient {
   }
 
   /**
-   * The athlete's sport profiles with their thresholds, read afresh (the
-   * cached copy can be 15 minutes old, too old for a sync that compares).
+   * The thresholds of the sport profile {@link getSportSettingsForSport} reads,
+   * fetched afresh (the cached copy can be 15 minutes old, too old for an
+   * update that compares).
+   * @returns null when the athlete has no profile for the sport
    */
-  async getSportProfileThresholds(): Promise<SportProfileThresholds[]> {
+  async getSportProfileThresholds(sport: SettingsSport): Promise<SportProfileThresholds | null> {
     this.fetchSportSettingsCached = this.buildSportSettingsCache();
-    const profiles = await this.fetchSportSettingsCached();
-    return profiles.map(({ id, types, ftp, indoor_ftp, lthr, max_hr, threshold_pace }) => ({
-      id,
-      types,
-      ftp,
-      indoor_ftp,
-      lthr,
-      max_hr,
-      threshold_pace,
-    }));
+    const profile = await this.findSportProfile(sport);
+    if (!profile) return null;
+    const { id, types, ftp, indoor_ftp, lthr, max_hr, threshold_pace } = profile;
+    return { id, types, ftp, indoor_ftp, lthr, max_hr, threshold_pace };
+  }
+
+  /** The first sport profile that covers any of the sport's activity types. */
+  private async findSportProfile(sport: SettingsSport): Promise<IntervalsSportSettings | undefined> {
+    const activityTypes = SETTINGS_SPORT_TYPES[sport];
+    const profiles = await this.getSportSettings();
+    return profiles.find((profile) => profile.types.some((type) => activityTypes.includes(type)));
   }
 
   /**
@@ -1617,35 +1630,10 @@ export class IntervalsClient {
    * @param sport - "cycling", "running", or "swimming"
    * @returns Sport settings, or null if not found
    */
-  async getSportSettingsForSport(sport: 'cycling' | 'running' | 'swimming'): Promise<SportSettingsResponse | null> {
-    // Map sport names to Intervals.icu activity types
-    const sportTypeMap: Record<string, string[]> = {
-      cycling: ['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide'],
-      running: ['Run', 'VirtualRun', 'TrailRun'],
-      swimming: ['Swim', 'OpenWaterSwim'],
-    };
-
-    const activityTypes = sportTypeMap[sport];
-    if (!activityTypes) {
-      return null;
-    }
-
-    const sportSettings = await this.getSportSettings();
-
-    // Find the first sport settings that matches any of the activity types
-    for (const settings of sportSettings) {
-      if (settings.types.some(t => activityTypes.includes(t))) {
-        const normalized = this.normalizeSportSettings(settings);
-
-        return {
-          sport,
-          types: settings.types,
-          settings: normalized,
-        };
-      }
-    }
-
-    return null;
+  async getSportSettingsForSport(sport: SettingsSport): Promise<SportSettingsResponse | null> {
+    const profile = await this.findSportProfile(sport);
+    if (!profile) return null;
+    return { sport, types: profile.types, settings: this.normalizeSportSettings(profile) };
   }
 
   /**
