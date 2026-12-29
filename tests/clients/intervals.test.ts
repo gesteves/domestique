@@ -1032,12 +1032,12 @@ describe('IntervalsClient', () => {
     });
 
     it.each([
-      ['Rouvy', { type: 'VirtualRide', trainer: true, source: 'OAUTH_CLIENT', oauth_client_name: 'ROUVY', device_name: 'VIRTUALTRAINING Rouvy' }, { is_indoor: true, is_virtual: true, virtual_app: 'Rouvy' }],
-      ['Zwift', { type: 'VirtualRun', trainer: false, source: 'ZWIFT', device_name: 'ZWIFT' }, { is_indoor: true, is_virtual: true, virtual_app: 'Zwift' }],
-      ['an unknown app', { type: 'VirtualRide', source: 'OAUTH_CLIENT', oauth_client_name: 'HealthFit', device_name: undefined }, { is_indoor: true, is_virtual: true, virtual_app: undefined }],
-      ['a trainer', { type: 'Ride', trainer: true, source: 'GARMIN_CONNECT', device_name: 'Garmin Edge 840' }, { is_indoor: true, is_virtual: undefined, virtual_app: undefined }],
-      ['the road', { type: 'Ride', trainer: undefined, source: 'GARMIN_CONNECT', device_name: 'Garmin Edge 840' }, { is_indoor: false, is_virtual: undefined, virtual_app: undefined }],
-    ])('tells virtual activities and their app apart: %s', async (_name, fields, expected) => {
+      ['Rouvy', { type: 'VirtualRide', trainer: true, source: 'OAUTH_CLIENT', oauth_client_name: 'ROUVY', device_name: 'VIRTUALTRAINING Rouvy' }, { is_indoor: true, virtual_app: 'Rouvy' }],
+      ['Zwift', { type: 'VirtualRun', trainer: false, source: 'ZWIFT', device_name: 'ZWIFT' }, { is_indoor: true, virtual_app: 'Zwift' }],
+      ['an unknown app', { type: 'VirtualRide', source: 'OAUTH_CLIENT', oauth_client_name: 'HealthFit', device_name: undefined }, { is_indoor: true, virtual_app: undefined }],
+      ['a trainer', { type: 'Ride', trainer: true, source: 'GARMIN_CONNECT', device_name: 'Garmin Edge 840' }, { is_indoor: true, virtual_app: undefined }],
+      ['the road', { type: 'Ride', trainer: undefined, source: 'GARMIN_CONNECT', device_name: 'Garmin Edge 840' }, { is_indoor: false, virtual_app: undefined }],
+    ])('tells indoor activities and their app: %s', async (_name, fields, expected) => {
       mockFetch.mockImplementation(async (url: string) => {
         const path = new URL(url).pathname;
         const body = path.startsWith('/api/v1/activity/')
@@ -1049,8 +1049,8 @@ describe('IntervalsClient', () => {
               : { athlete: { id: 'i12345', timezone: 'UTC' } };
         return { ok: true, json: () => Promise.resolve(body) };
       });
-      const { is_indoor, is_virtual, virtual_app } = await client.getActivitySummary('i113367711');
-      expect({ is_indoor, is_virtual, virtual_app }).toEqual(expected);
+      const { is_indoor, virtual_app } = await client.getActivitySummary('i113367711');
+      expect({ is_indoor, virtual_app }).toEqual(expected);
     });
 
     it('resolves an activity gear id to its name from the gear list', async () => {

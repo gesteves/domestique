@@ -68,14 +68,14 @@ describe('ActivityLocationQueue', () => {
   });
 
   it('names the real road of a Rouvy ride', async () => {
-    intervals.getOwnActivitySummary.mockResolvedValue({ is_indoor: true, is_virtual: true, virtual_app: 'Rouvy' });
+    intervals.getOwnActivitySummary.mockResolvedValue({ is_indoor: true, virtual_app: 'Rouvy' });
     await run();
     expect(intervals.updateActivity).toHaveBeenCalledOnce();
   });
 
   it.each([
-    ['on Zwift', { is_indoor: true, is_virtual: true, virtual_app: 'Zwift' }],
-    ['in another virtual world', { is_indoor: true, is_virtual: true, virtual_app: 'MyWhoosh' }],
+    ['on Zwift', { is_indoor: true, virtual_app: 'Zwift' }],
+    ['in another virtual world', { is_indoor: true, virtual_app: 'MyWhoosh' }],
     ['with a location already', { is_indoor: false, location: 'Home' }],
     ['with no data (Strava)', { unavailable: true }],
     ["of another athlete", null],
