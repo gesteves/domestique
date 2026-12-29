@@ -119,6 +119,7 @@ import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js
 import { formatRecordedCadence } from '../utils/recorded-cadence.js';
 import { formatAveragePace, intervalProgression } from '../utils/interval-progression.js';
 import { zwiftSegmentEfforts } from '../utils/zwift-segments.js';
+import { virtualApp } from '../utils/virtual-apps.js';
 import { isZwift } from '../utils/zwift-worlds.js';
 import { lastDayOfEvent } from '../utils/event-dates.js';
 import { mondayOf } from '../utils/calendar-events.js';
@@ -287,8 +288,7 @@ const MAPPED_ACTIVITY_CUSTOM_FIELDS = new Set([
   'FormTimeToNeutral',
   'FormSetPacing',
   'FormIntervalPacing',
-  'ZwiftRoute',
-  'ZwiftWorld',
+  'Location',
   'CarbIntakeRate',
 ]);
 
@@ -592,6 +592,7 @@ interface IntervalsActivity {
 
   // Source information
   source?: string; // e.g., "Zwift", "Garmin", etc.
+  oauth_client_name?: string; // App that uploaded it, when source is OAUTH_CLIENT (e.g., "ROUVY")
   external_id?: string; // External ID from the source platform (e.g., Garmin, Zwift)
   strava_id?: string; // Strava activity ID if synced from Strava
 
@@ -633,9 +634,8 @@ interface IntervalsActivity {
   FormSetPacing?: number; // Pacing consistency within a set
   FormIntervalPacing?: number; // Pacing consistency within an interval
 
-  // Where in Zwift the activity took place (custom fields)
-  ZwiftRoute?: unknown; // e.g. "Chili Pepper"
-  ZwiftWorld?: unknown; // e.g. "Watopia"
+  // Where the activity took place, in the world or in Zwift (custom field)
+  Location?: unknown; // e.g. "Boise, Idaho" or "Chili Pepper in Watopia"
 }
 
 interface IntervalsWellness {
@@ -3175,9 +3175,9 @@ export class IntervalsClient {
       } as NormalizedWorkout;
     }
 
-    const isIndoor = activity.trainer === true ||
-      activity.type?.toLowerCase().includes('virtual') ||
-      activity.source?.toLowerCase() === 'zwift';
+    const app = virtualApp(activity);
+    const isVirtual = activity.type?.toLowerCase().includes('virtual') || app === 'Zwift' || app === 'Rouvy';
+    const isIndoor = activity.trainer === true || isVirtual;
     // Everything that takes a call, in parallel. The expensive details are
     // skipped for bulk operations like activity totals.
     const [sportSettings, gearName, timezone, customFields, details] = await Promise.all([
@@ -3296,10 +3296,11 @@ export class IntervalsClient {
       activity_type: activity.type ? normalizeActivityType(activity.type) : 'Other',
       name: activity.name,
       description: activity.description,
-      // is_indoor: true if trainer flag is set, OR activity type contains "virtual", OR source is Zwift
+      // is_indoor: true if trainer flag is set, OR it was done in a virtual world
       is_indoor: isIndoor,
-      zwift_route: customText(activity.ZwiftRoute),
-      zwift_world: customText(activity.ZwiftWorld),
+      is_virtual: isVirtual || undefined,
+      virtual_app: isIndoor ? app : undefined,
+      location: customText(activity.Location),
       // Only flag commutes/races; `false` on every other activity is noise.
       is_commute: activity.commute || undefined,
       is_race: activity.race || undefined,

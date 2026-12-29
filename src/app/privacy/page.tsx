@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 /** Date shown as "Last updated" on the privacy policy. Bump it whenever the text changes. */
-const PRIVACY_POLICY_UPDATED = 'December 24, 2026';
+const PRIVACY_POLICY_UPDATED = 'December 29, 2026';
 
 const REPO_URL = 'https://github.com/gesteves/domestique';
 
@@ -60,7 +60,8 @@ export default function PrivacyPage() {
         Domestique writes to your Intervals.icu account (planned workouts, calendar entries, wellness entries,
         activity updates, and comments) when you ask your AI assistant to, or when you sync TrainerRoad workouts. If
         you connect Whoop, it also copies your Whoop strain, sleep performance, and recovery into Intervals.icu
-        custom fields automatically, whenever Whoop scores them, for the fields you have created.
+        custom fields automatically, whenever Whoop scores them, for the fields you have created. If you have a
+        Location field, it saves the name of the place where each new outdoor activity or Rouvy ride started.
       </p>
 
       <H2>How it is used</H2>
@@ -93,7 +94,8 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Google Maps Platform</strong> receives locations to look up weather, air quality, pollen,
-          elevation, and time zones.
+          elevation, and time zones, and roughly where your outdoor activities and Rouvy rides started, to name the
+          place.
         </li>
         <li>
           <strong>Mapbox</strong> and <strong>Zwift</strong> supply the map images behind an activity's route or a Zwift route. When you

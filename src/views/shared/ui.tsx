@@ -12,10 +12,12 @@ export function ViewRoot({ mode, children, busy }: { mode: McpUiDisplayMode; chi
   );
 }
 
-export function Header({ title, subtitle, aside }: { title: ReactNode; subtitle?: ReactNode; aside?: ReactNode }) {
+/** The title, with when it is above it and what or where it is below. */
+export function Header({ when, title, subtitle, aside }: { when?: ReactNode; title: ReactNode; subtitle?: ReactNode; aside?: ReactNode }) {
   return (
     <header className="header">
       <div>
+        {when && <p className="dateline">{when}</p>}
         <h1 className="title">{title}</h1>
         {subtitle && <p className="subtitle">{subtitle}</p>}
       </div>

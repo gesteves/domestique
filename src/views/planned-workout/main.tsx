@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { mountView } from '../shared/mount.js';
 import { useView, type ViewState } from '../shared/use-view.js';
-import { axisUnit, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round } from '../shared/format.js';
+import { axisUnit, dayAndTime, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, sportName } from '../shared/format.js';
 import { METRICS } from '../shared/metrics.js';
 import { Actions, Button, Callout, Header, Legend, ListHeading, Loading, Notice, Readouts, Span, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 import { formSections, type FormSection } from '../../utils/form-workout.js';
@@ -56,7 +56,7 @@ export function PlannedWorkoutView() {
 
   return (
     <ViewRoot mode={view.displayMode}>
-      <Header title={workout.name ?? 'Planned workout'} subtitle={subtitle(workout.scheduled_for, sport, data.indoor ?? view.input?.indoor)} />
+      <Header when={scheduledTime(workout.scheduled_for)} title={workout.name ?? 'Planned workout'} subtitle={sportName(sport)} />
       <PlanReadouts planned={planned} swim={swim} />
       {missing && <Callout title={missing.title}>{missing.detail}</Callout>}
       {steps ? (
@@ -71,17 +71,10 @@ export function PlannedWorkoutView() {
   );
 }
 
-/** "Wednesday, December 30 at 6:30 AM, run". Midnight is a workout with no time set. */
-export function subtitle(scheduledFor: string | undefined, sport: string | undefined, indoor: boolean | undefined): string {
-  const day = parseDay(scheduledFor);
+/** "Wednesday, December 30 at 6:30 AM". Midnight is a workout with no time set. */
+export function scheduledTime(scheduledFor: string | undefined): string | undefined {
   const time = parseClockTime(scheduledFor);
-  const noun = ({ cycling: 'ride', running: 'run', swimming: 'swim' } as Record<string, string>)[sport ?? ''];
-  return [
-    day != null ? `${longDay(day)}${time && !/^12:00\sAM$/.test(time) ? ` at ${time}` : ''}` : null,
-    noun ? (indoor ? `indoor ${noun}` : noun) : null,
-  ]
-    .filter(Boolean)
-    .join(', ');
+  return dayAndTime(parseDay(scheduledFor), time && !/^12:00\sAM$/.test(time) ? time : undefined);
 }
 
 function PlanReadouts({ planned, swim }: { planned?: PlannedWorkoutSummary; swim: FormSection[] | null }) {

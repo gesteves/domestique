@@ -13,7 +13,9 @@ import { redisScope } from '../users/directory.js';
 import { parseActivityId, runRoutineNow, type RoutineRunNow } from './routine-run.js';
 import { currentViewer, webServices } from './session.js';
 import { normalizeTrainerRoadSports } from '../utils/trainerroad-sports.js';
-import { addMissingWhoopFields } from './whoop-fields.js';
+import { addMissingFields } from './custom-fields.js';
+import { LOCATION_FIELDS } from '../webhooks/location-field.js';
+import { WHOOP_FIELDS, type CustomField } from '../webhooks/whoop-fields.js';
 
 export interface SettingsFormState {
   error: string | null;
@@ -287,17 +289,17 @@ export async function disconnectApp(form: FormData): Promise<void> {
   revalidatePath('/settings');
 }
 
-export interface WhoopFieldsFormState {
+export interface AddFieldsFormState {
   error: string | null;
   /** Intervals.icu refused for lack of permission: offer to reconnect. */
   needsPermission: boolean;
 }
 
-/** Create the Intervals.icu custom fields the Whoop sync writes and the athlete is missing. */
-export async function addWhoopFields(_prev: WhoopFieldsFormState, _form: FormData): Promise<WhoopFieldsFormState> {
+/** Create the Intervals.icu custom fields the athlete is missing; null when that worked. */
+async function addFields(fields: readonly CustomField[]): Promise<AddFieldsFormState | null> {
   const { web, viewer } = await requireViewer();
-  const result = await addMissingWhoopFields(web.directory, viewer.principal.athleteId);
-  // The sync reads the field list once per registry: rebuild it to see new ones.
+  const result = await addMissingFields(web.directory, viewer.principal.athleteId, fields);
+  // The field list is read once per registry: rebuild it to see new ones.
   if (result.added.length > 0) changed(web, viewer.principal.key);
   if (result.status === 'needs_permission') {
     return {
@@ -306,5 +308,15 @@ export async function addWhoopFields(_prev: WhoopFieldsFormState, _form: FormDat
     };
   }
   if (result.status === 'error') return { needsPermission: false, error: "Couldn't add the fields. Try again." };
-  redirect('/settings?whoop=fields_added');
+  return null;
+}
+
+/** Create the custom fields the Whoop sync writes and the athlete is missing. */
+export async function addWhoopFields(_prev: AddFieldsFormState, _form: FormData): Promise<AddFieldsFormState> {
+  return (await addFields(WHOOP_FIELDS)) ?? redirect('/settings?whoop=fields_added');
+}
+
+/** Create the custom field that names where activities took place. */
+export async function addLocationField(_prev: AddFieldsFormState, _form: FormData): Promise<AddFieldsFormState> {
+  return (await addFields(LOCATION_FIELDS)) ?? redirect('/settings?intervals=field_added');
 }

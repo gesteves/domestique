@@ -5,7 +5,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import { assistantName, callTool, useView } from '../shared/use-view.js';
 import { LineChart, TooltipRow, type Scales } from '../shared/chart.js';
 import { METRICS, leadChannel, type WorkoutChannel } from '../shared/metrics.js';
-import { clock, longDay, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, axisUnit, recordedTime, withUnit, zwiftPlace } from '../shared/format.js';
+import { activitySubtitle, clock, dayAndTime, minutes, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, shortDay, axisUnit, recordedTime, withUnit, type ActivityKind } from '../shared/format.js';
 import { RouteMap } from './map.js';
 import { isZwift } from '../../utils/zwift-worlds.js';
 import { buildRoute, samplesBetween } from './route.js';
@@ -36,14 +36,10 @@ interface SegmentEffort extends Omit<Interval, 'type'> {
   average_gradient?: string;
 }
 
-interface Workout {
+interface Workout extends ActivityKind {
   id?: string;
   name?: string;
   start_time?: string;
-  activity_type?: string;
-  is_indoor?: boolean;
-  zwift_route?: string;
-  zwift_world?: string;
   duration?: string;
   distance?: string;
   tss?: number;
@@ -118,14 +114,11 @@ export function WorkoutView() {
     return <Loading mode={view.displayMode} />;
   }
 
-  const day = parseDay(workout.start_time);
-  const time = parseClockTime(workout.start_time);
-  const kind = sportNoun(workout.activity_type, workout.is_indoor);
-  const subtitle = [day != null ? `${longDay(day)}${time ? ` at ${time}` : ''}` : null, kind, zwiftPlace(workout)].filter(Boolean).join(', ');
+  const when = dayAndTime(parseDay(workout.start_time), parseClockTime(workout.start_time));
 
   return (
     <ViewRoot mode={view.displayMode} busy={!streams && !streamError && !workout.unavailable}>
-      <Header title={workout.name ?? 'Workout'} subtitle={subtitle} />
+      <Header when={when} title={workout.name ?? 'Workout'} subtitle={activitySubtitle(workout)} />
       <Readouts items={readouts(workout, fullscreen)} />
       {workout.unavailable ? (
         <Notice>{workout.unavailable_reason ?? 'Intervals.icu doesn’t have this workout’s recorded data.'}</Notice>
@@ -141,12 +134,6 @@ export function WorkoutView() {
       <Actions view={view} link={workout.intervals_icu_url ? { site: 'Intervals.icu', url: workout.intervals_icu_url } : undefined} />
     </ViewRoot>
   );
-}
-
-function sportNoun(type: string | undefined, indoor: boolean | undefined): string | null {
-  if (!type) return null;
-  const noun = /cycl|ride/i.test(type) ? 'ride' : /run/i.test(type) ? 'run' : /swim/i.test(type) ? 'swim' : type.toLowerCase();
-  return indoor ? `indoor ${noun}` : noun;
 }
 
 function split(value: string | undefined): Pick<ReadoutItem, 'value' | 'unit'> {
@@ -214,7 +201,7 @@ function WorkoutCharts({
       app={app}
       route={route}
       zwift={isZwift(workout)}
-      place={zwiftPlace(workout)}
+      place={workout.location}
       distance={workout.distance}
       theme={theme}
       fullscreen={fullscreen}

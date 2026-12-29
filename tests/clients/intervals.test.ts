@@ -991,8 +991,7 @@ describe('IntervalsClient', () => {
         tags: ['race-sim'],
         FormScore: 40, // mapped field: stays out of custom_fields
         WhoopWorkoutStrain: 14.567, // Domestique's Whoop copy: stays out (tools read Whoop live)
-        ZwiftRoute: ' Chili Pepper ', // mapped fields too
-        ZwiftWorld: 'Watopia',
+        Location: ' Boise, Idaho ', // mapped too
         GutFeel: 'good',
         Undefined: 3, // no definition: left out
       };
@@ -1000,8 +999,7 @@ describe('IntervalsClient', () => {
         { id: 1, type: 'ACTIVITY_FIELD', name: 'Whoop Strain', content: { code: 'WhoopWorkoutStrain' } },
         { id: 2, type: 'ACTIVITY_FIELD', name: 'Gut Feel', content: { code: 'GutFeel' } },
         { id: 3, type: 'ACTIVITY_FIELD', name: 'Form Score', content: { code: 'FormScore' } },
-        { id: 5, type: 'ACTIVITY_FIELD', name: 'Zwift Route', content: { code: 'ZwiftRoute' } },
-        { id: 6, type: 'ACTIVITY_FIELD', name: 'Zwift World', content: { code: 'ZwiftWorld' } },
+        { id: 7, type: 'ACTIVITY_FIELD', name: 'Location', content: { code: 'Location' } },
         { id: 4, type: 'INPUT_FIELD', name: 'Heat Adaptation Score', content: { code: 'HeatAdaptationScore' } },
       ];
       mockFetch.mockImplementation(async (url: string) => {
@@ -1029,9 +1027,30 @@ describe('IntervalsClient', () => {
       expect(result.device).toBe('Garmin Edge 840');
       expect(result.tags).toEqual(['race-sim']);
       expect(result.form_score).toBe(40);
-      expect(result.zwift_route).toBe('Chili Pepper');
-      expect(result.zwift_world).toBe('Watopia');
+      expect(result.location).toBe('Boise, Idaho');
       expect(result.custom_fields).toEqual([{ name: 'Gut Feel', value: 'good' }]);
+    });
+
+    it.each([
+      ['Rouvy', { type: 'VirtualRide', trainer: true, source: 'OAUTH_CLIENT', oauth_client_name: 'ROUVY', device_name: 'VIRTUALTRAINING Rouvy' }, { is_indoor: true, is_virtual: true, virtual_app: 'Rouvy' }],
+      ['Zwift', { type: 'VirtualRun', trainer: false, source: 'ZWIFT', device_name: 'ZWIFT' }, { is_indoor: true, is_virtual: true, virtual_app: 'Zwift' }],
+      ['an unknown app', { type: 'VirtualRide', source: 'OAUTH_CLIENT', oauth_client_name: 'HealthFit', device_name: undefined }, { is_indoor: true, is_virtual: true, virtual_app: undefined }],
+      ['a trainer', { type: 'Ride', trainer: true, source: 'GARMIN_CONNECT', device_name: 'Garmin Edge 840' }, { is_indoor: true, is_virtual: undefined, virtual_app: undefined }],
+      ['the road', { type: 'Ride', trainer: undefined, source: 'GARMIN_CONNECT', device_name: 'Garmin Edge 840' }, { is_indoor: false, is_virtual: undefined, virtual_app: undefined }],
+    ])('tells virtual activities and their app apart: %s', async (_name, fields, expected) => {
+      mockFetch.mockImplementation(async (url: string) => {
+        const path = new URL(url).pathname;
+        const body = path.startsWith('/api/v1/activity/')
+          ? { ...mockActivity, ...fields }
+          : path.endsWith('/sport-settings')
+            ? mockSportSettings
+            : path.endsWith('/custom-item') || path.endsWith('/gear')
+              ? []
+              : { athlete: { id: 'i12345', timezone: 'UTC' } };
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+      const { is_indoor, is_virtual, virtual_app } = await client.getActivitySummary('i113367711');
+      expect({ is_indoor, is_virtual, virtual_app }).toEqual(expected);
     });
 
     it('resolves an activity gear id to its name from the gear list', async () => {
