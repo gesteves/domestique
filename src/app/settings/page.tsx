@@ -6,7 +6,7 @@ import { ConfirmButton, FormDialog } from '../../components/confirm-button.js';
 import { CopyField } from '../../components/copy-field.js';
 import { LocalDate } from '../../components/local-date.js';
 import { SignInButton } from '../../components/sign-in-button.js';
-import { AddWhoopFieldsForm, GarminForm, TrainerRoadForm, TrainerRoadSettingsForm } from '../../components/settings-forms.js';
+import { AddFieldsForm, GarminForm, TrainerRoadForm, TrainerRoadSettingsForm } from '../../components/settings-forms.js';
 import { RoutineList } from '../../components/routine-list.js';
 import { Actions, Button, Notice, PageHeading, Row, RowList, Section } from '../../components/ui.js';
 import { FlashToast } from '../../components/wa.js';
@@ -15,6 +15,8 @@ import type { ConnectedApp } from '../../users/connected-apps.js';
 import { lastRoutineRuns } from '../../webhooks/routine-last-run.js';
 import { currentViewer, webServices, type Viewer } from '../../web/session.js';
 import {
+  addLocationField,
+  addWhoopFields,
   disconnectApp,
   disconnectWhoop,
   removeGarminApiKey,
@@ -24,7 +26,8 @@ import { readIntervalsProfile, type IntervalsProfile } from '../../web/intervals
 import { TimezoneNote } from '../../components/timezone-note.js';
 import { checkTrainerRoad, LOOKAHEAD_DAYS } from '../../web/trainerroad-check.js';
 import { checkGarmin, GARMIN_LOOKBACK_DAYS } from '../../web/garmin-check.js';
-import { missingWhoopFields } from '../../web/whoop-fields.js';
+import { missingFields } from '../../web/custom-fields.js';
+import { LOCATION_FIELDS } from '../../webhooks/location-field.js';
 import { WHOOP_FIELDS } from '../../webhooks/whoop-fields.js';
 import { mcpConnectorUrl, messageFor, type SearchParams } from '../../web/urls.js';
 import { TRAINERROAD_SPORTS, type TrainerRoadSport } from '../../utils/trainerroad-sports.js';
@@ -43,6 +46,11 @@ const WHOOP_MESSAGES: Record<string, { text: string; ok: boolean }> = {
   },
   error: { text: "Couldn't connect Whoop. Try again.", ok: false },
   fields_added: { text: 'Added the missing fields to Intervals.icu.', ok: true },
+};
+
+/** Messages for `?intervals=` after adding the location field. */
+const INTERVALS_MESSAGES: Record<string, string> = {
+  field_added: 'Added the Location field to Intervals.icu.',
 };
 
 function ConnectedApps({ apps }: { apps: ConnectedApp[] }) {
@@ -80,8 +88,34 @@ function SignedInAs({ viewer }: { viewer: Viewer }) {
   );
 }
 
+/** Whether new activities get their location, and a button to add the field it goes into. */
+async function LocationField({ directory, athleteId }: { directory: UserDirectory; athleteId: string }) {
+  const missing = await missingFields(directory, athleteId, LOCATION_FIELDS);
+  if (missing === null) return <p className="text-muted">Couldn't check your Location field. Reload the page to check again.</p>;
+  if (missing.length === 0) {
+    return <p className="text-muted">Saves where each new outdoor activity or Rouvy ride started in your Location field.</p>;
+  }
+  return (
+    <>
+      <p>
+        To see where your activities took place, add the <span className="font-semibold">Location</span> custom field to
+        Intervals.icu. Domestique fills it in for new outdoor activities and Rouvy rides.
+      </p>
+      <AddFieldsForm count={1} action={addLocationField} />
+    </>
+  );
+}
+
+interface IntervalsProps {
+  viewer: Viewer;
+  profile: Promise<IntervalsProfile>;
+  /** Set when this server can look up where activities took place. */
+  locations: UserDirectory | null;
+  message?: string;
+}
+
 /** Intervals.icu, once Domestique's access has been checked. */
-async function IntervalsRow({ viewer, profile }: { viewer: Viewer; profile: Promise<IntervalsProfile> }) {
+async function IntervalsRow({ viewer, profile, locations, message }: IntervalsProps) {
   const { check } = await profile;
   if (check === 'revoked') {
     return (
@@ -99,21 +133,27 @@ async function IntervalsRow({ viewer, profile }: { viewer: Viewer; profile: Prom
   return (
     <Row id="svc-intervals" name="Intervals.icu" status={check === 'unreachable' ? 'unchecked' : 'connected'}>
       <SignedInAs viewer={viewer} />
+      {message && <FlashToast message={message} param="intervals" />}
       {check === 'unreachable' && <p>Couldn't reach Intervals.icu. Reload the page to check again.</p>}
+      {check === 'ok' && locations && (
+        <Suspense fallback={<p className="text-muted">Checking your Location field…</p>}>
+          <LocationField directory={locations} athleteId={viewer.principal.athleteId} />
+        </Suspense>
+      )}
     </Row>
   );
 }
 
-function Intervals({ viewer, profile }: { viewer: Viewer; profile: Promise<IntervalsProfile> }) {
+function Intervals(props: IntervalsProps) {
   return (
     <Suspense
       fallback={
         <Row id="svc-intervals" name="Intervals.icu" status="checking">
-          <SignedInAs viewer={viewer} />
+          <SignedInAs viewer={props.viewer} />
         </Row>
       }
     >
-      <IntervalsRow viewer={viewer} profile={profile} />
+      <IntervalsRow {...props} />
     </Suspense>
   );
 }
@@ -143,7 +183,7 @@ function WhoopFieldList() {
 
 /** Which Whoop fields the athlete has in Intervals.icu, and a button to add the rest. */
 async function WhoopFields({ directory, athleteId }: { directory: UserDirectory; athleteId: string }) {
-  const missing = await missingWhoopFields(directory, athleteId);
+  const missing = await missingFields(directory, athleteId, WHOOP_FIELDS);
   const total = WHOOP_FIELDS.length;
   return (
     <>
@@ -164,7 +204,7 @@ async function WhoopFields({ directory, athleteId }: { directory: UserDirectory;
             ))}
             .
           </p>
-          <AddWhoopFieldsForm count={missing.length} />
+          <AddFieldsForm count={missing.length} action={addWhoopFields} />
         </>
       )}
       <WhoopFieldList />
@@ -457,7 +497,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <Section id="services" title="Services">
         <RowList>
-          <Intervals viewer={viewer} profile={intervalsProfile} />
+          <Intervals
+            viewer={viewer}
+            profile={intervalsProfile}
+            locations={config.intervalsWebhookSecret && config.googleGeocoding ? web.directory : null}
+            message={messageFor(INTERVALS_MESSAGES, params.intervals)}
+          />
           <WhoopRow
             available={web.whoopConnect !== null}
             connectedAt={whoopConnectedAt}

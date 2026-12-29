@@ -22,7 +22,7 @@ export interface RouteMapProps {
   app: App;
   route: Route;
   zwift: boolean;
-  /** The route and world, when recorded ("Chili Pepper in Watopia"). */
+  /** Where it took place, when recorded ("Chili Pepper in Watopia", "Boise, Idaho"). */
   place?: string | null;
   distance?: string;
   theme?: 'light' | 'dark';
@@ -146,7 +146,7 @@ export function RouteMap({ app, route, zwift, place, distance, theme, fullscreen
     return () => void layer.remove();
   }, [drawn, route, segmentStarts]);
 
-  const where = place ? `, ${place} on Zwift` : ground.kind === 'zwift' ? ` in ${ground.world.name} on Zwift` : '';
+  const where = place ? `, ${place}${zwift ? ' on Zwift' : ''}` : ground.kind === 'zwift' ? ` in ${ground.world.name} on Zwift` : '';
   return (
     <div
       className="route-map"

@@ -14,7 +14,7 @@ import { CurveView, CurveTooltip, type Curve } from '../../src/views/curve/main.
 import { TodayView, WorkoutList } from '../../src/views/today/main.js';
 import { WeatherView, airQualityLine, positionOf, precipitationLabel, readouts, thunderstorms, usAqiTop } from '../../src/views/weather/main.js';
 import { WorkoutView, groupSegments } from '../../src/views/workout/main.js';
-import { PlannedWorkoutView, subtitle } from '../../src/views/planned-workout/main.js';
+import { PlannedWorkoutView, scheduledTime } from '../../src/views/planned-workout/main.js';
 import { layOut, missingTargets, yDomain, yTicks } from '../../src/views/planned-workout/steps.js';
 import { plannedSteps } from '../../src/utils/planned-steps.js';
 import { ZwiftRoutesView, lapsFor } from '../../src/views/zwift-routes/main.js';
@@ -66,7 +66,8 @@ describe('planned workout view', () => {
   it('charts a run, lists its steps for screen readers and names the ones with no target', () => {
     state.current = viewState({ output, viewData: { sport: 'running', indoor: true, ...run }, canFullscreen: true });
     const html = render(PlannedWorkoutView);
-    expect(html).toContain('Wednesday, December 30, indoor run');
+    expect(html).toContain('<p class="dateline">Wednesday, December 30</p>');
+    expect(html).toContain('<p class="subtitle">Running</p>');
     expect(html).toContain('<dd>40<small>min</small></dd><dt>Duration');
     expect(html).toContain('aria-roledescription="chart"');
     expect(html).toContain('visually-hidden"><table class="step-list"');
@@ -140,7 +141,7 @@ describe('planned workout view', () => {
   });
 
   it('writes a start time only when there is one, and shortens a long list of steps', () => {
-    expect(subtitle('Wednesday, December 30, 2026 at 6:30 AM MST', 'cycling', false)).toBe('Wednesday, December 30 at 6:30 AM, ride');
+    expect(scheduledTime('Wednesday, December 30, 2026 at 6:30 AM MST')).toBe('Wednesday, December 30 at 6:30 AM');
     expect(missingTargets(['A', 'B', 'C', 'D'], 'target')).toEqual({ title: '4 steps have no target', detail: 'A; B; and 2 more' });
     expect(missingTargets([], 'target')).toBeNull();
   });
@@ -231,10 +232,11 @@ describe('today view', () => {
     expect(html).toContain('Done');
   });
 
-  it('says where in Zwift a completed workout took place', () => {
-    const html = render(WorkoutList, { planned: [], completed: [{ name: 'Pettit', zwift_route: 'Chili Pepper', zwift_world: 'Watopia' }, { name: 'Lunch swim' }] });
-    expect(html.match(/class="day-place"/g)).toHaveLength(1);
-    expect(html).toContain('Chili Pepper in Watopia');
+  it('says the sport of each workout, and where a completed one took place', () => {
+    const html = render(WorkoutList, { planned: [], completed: [{ name: 'Pettit', activity_type: 'Cycling', is_indoor: true, is_virtual: true, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' }, { name: 'Lunch swim', activity_type: 'Swimming' }, { name: 'Mystery' }] });
+    expect(html.match(/class="day-place"/g)).toHaveLength(2);
+    expect(html).toContain('Virtual Ride · Zwift · Chili Pepper in Watopia');
+    expect(html).toContain('>Swimming<');
   });
 
   it('says so when a call was stopped, instead of loading forever', () => {
@@ -284,11 +286,13 @@ describe('workout view', () => {
     expect(html).toContain('aria-busy="true"');
   });
 
-  it('says where in Zwift it took place', () => {
+  it('puts when above the title, and the sport and place below', () => {
     state.current = viewState({
-      output: { workout: { id: 'i1', name: 'Pettit', activity_type: 'Cycling', is_indoor: true, start_time: '2024-12-15T08:00:00-05:00', zwift_route: 'Chili Pepper', zwift_world: 'Watopia' } },
+      output: { workout: { id: 'i1', name: 'Pettit', activity_type: 'Cycling', start_time: 'Sunday, December 15, 2024 at 8:00 AM EST', is_indoor: true, is_virtual: true, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' } },
     });
-    expect(render(WorkoutView)).toContain('indoor ride, Chili Pepper in Watopia</p>');
+    expect(render(WorkoutView)).toMatch(/dateline">Sunday, December 15 at 8:00.AM<\/p><h1 class="title">Pettit<\/h1><p class="subtitle">Virtual Ride · Zwift · Chili Pepper in Watopia</);
+    state.current = viewState({ output: { workout: { id: 'i2', name: 'Evening Run', activity_type: 'Running', location: 'Boise, Idaho' } } });
+    expect(render(WorkoutView)).toContain('Running · Boise, Idaho</p>');
   });
 });
 
@@ -328,6 +332,7 @@ describe('route map', () => {
     const html = render(RouteMap, { ...props, zwift: false });
     expect(html).toContain('data-ground="plain"');
     expect(html).not.toContain('Zwift');
+    expect(render(RouteMap, { ...props, zwift: false, place: 'Boise, Idaho' })).toContain('Route map, 65.2 km, Boise, Idaho.');
   });
 });
 
@@ -364,7 +369,8 @@ describe('weather view', () => {
   it('renders the readouts, a chart per metric and the hours as a table', () => {
     state.current = viewState({ output: { forecasts: [forecast] } });
     const html = render(WeatherView);
-    expect(html).toContain('Tuesday, December 22, light snow');
+    expect(html).toContain('dateline">Tuesday, December 22</p>');
+    expect(html).toContain('subtitle">Light snow</p>');
     expect(html).toContain('Low −5°');
     expect(html.match(/aria-roledescription="chart"/g)).toHaveLength(3);
     expect(html).toContain('<th scope="row">7 AM</th>');

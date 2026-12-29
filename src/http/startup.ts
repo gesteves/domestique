@@ -5,8 +5,8 @@ import { installGracefulShutdown } from './shutdown.js';
 
 /**
  * Process startup: error reporting, environment validation, a summary of the
- * configured integrations, and the routine and Whoop sync queue
- * sweeps. Exits the process when the environment is invalid, so a
+ * configured integrations, and the routine, Whoop sync and activity location
+ * queue sweeps. Exits the process when the environment is invalid, so a
  * misconfigured deploy fails its health check instead of serving errors.
  */
 export async function startServer(): Promise<void> {
@@ -45,7 +45,13 @@ export async function startServer(): Promise<void> {
       app.whoopSyncQueue.start();
       logInfo('Server', 'Whoop sync queue started');
     }
-    installGracefulShutdown(() => Promise.all([app.routineQueue?.stop(), app.whoopSyncQueue?.stop()]));
+    if (app.locationQueue) {
+      app.locationQueue.start();
+      logInfo('Server', 'Activity location queue started');
+    }
+    installGracefulShutdown(() =>
+      Promise.all([app.routineQueue?.stop(), app.whoopSyncQueue?.stop(), app.locationQueue?.stop()])
+    );
     logInfo('Server', `MCP endpoint: http://localhost:${config.port}/mcp`);
   } catch (error) {
     logError('Startup', 'Failed to start server', error);

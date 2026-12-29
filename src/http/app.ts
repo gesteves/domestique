@@ -27,6 +27,8 @@ import {
   type WhoopDailyKind,
 } from '../webhooks/routine-queue.js';
 import { RoutineClient } from '../clients/routine.js';
+import { ActivityLocationQueue } from '../webhooks/activity-location.js';
+import { GoogleGeocodingClient } from '../clients/google-geocoding.js';
 import { WhoopSyncQueue } from '../webhooks/whoop-sync-queue.js';
 import type { WhoopSyncTarget } from '../webhooks/whoop-intervals-sync.js';
 import { renderWhoopCallbackPage } from './callback-page.js';
@@ -120,6 +122,11 @@ export interface DomestiqueApp {
   routineQueue: RoutineQueue | null;
   /** The Whoop → Intervals.icu sync queue, when Whoop is configured. The caller starts its sweep. */
   whoopSyncQueue: WhoopSyncQueue | null;
+  /**
+   * Names where uploaded activities took place: sign-in mode with
+   * `INTERVALS_WEBHOOK_SECRET` and a Google key. The caller starts its sweep.
+   */
+  locationQueue: ActivityLocationQueue | null;
   /** Sign-in, users, invites and settings; null in single-user mode. */
   web: WebServices | null;
   /** Startup work that must finish before serving: database migrations. */
@@ -320,8 +327,22 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
     });
   }
 
-  // Intervals.icu webhook receiver (sign-in mode): ACTIVITY_UPLOADED starts
-  // the athlete's activity routines. Other event types are only logged.
+  // --- Activity locations ---------------------------------------------------
+  // Only uploads in sign-in mode: single-user mode gets no Intervals.icu webhooks.
+  let locationQueue: ActivityLocationQueue | null = null;
+  if (config.intervalsWebhookSecret && web && config.googleGeocoding) {
+    locationQueue = new ActivityLocationQueue({
+      resolveIntervals: async (principalKey) => {
+        const athlete = await mode.athleteForKey(principalKey);
+        return athlete ? (await registryFor(athlete)).getIntervalsClient() : null;
+      },
+      geocoding: new GoogleGeocodingClient(config.googleGeocoding),
+    });
+  }
+
+  // Intervals.icu webhook receiver (sign-in mode): ACTIVITY_UPLOADED names
+  // where the activity took place and starts the athlete's activity routines.
+  // Other event types are only logged.
   let intervalsWebhookHandler: ((req: Request) => Promise<Response>) | null = null;
   if (config.intervalsWebhookSecret && web) {
     const { directory } = web;
@@ -337,7 +358,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           if (principal) web.invalidate(principal.key);
           return;
         }
-        if (event.type !== 'ACTIVITY_UPLOADED' || !queue) return;
+        if (event.type !== 'ACTIVITY_UPLOADED') return;
         const activityId = event.activity?.id;
         if (activityId === undefined || activityId === null) return;
         const principal = await directory.principalForAthlete(event.athlete_id);
@@ -345,7 +366,11 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
           logInfo('IntervalsWebhook', `Ignoring athlete ${event.athlete_id}: not signed in or not invited`);
           return;
         }
-        if (!(await hasRoutine(principal.key, 'activity_uploaded'))) return;
+        if (locationQueue) {
+          await locationQueue.enqueue(principal.key, String(activityId));
+          locationQueue.kick();
+        }
+        if (!queue || !(await hasRoutine(principal.key, 'activity_uploaded'))) return;
         await queue.enqueueActivity(principal.key, String(activityId));
         queue.kick();
       },
@@ -440,6 +465,7 @@ export function createApp(options: CreateAppOptions = {}): DomestiqueApp {
 
     routineQueue,
     whoopSyncQueue,
+    locationQueue,
     web,
 
     async ready() {

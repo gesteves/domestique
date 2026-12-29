@@ -1,6 +1,6 @@
 import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
-import { durationLabel, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, sentenceCase, signed, zwiftPlace } from '../shared/format.js';
+import { activitySubtitle, durationLabel, longDay, parseClockTime, parseDay, parseDuration, parseNumber, parseUnit, round, sentenceCase, signed, sportName, type ActivityKind } from '../shared/format.js';
 import { Header, Loading, Notice, Readouts, Span, Status, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 import { formZone } from '../training-load/form-zones.js';
 
@@ -12,14 +12,11 @@ interface Planned {
   source?: string;
 }
 
-interface Completed {
+interface Completed extends ActivityKind {
   name?: string;
   start_time?: string;
   duration?: string;
   tss?: number;
-  activity_type?: string;
-  zwift_route?: string;
-  zwift_world?: string;
 }
 
 interface Stat {
@@ -177,8 +174,8 @@ export function WorkoutList({ planned, completed }: { planned: Planned[]; comple
       {completed.map((w, i) => (
         <li key={`c${i}`}>
           <div className="day-title">
-            <span className="day-name">{w.name ?? w.activity_type ?? 'Workout'}</span>
-            {zwiftPlace(w) && <span className="day-place">{zwiftPlace(w)}</span>}
+            <span className="day-name">{w.name ?? 'Workout'}</span>
+            <DaySubtitle>{activitySubtitle(w)}</DaySubtitle>
           </div>
           <span className="day-meta">{[shortDuration(w.duration), w.tss != null ? `${Math.round(w.tss)} load` : null].filter(Boolean).join(', ')}</span>
           <Status tone="good">{parseClockTime(w.start_time) ? `Done at ${parseClockTime(w.start_time)}` : 'Done'}</Status>
@@ -186,7 +183,10 @@ export function WorkoutList({ planned, completed }: { planned: Planned[]; comple
       ))}
       {pending.map((w, i) => (
         <li key={`p${i}`}>
-          <span className="day-name">{w.name ?? w.sport ?? 'Workout'}</span>
+          <div className="day-title">
+            <span className="day-name">{w.name ?? 'Workout'}</span>
+            <DaySubtitle>{sportName(w.sport)}</DaySubtitle>
+          </div>
           <span className="day-meta">
             {[shortDuration(w.expected_duration), w.expected_tss != null ? `${w.expected_tss} load` : null].filter(Boolean).join(', ')}
           </span>
@@ -195,6 +195,10 @@ export function WorkoutList({ planned, completed }: { planned: Planned[]; comple
       ))}
     </ul>
   );
+}
+
+function DaySubtitle({ children }: { children?: string }) {
+  return children ? <span className="day-place">{children}</span> : null;
 }
 
 /** Whether a planned workout is done: matched loosely by name, since TrainerRoad rides arrive renamed. */

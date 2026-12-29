@@ -4,6 +4,7 @@ import { createApp, type DomestiqueApp } from '../../src/http/app.js';
 import { createDatabase } from '../../src/db/index.js';
 import type { RoutineTarget, RoutineQueueDeps } from '../../src/webhooks/routine-queue.js';
 import type { WhoopSyncQueueDeps } from '../../src/webhooks/whoop-sync-queue.js';
+import type { ActivityLocationDeps } from '../../src/webhooks/activity-location.js';
 import { createAppFetch } from '../helpers/app-fetch.js';
 import { ATHLETES, TEST_BASE_URL as BASE, browser, signIn, stubFetch, type Browser } from '../helpers/browser.js';
 import { restoreEnv } from '../helpers/env.js';
@@ -68,6 +69,15 @@ vi.mock('../../src/webhooks/whoop-sync-queue.js', async (importOriginal) => {
   };
 });
 
+// And the activity location queue.
+const locationQueue = vi.hoisted(() => ({ deps: null as ActivityLocationDeps | null, enqueue: vi.fn(), kick: vi.fn() }));
+vi.mock('../../src/webhooks/activity-location.js', () => ({
+  ActivityLocationQueue: vi.fn().mockImplementation(function (deps: ActivityLocationDeps) {
+    locationQueue.deps = deps;
+    return { enqueue: locationQueue.enqueue, kick: locationQueue.kick, start: vi.fn(), stop: vi.fn() };
+  }),
+}));
+
 // Whoop tokens live in Redis.
 const redis = vi.hoisted(() => ({
   storeWhoopTokens: vi.fn(async () => ({ success: true, version: 1 })),
@@ -92,6 +102,7 @@ const ENV = {
   WHOOP_CLIENT_ID: 'whoop-client',
   WHOOP_CLIENT_SECRET: 'whoop-secret',
   INTERVALS_COACH_API_KEY: 'coach-key',
+  GOOGLE_API_KEY: 'google-key',
 };
 /** Retired variables: set, to show nothing reads them any more. */
 const RETIRED_ENV = {
@@ -375,6 +386,23 @@ describe('per-athlete integrations', () => {
 
       expect(queue.enqueueActivity).not.toHaveBeenCalled();
       expect(await resolveTarget(userId)).toBeNull();
+    });
+
+    it('queues every upload to have its location named, with or without a routine', async () => {
+      const { userId } = await signInFriend();
+      locationQueue.enqueue.mockClear();
+      const deliver = (athleteId: string) =>
+        appFetch(`${BASE}/webhooks/intervals`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ secret: 'hook-secret', events: [{ athlete_id: athleteId, type: 'ACTIVITY_UPLOADED', activity: { id: 'i200' } }] }),
+        });
+      await deliver('i2');
+      await deliver('i99'); // nobody here
+      expect(locationQueue.enqueue.mock.calls).toEqual([[userId, 'i200']]);
+
+      expect(await locationQueue.deps!.resolveIntervals(userId)).toMatchObject({ athleteId: 'i2' });
+      expect(await locationQueue.deps!.resolveIntervals('no-such-user')).toBeNull();
     });
 
     it('queues uploads from athletes who have a routine', async () => {

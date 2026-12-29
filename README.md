@@ -16,6 +16,7 @@ A TypeScript MCP (Model Context Protocol) server that integrates with [Intervals
 - Weather, AQI, and pollen forecasts up to 9 days out for Intervals.icu weather locations or any geocoded place
 - Starts Claude Code tasks (routines) when you upload an activity or Whoop scores your recovery or sleep, from Intervals.icu or Whoop webhooks
 - Copies Whoop strain, sleep performance, and recovery into Intervals.icu custom fields, from Whoop webhooks
+- Saves where each new outdoor activity or Rouvy ride took place in an Intervals.icu custom field
 - Runs for one athlete from environment variables, or lets the owner and a few invited athletes sign in with Intervals.icu
 - Interactive charts in Claude and other MCP Apps hosts for completed and planned workouts, training load, best-effort curves and today's summary
 
@@ -150,13 +151,13 @@ For the workout analysis routine (single-user mode; needs Whoop and Redis; in si
 - `WORKOUT_ANALYSIS_ROUTINE_TOKEN` - The routine's bearer token.
 
 For the Intervals.icu webhook (sign-in mode only; needs Redis):
-- `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's tasks for uploads (those that wait for Whoop Strain, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access.
+- `INTERVALS_WEBHOOK_SECRET` - The webhook secret from the Intervals.icu app settings. An `ACTIVITY_UPLOADED` webhook then starts each athlete's tasks for uploads (those that wait for Whoop Strain, once Whoop has scored the workout, or after an hour), and `APP_SCOPE_CHANGED` refreshes Domestique's view of their access. With `GOOGLE_API_KEY` too, it also saves the place where each new outdoor activity or Rouvy ride started in the athlete's `Location` custom field, which they can add on `/settings`.
 
 For an AI coach with its own Intervals.icu account (optional, for the owner only):
 - `INTERVALS_COACH_API_KEY` - The API key of a separate Intervals.icu account that you've accepted as your coach. Turns on the coach tools, which write from that account, and labels its notes and comments as the coach's, so they aren't mistaken for yours.
 
 For weather forecasts (optional):
-- `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled.
+- `GOOGLE_API_KEY` - Google Cloud API key with the Weather, Air Quality, Pollen, Elevation, Geocoding, and Time Zone APIs enabled. Also names where activities took place (see the Intervals.icu webhook).
 
 For maps of outdoor routes in the workout view (optional):
 - `MAPBOX_ACCESS_TOKEN` - A public Mapbox token (`pk.…`) with the `styles:tiles` scope. Anyone who opens the view can see it, so use a separate token for Domestique. Without it, outdoor routes are drawn on a plain background; Zwift routes use Zwift's own maps and need no token.

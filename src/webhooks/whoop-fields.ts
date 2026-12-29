@@ -9,7 +9,7 @@
 export type CustomFieldKind = 'wellness' | 'activity';
 
 /** A custom field to create: its kind and code, and how Intervals.icu shows it. */
-export interface WhoopField {
+export interface CustomField {
   kind: CustomFieldKind;
   code: string;
   /** What it holds, for the settings page. */
@@ -43,7 +43,7 @@ function numeric(options: { code: string; name: string; max: number; suffix?: st
 const WHOOP_101 = 'https://developer.whoop.com/docs/whoop-101';
 
 /** Every field the Whoop sync writes. */
-export const WHOOP_FIELDS: readonly WhoopField[] = [
+export const WHOOP_FIELDS: readonly CustomField[] = [
   {
     kind: 'wellness',
     code: 'WhoopStrain',

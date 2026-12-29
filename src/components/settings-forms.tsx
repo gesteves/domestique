@@ -2,12 +2,11 @@
 
 import { useActionState, useId, useState } from 'react';
 import {
-  addWhoopFields,
   saveGarminApiKey,
   saveTrainerRoadCalendar,
   saveTrainerRoadSettings,
   type SettingsFormState,
-  type WhoopFieldsFormState,
+  type AddFieldsFormState,
 } from '../web/settings-actions.js';
 import { TRAINERROAD_SPORTS, type TrainerRoadSport } from '../utils/trainerroad-sports.js';
 import { FormError, useFieldErrors } from './form-errors.js';
@@ -132,9 +131,15 @@ export function GarminForm({ configured }: { configured: boolean }) {
 }
 
 /** Create the Whoop fields the athlete is missing in Intervals.icu. */
-export function AddWhoopFieldsForm({ count }: { count: number }) {
-  // On success the action redirects to ?whoop=fields_added, which says so in a toast.
-  const [state, action, pending] = useActionState<WhoopFieldsFormState, FormData>(addWhoopFields, {
+export function AddFieldsForm({
+  count,
+  action: addFields,
+}: {
+  count: number;
+  action: (prev: AddFieldsFormState, form: FormData) => Promise<AddFieldsFormState>;
+}) {
+  // On success the action redirects to /settings, which says so in a toast.
+  const [state, action, pending] = useActionState<AddFieldsFormState, FormData>(addFields, {
     error: null,
     needsPermission: false,
   });

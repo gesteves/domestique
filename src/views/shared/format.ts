@@ -155,7 +155,37 @@ export function round(value: number, digits = 1): string {
   return String(Number(value.toFixed(digits)));
 }
 
-/** Where in Zwift a workout took place: "Chili Pepper in Watopia", or whichever of the two is known. */
-export function zwiftPlace(workout: { zwift_route?: string; zwift_world?: string }): string | null {
-  return [workout.zwift_route, workout.zwift_world].filter(Boolean).join(' in ') || null;
+/** A sport's name: "Running". Undefined for "Other", which says nothing. */
+export function sportName(sport: string | undefined): string | undefined {
+  return sport && !/^other$/i.test(sport) ? sentenceCase(sport) : undefined;
+}
+
+/** What an activity's subtitle is made of. */
+export interface ActivityKind {
+  activity_type?: string;
+  is_indoor?: boolean;
+  is_virtual?: boolean;
+  virtual_app?: string;
+  location?: string;
+}
+
+/**
+ * What kind of activity it was and where: "Cycling · Boise, Idaho",
+ * "Virtual Run · Zwift · Chili Pepper in Watopia", "Virtual Ride · MyWhoosh".
+ * On Zwift and Rouvy it's virtual only once its place is known, else indoor.
+ */
+export function activitySubtitle(activity: ActivityKind): string | undefined {
+  const { activity_type: type = '', virtual_app: app, location } = activity;
+  const noun = /cycl/i.test(type) ? 'Ride' : /run/i.test(type) ? 'Run' : /^row/i.test(type) ? 'Row' : null;
+  if (!noun || !(activity.is_indoor || activity.is_virtual)) {
+    return [sportName(type), location].filter(Boolean).join(' · ') || undefined;
+  }
+  const hasPlaces = app === 'Zwift' || app === 'Rouvy';
+  const virtual = hasPlaces ? !!location : activity.is_virtual;
+  return [`${virtual ? 'Virtual' : 'Indoor'} ${noun}`, app, hasPlaces ? location : null].filter(Boolean).join(' · ');
+}
+
+/** A day and time together: "Sunday, December 27 at 3:44 PM". */
+export function dayAndTime(day: number | null, time?: string | null): string | undefined {
+  return day != null ? `${longDay(day)}${time ? ` at ${time}` : ''}` : undefined;
 }

@@ -24,7 +24,10 @@ vi.mock('../../src/web/garmin-check.js', () => garmin);
 const trainerroad = vi.hoisted(() => ({ isCalendarFeed: vi.fn() }));
 vi.mock('../../src/web/trainerroad-check.js', () => trainerroad);
 
-import { disconnectApp, disconnectWhoop, removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, saveTrainerRoadSettings, setRoutinePaused } from '../../src/web/settings-actions.js';
+const customFields = vi.hoisted(() => ({ addMissingFields: vi.fn() }));
+vi.mock('../../src/web/custom-fields.js', () => customFields);
+
+import { addLocationField, addWhoopFields, disconnectApp, disconnectWhoop, removeGarminApiKey, runRoutine, saveGarminApiKey, saveRoutine, saveTrainerRoadSettings, setRoutinePaused } from '../../src/web/settings-actions.js';
 
 const URL_ = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
 
@@ -234,5 +237,26 @@ describe('Garmin key', () => {
     expect(settings.setGarminApiKey).toHaveBeenCalledWith('u1', null);
     expect(garmin.forgetGarminToken).toHaveBeenCalledWith('u1');
     expect(session.web!.invalidate).toHaveBeenCalledWith('u1');
+  });
+});
+
+describe('adding custom fields', () => {
+  const START = { error: null, needsPermission: false };
+
+  it.each([
+    ['location', addLocationField, ['Location'], '/settings?intervals=field_added'],
+    ['Whoop', addWhoopFields, ['WhoopStrain', 'WhoopSleepPerformance', 'WhoopRecovery', 'WhoopWorkoutStrain'], '/settings?whoop=fields_added'],
+  ])('creates the %s fields, rebuilds the tools and says so', async (_name, action, codes, to) => {
+    customFields.addMissingFields.mockResolvedValue({ status: 'added', added: codes });
+    await expect(action(START, new FormData())).rejects.toThrow(`NEXT_REDIRECT ${to}`);
+    expect(customFields.addMissingFields.mock.calls[0][2].map((f: { code: string }) => f.code)).toEqual(codes);
+    expect(session.web?.invalidate).toHaveBeenCalledWith('u1');
+  });
+
+  it('offers to reconnect when Intervals.icu refuses', async () => {
+    customFields.addMissingFields.mockResolvedValue({ status: 'needs_permission', added: [] });
+    expect(await addLocationField(START, new FormData())).toMatchObject({ needsPermission: true });
+    customFields.addMissingFields.mockResolvedValue({ status: 'error', added: [] });
+    expect(await addLocationField(START, new FormData())).toMatchObject({ needsPermission: false, error: expect.stringContaining('Try again') });
   });
 });

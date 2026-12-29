@@ -4,7 +4,7 @@ import { mountView } from '../shared/mount.js';
 import { useView } from '../shared/use-view.js';
 import { LineChart, useWidth, type Scales } from '../shared/chart.js';
 import { METRICS } from '../shared/metrics.js';
-import { longDay, parseClockTime, parseDay, parseNumber, parseUnit, round, sentenceCase, shortDay } from '../shared/format.js';
+import { dayAndTime, parseClockTime, parseDay, parseNumber, parseUnit, round, sentenceCase, shortDay } from '../shared/format.js';
 import { Callout, Header, Legend, Loading, Notice, Readouts, Segmented, ViewRoot, type ReadoutItem } from '../shared/ui.js';
 
 interface AirQuality {
@@ -98,7 +98,8 @@ export function WeatherView() {
     <ViewRoot mode="inline">
       <Header
         title={forecast.location ?? 'Weather forecast'}
-        subtitle={day != null ? [longDay(day), condition?.toLowerCase()].filter(Boolean).join(', ') : condition && sentenceCase(condition)}
+        when={dayAndTime(day)}
+        subtitle={condition && sentenceCase(condition)}
       />
       {forecasts.length > 1 && (
         <div className="controls places">

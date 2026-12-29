@@ -16,7 +16,7 @@ import {
   signed,
   spanLabel,
   withUnit,
-  zwiftPlace,
+  activitySubtitle,
 } from '../../src/views/shared/format.js';
 import { formZone } from '../../src/views/training-load/form-zones.js';
 
@@ -108,11 +108,24 @@ describe('formZone', () => {
   });
 });
 
-describe('zwiftPlace', () => {
-  it('names the route and world, or whichever is known', () => {
-    expect(zwiftPlace({ zwift_route: 'Chili Pepper', zwift_world: 'Watopia' })).toBe('Chili Pepper in Watopia');
-    expect(zwiftPlace({ zwift_route: 'Chili Pepper' })).toBe('Chili Pepper');
-    expect(zwiftPlace({ zwift_world: 'Watopia' })).toBe('Watopia');
-    expect(zwiftPlace({})).toBeNull();
+describe('activitySubtitle', () => {
+  const ride = { activity_type: 'Cycling', is_indoor: true, is_virtual: true };
+  const run = { ...ride, activity_type: 'Running' };
+
+  it.each([
+    ['outdoors', { activity_type: 'Cycling', is_indoor: false, location: 'Boise, Idaho' }, 'Cycling · Boise, Idaho'],
+    ['outdoors, place unknown', { activity_type: 'Running', is_indoor: false }, 'Running'],
+    ['Rouvy', { ...ride, virtual_app: 'Rouvy', location: 'Girona, Spain' }, 'Virtual Ride · Rouvy · Girona, Spain'],
+    ['Rouvy, place unknown', { ...ride, virtual_app: 'Rouvy' }, 'Indoor Ride · Rouvy'],
+    ['Zwift', { ...run, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' }, 'Virtual Run · Zwift · Chili Pepper in Watopia'],
+    ['Zwift, place unknown', { ...ride, virtual_app: 'Zwift' }, 'Indoor Ride · Zwift'],
+    ['another app', { ...ride, virtual_app: 'MyWhoosh' }, 'Virtual Ride · MyWhoosh'],
+    ['an unknown app', run, 'Virtual Run'],
+    ['a plain trainer ride', { activity_type: 'Cycling', is_indoor: true }, 'Indoor Ride'],
+    ['a pool swim', { activity_type: 'Swimming', is_indoor: true }, 'Swimming'],
+    ['an unknown sport', { activity_type: 'Other', location: 'Boise, Idaho' }, 'Boise, Idaho'],
+    ['nothing known', {}, undefined],
+  ])('%s', (_name, activity, expected) => {
+    expect(activitySubtitle(activity)).toBe(expected);
   });
 });

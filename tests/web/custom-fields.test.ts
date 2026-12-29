@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { addMissingWhoopFields, missingWhoopFields } from '../../src/web/whoop-fields.js';
+import { addMissingFields, missingFields } from '../../src/web/custom-fields.js';
+import { LOCATION_FIELDS } from '../../src/webhooks/location-field.js';
 import { WHOOP_FIELDS } from '../../src/webhooks/whoop-fields.js';
 
 const directory = { intervalsAccessToken: vi.fn(async () => 'tok') };
@@ -19,7 +20,7 @@ function stubIntervals(existing: Array<{ type: string; code: string }>, createSt
   return { created, fetchStub };
 }
 
-describe('Whoop fields', () => {
+describe('custom fields', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('defines exactly the fields the Whoop sync writes', () => {
@@ -38,19 +39,19 @@ describe('Whoop fields', () => {
       { type: 'INPUT_FIELD', code: 'WhoopStrain' },
       { type: 'INPUT_FIELD', code: 'WhoopWorkoutStrain' },
     ]);
-    const missing = await missingWhoopFields(directory, 'i2');
+    const missing = await missingFields(directory, 'i2', WHOOP_FIELDS);
     expect(missing?.map((f) => f.code)).toEqual(['WhoopSleepPerformance', 'WhoopRecovery', 'WhoopWorkoutStrain']);
   });
 
   it("returns null when the fields can't be read", async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
-    expect(await missingWhoopFields(directory, 'i2')).toBeNull();
-    expect(await missingWhoopFields({ intervalsAccessToken: async () => null }, 'i2')).toBeNull();
+    expect(await missingFields(directory, 'i2', WHOOP_FIELDS)).toBeNull();
+    expect(await missingFields({ intervalsAccessToken: async () => null }, 'i2', WHOOP_FIELDS)).toBeNull();
   });
 
   it('creates only the missing fields, as private fields of the right type', async () => {
     const { created } = stubIntervals([{ type: 'INPUT_FIELD', code: 'WhoopStrain' }]);
-    const result = await addMissingWhoopFields(directory, 'i2');
+    const result = await addMissingFields(directory, 'i2', WHOOP_FIELDS);
 
     expect(result).toEqual({ status: 'added', added: ['WhoopSleepPerformance', 'WhoopRecovery', 'WhoopWorkoutStrain'] });
     expect(created.map((c) => [c.type, c.content.code, c.visibility])).toEqual([
@@ -61,9 +62,15 @@ describe('Whoop fields', () => {
     expect(created[0]).toMatchObject({ name: 'Whoop Sleep Performance', content: { type: 'numeric', min: 0, max: 100 } });
   });
 
+  it('creates the location field as a text field on activities', async () => {
+    const { created } = stubIntervals([]);
+    expect(await addMissingFields(directory, 'i2', LOCATION_FIELDS)).toEqual({ status: 'added', added: ['Location'] });
+    expect(created[0]).toMatchObject({ type: 'ACTIVITY_FIELD', visibility: 'PRIVATE', content: { code: 'Location', type: 'text' } });
+  });
+
   it.each([401, 403])('asks for permission when Intervals.icu answers %i', async (status) => {
     stubIntervals([], status);
-    expect(await addMissingWhoopFields(directory, 'i2')).toEqual({ status: 'needs_permission', added: [] });
+    expect(await addMissingFields(directory, 'i2', WHOOP_FIELDS)).toEqual({ status: 'needs_permission', added: [] });
   });
 
   it('stops at the first other failure, reporting what was added', async () => {
@@ -74,6 +81,6 @@ describe('Whoop fields', () => {
       if (init?.method === 'POST' && ++posts === 2) return new Response('bad', { status: 400 });
       return base(url, init);
     });
-    expect(await addMissingWhoopFields(directory, 'i2')).toEqual({ status: 'error', added: ['WhoopStrain'] });
+    expect(await addMissingFields(directory, 'i2', WHOOP_FIELDS)).toEqual({ status: 'error', added: ['WhoopStrain'] });
   });
 });

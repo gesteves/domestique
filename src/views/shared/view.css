@@ -113,7 +113,7 @@ body {
   }
 }
 
-/* Header: what this is, then when and what kind. */
+/* Header: when, what this is, then what kind and where. */
 .header {
   display: flex;
   align-items: flex-start;
@@ -127,6 +127,12 @@ body {
   font-weight: var(--strong);
   line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+.dateline {
+  margin: 0 0 2px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
 }
 
 .subtitle {
