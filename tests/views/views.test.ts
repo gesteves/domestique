@@ -231,6 +231,12 @@ describe('today view', () => {
     expect(html).toContain('Done');
   });
 
+  it('says where in Zwift a completed workout took place', () => {
+    const html = render(WorkoutList, { planned: [], completed: [{ name: 'Pettit', zwift_route: 'Chili Pepper', zwift_world: 'Watopia' }, { name: 'Lunch swim' }] });
+    expect(html.match(/class="day-place"/g)).toHaveLength(1);
+    expect(html).toContain('Chili Pepper in Watopia');
+  });
+
   it('says so when a call was stopped, instead of loading forever', () => {
     state.current = viewState({ failure: 'This was stopped before it finished. Ask again to see it.' });
     expect(render(TodayView)).toContain('stopped before it finished');
@@ -277,6 +283,13 @@ describe('workout view', () => {
     expect(html).toContain('Pettit');
     expect(html).toContain('aria-busy="true"');
   });
+
+  it('says where in Zwift it took place', () => {
+    state.current = viewState({
+      output: { workout: { id: 'i1', name: 'Pettit', activity_type: 'Cycling', is_indoor: true, start_time: '2024-12-15T08:00:00-05:00', zwift_route: 'Chili Pepper', zwift_world: 'Watopia' } },
+    });
+    expect(render(WorkoutView)).toContain('indoor ride, Chili Pepper in Watopia</p>');
+  });
 });
 
 describe('Zwift segments', () => {
@@ -305,6 +318,10 @@ describe('route map', () => {
     const html = render(RouteMap, { ...props, zwift: true });
     expect(html).toContain('Route map, 65.2 km in Paris on Zwift.');
     expect(html).toContain('© Zwift');
+  });
+
+  it('names the recorded route and world, over the one its positions suggest', () => {
+    expect(render(RouteMap, { ...props, zwift: true, place: 'Champs-Élysées in Paris' })).toContain('Route map, 65.2 km, Champs-Élysées in Paris on Zwift.');
   });
 
   it('draws the same place outdoors as a plain route when there is no Mapbox token', () => {

@@ -16,6 +16,7 @@ import {
   signed,
   spanLabel,
   withUnit,
+  zwiftPlace,
 } from '../../src/views/shared/format.js';
 import { formZone } from '../../src/views/training-load/form-zones.js';
 
@@ -104,5 +105,14 @@ describe('formZone', () => {
 
   it('falls back to the grey zone without fitness', () => {
     expect(formZone(5, 0).label).toBe('Grey zone');
+  });
+});
+
+describe('zwiftPlace', () => {
+  it('names the route and world, or whichever is known', () => {
+    expect(zwiftPlace({ zwift_route: 'Chili Pepper', zwift_world: 'Watopia' })).toBe('Chili Pepper in Watopia');
+    expect(zwiftPlace({ zwift_route: 'Chili Pepper' })).toBe('Chili Pepper');
+    expect(zwiftPlace({ zwift_world: 'Watopia' })).toBe('Watopia');
+    expect(zwiftPlace({})).toBeNull();
   });
 });

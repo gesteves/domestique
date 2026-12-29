@@ -154,3 +154,8 @@ export function signed(value: number, digits = 0): string {
 export function round(value: number, digits = 1): string {
   return String(Number(value.toFixed(digits)));
 }
+
+/** Where in Zwift a workout took place: "Chili Pepper in Watopia", or whichever of the two is known. */
+export function zwiftPlace(workout: { zwift_route?: string; zwift_world?: string }): string | null {
+  return [workout.zwift_route, workout.zwift_world].filter(Boolean).join(' in ') || null;
+}

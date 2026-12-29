@@ -991,6 +991,8 @@ describe('IntervalsClient', () => {
         tags: ['race-sim'],
         FormScore: 40, // mapped field: stays out of custom_fields
         WhoopWorkoutStrain: 14.567, // Domestique's Whoop copy: stays out (tools read Whoop live)
+        ZwiftRoute: ' Chili Pepper ', // mapped fields too
+        ZwiftWorld: 'Watopia',
         GutFeel: 'good',
         Undefined: 3, // no definition: left out
       };
@@ -998,6 +1000,8 @@ describe('IntervalsClient', () => {
         { id: 1, type: 'ACTIVITY_FIELD', name: 'Whoop Strain', content: { code: 'WhoopWorkoutStrain' } },
         { id: 2, type: 'ACTIVITY_FIELD', name: 'Gut Feel', content: { code: 'GutFeel' } },
         { id: 3, type: 'ACTIVITY_FIELD', name: 'Form Score', content: { code: 'FormScore' } },
+        { id: 5, type: 'ACTIVITY_FIELD', name: 'Zwift Route', content: { code: 'ZwiftRoute' } },
+        { id: 6, type: 'ACTIVITY_FIELD', name: 'Zwift World', content: { code: 'ZwiftWorld' } },
         { id: 4, type: 'INPUT_FIELD', name: 'Heat Adaptation Score', content: { code: 'HeatAdaptationScore' } },
       ];
       mockFetch.mockImplementation(async (url: string) => {
@@ -1025,6 +1029,8 @@ describe('IntervalsClient', () => {
       expect(result.device).toBe('Garmin Edge 840');
       expect(result.tags).toEqual(['race-sim']);
       expect(result.form_score).toBe(40);
+      expect(result.zwift_route).toBe('Chili Pepper');
+      expect(result.zwift_world).toBe('Watopia');
       expect(result.custom_fields).toEqual([{ name: 'Gut Feel', value: 'good' }]);
     });
 

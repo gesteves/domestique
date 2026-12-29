@@ -22,6 +22,8 @@ export interface RouteMapProps {
   app: App;
   route: Route;
   zwift: boolean;
+  /** The route and world, when recorded ("Chili Pepper in Watopia"). */
+  place?: string | null;
   distance?: string;
   theme?: 'light' | 'dark';
   fullscreen: boolean;
@@ -40,7 +42,7 @@ export interface RouteMapProps {
  * put, so it never catches the conversation's scrolling; fullscreen it pans
  * and zooms.
  */
-export function RouteMap({ app, route, zwift, distance, theme, fullscreen, hover, onHover, section, segmentStarts }: RouteMapProps) {
+export function RouteMap({ app, route, zwift, place, distance, theme, fullscreen, hover, onHover, section, segmentStarts }: RouteMapProps) {
   const element = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [failed, setFailed] = useState(false);
@@ -144,7 +146,7 @@ export function RouteMap({ app, route, zwift, distance, theme, fullscreen, hover
     return () => void layer.remove();
   }, [drawn, route, segmentStarts]);
 
-  const place = ground.kind === 'zwift' ? ` in ${ground.world.name} on Zwift` : '';
+  const where = place ? `, ${place} on Zwift` : ground.kind === 'zwift' ? ` in ${ground.world.name} on Zwift` : '';
   return (
     <div
       className="route-map"
@@ -152,7 +154,7 @@ export function RouteMap({ app, route, zwift, distance, theme, fullscreen, hover
       data-ground={ground.kind}
       data-section={section ? true : undefined}
       role="group"
-      aria-label={`Route map${distance ? `, ${distance}` : ''}${place}. The arrow keys on a chart also move along the route.`}
+      aria-label={`Route map${distance ? `, ${distance}` : ''}${where}. The arrow keys on a chart also move along the route.`}
       style={ground.kind === 'zwift' ? { background: ground.color } : undefined}
     >
       <div ref={element} className="route-canvas" />

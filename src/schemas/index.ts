@@ -354,6 +354,8 @@ const WorkoutSummaryZ = z.object({
   tags: z.array(z.string()).optional().describe('Tags on the activity in Intervals.icu'),
 
   is_indoor: z.boolean().optional().describe('Whether activity was indoor'),
+  zwift_route: z.string().optional().describe('Zwift route the activity was done on (e.g. "Chili Pepper"). Absent when it is not recorded in Intervals.icu'),
+  zwift_world: z.string().optional().describe('Zwift world the activity took place in (e.g. "Watopia"). Absent when it is not recorded in Intervals.icu'),
   is_commute: z.boolean().optional().describe('Whether activity was marked as a commute'),
   is_race: z.boolean().optional().describe('Whether activity was marked as a race'),
 

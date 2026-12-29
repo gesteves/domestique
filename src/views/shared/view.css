@@ -796,6 +796,16 @@ thead th {
   white-space: nowrap;
 }
 
+.day-title {
+  display: grid;
+  min-width: 0;
+}
+
+.day-place {
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}
+
 .day-meta {
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
