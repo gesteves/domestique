@@ -70,6 +70,15 @@ export type GetTodaysActivitiesInput = z.infer<typeof GetTodaysActivitiesParams>
 export type GetActivityTotalsInput = z.infer<typeof GetActivityTotalsParams>;
 export type ActivityTypeFilter = 'workouts' | 'races';
 
+export interface UpdateSportsSettingsInput {
+  sport: 'cycling' | 'running' | 'swimming';
+  ftp?: number;
+  indoor_ftp?: number;
+  lthr?: number;
+  max_hr?: number;
+  threshold_pace?: string;
+}
+
 /** Results search_activities returns when the call doesn't say. */
 export const DEFAULT_SEARCH_RESULTS = 10;
 
