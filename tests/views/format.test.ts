@@ -109,19 +109,19 @@ describe('formZone', () => {
 });
 
 describe('activitySubtitle', () => {
-  const ride = { activity_type: 'Cycling', is_indoor: true, is_virtual: true };
+  const ride = { activity_type: 'Cycling', is_indoor: true };
   const run = { ...ride, activity_type: 'Running' };
 
   it.each([
     ['outdoors', { activity_type: 'Cycling', is_indoor: false, location: 'Boise, Idaho' }, 'Cycling · Boise, Idaho'],
     ['outdoors, place unknown', { activity_type: 'Running', is_indoor: false }, 'Running'],
-    ['Rouvy', { ...ride, virtual_app: 'Rouvy', location: 'Girona, Spain' }, 'Virtual Ride · Rouvy · Girona, Spain'],
+    ['Rouvy', { ...ride, virtual_app: 'Rouvy', location: 'Girona, Spain' }, 'Indoor Ride · Rouvy · Girona, Spain'],
     ['Rouvy, place unknown', { ...ride, virtual_app: 'Rouvy' }, 'Indoor Ride · Rouvy'],
-    ['Zwift', { ...run, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' }, 'Virtual Run · Zwift · Chili Pepper in Watopia'],
+    ['Zwift', { ...run, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' }, 'Indoor Run · Zwift · Chili Pepper in Watopia'],
     ['Zwift, place unknown', { ...ride, virtual_app: 'Zwift' }, 'Indoor Ride · Zwift'],
-    ['another app', { ...ride, virtual_app: 'MyWhoosh' }, 'Virtual Ride · MyWhoosh'],
-    ['an unknown app', run, 'Virtual Run'],
-    ['a plain trainer ride', { activity_type: 'Cycling', is_indoor: true }, 'Indoor Ride'],
+    ['another app', { ...ride, virtual_app: 'MyWhoosh' }, 'Indoor Ride · MyWhoosh'],
+    ['Peloton', { ...ride, virtual_app: 'Peloton' }, 'Indoor Ride · Peloton'],
+    ['no known app', run, 'Indoor Run'],
     ['a pool swim', { activity_type: 'Swimming', is_indoor: true }, 'Swimming'],
     ['an unknown sport', { activity_type: 'Other', location: 'Boise, Idaho' }, 'Boise, Idaho'],
     ['nothing known', {}, undefined],

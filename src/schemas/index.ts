@@ -354,7 +354,6 @@ const WorkoutSummaryZ = z.object({
   tags: z.array(z.string()).optional().describe('Tags on the activity in Intervals.icu'),
 
   is_indoor: z.boolean().optional().describe('Whether activity was indoor'),
-  is_virtual: z.boolean().optional().describe('Whether the activity was done in a virtual world, such as Zwift or Rouvy'),
   virtual_app: z.string().optional().describe('App an indoor activity was done in (e.g. "Zwift", "Rouvy"), when known'),
   location: z.string().optional().describe('Where the activity took place: a real place (e.g. "Boise, Idaho"), also for Rouvy rides on real roads, or a Zwift route and world (e.g. "Chili Pepper in Watopia"). Absent when it is not recorded in Intervals.icu'),
   is_commute: z.boolean().optional().describe('Whether activity was marked as a commute'),

@@ -116,7 +116,6 @@ export interface NormalizedWorkout {
 
   // Activity context flags
   is_indoor?: boolean; // trainer/indoor workout
-  is_virtual?: boolean; // done in a virtual world, e.g. Zwift or Rouvy
   virtual_app?: string; // e.g., "Zwift"
   location?: string; // e.g., "Boise, Idaho" or "Chili Pepper in Watopia"; from a custom field on Intervals.icu
   is_commute?: boolean;

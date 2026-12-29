@@ -3298,7 +3298,6 @@ export class IntervalsClient {
       description: activity.description,
       // is_indoor: true if trainer flag is set, OR it was done in a virtual world
       is_indoor: isIndoor,
-      is_virtual: isVirtual || undefined,
       virtual_app: isIndoor ? app : undefined,
       location: customText(activity.Location),
       // Only flag commutes/races; `false` on every other activity is noise.

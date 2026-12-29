@@ -233,9 +233,9 @@ describe('today view', () => {
   });
 
   it('says the sport of each workout, and where a completed one took place', () => {
-    const html = render(WorkoutList, { planned: [], completed: [{ name: 'Pettit', activity_type: 'Cycling', is_indoor: true, is_virtual: true, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' }, { name: 'Lunch swim', activity_type: 'Swimming' }, { name: 'Mystery' }] });
+    const html = render(WorkoutList, { planned: [], completed: [{ name: 'Pettit', activity_type: 'Cycling', is_indoor: true, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' }, { name: 'Lunch swim', activity_type: 'Swimming' }, { name: 'Mystery' }] });
     expect(html.match(/class="day-place"/g)).toHaveLength(2);
-    expect(html).toContain('Virtual Ride · Zwift · Chili Pepper in Watopia');
+    expect(html).toContain('Indoor Ride · Zwift · Chili Pepper in Watopia');
     expect(html).toContain('>Swimming<');
   });
 
@@ -288,9 +288,9 @@ describe('workout view', () => {
 
   it('puts when above the title, and the sport and place below', () => {
     state.current = viewState({
-      output: { workout: { id: 'i1', name: 'Pettit', activity_type: 'Cycling', start_time: 'Sunday, December 15, 2024 at 8:00 AM EST', is_indoor: true, is_virtual: true, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' } },
+      output: { workout: { id: 'i1', name: 'Pettit', activity_type: 'Cycling', start_time: 'Sunday, December 15, 2024 at 8:00 AM EST', is_indoor: true, virtual_app: 'Zwift', location: 'Chili Pepper in Watopia' } },
     });
-    expect(render(WorkoutView)).toMatch(/dateline">Sunday, December 15 at 8:00.AM<\/p><h1 class="title">Pettit<\/h1><p class="subtitle">Virtual Ride · Zwift · Chili Pepper in Watopia</);
+    expect(render(WorkoutView)).toMatch(/dateline">Sunday, December 15 at 8:00.AM<\/p><h1 class="title">Pettit<\/h1><p class="subtitle">Indoor Ride · Zwift · Chili Pepper in Watopia</);
     state.current = viewState({ output: { workout: { id: 'i2', name: 'Evening Run', activity_type: 'Running', location: 'Boise, Idaho' } } });
     expect(render(WorkoutView)).toContain('Running · Boise, Idaho</p>');
   });
