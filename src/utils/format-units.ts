@@ -161,6 +161,17 @@ export function formatPace(secPerKm: number, isSwim: boolean): string {
 }
 
 /**
+ * Format a speed as a pace per 500 m, how rowing and SkiErg are measured
+ * whatever the athlete's unit preferences.
+ * @param metersPerSecond Speed in meters per second
+ * @returns Formatted string like "2:14/500m"
+ */
+export function formatPacePer500m(metersPerSecond: number): string {
+  const sec = Math.round(500 / metersPerSecond);
+  return `${Math.floor(sec / 60)}:${(sec % 60).toString().padStart(2, '0')}/500m`;
+}
+
+/**
  * Check if an activity type is swimming.
  * @param activityType The activity type string
  * @returns True if the activity is swimming
@@ -392,15 +403,33 @@ export function formatCalories(kcal: number): string {
 }
 
 /**
- * Format cadence with sport-aware units. Running and swimming use steps/strokes
+ * Unit of an activity's cadence: steps or strokes per minute (`spm`) for runs,
+ * walks, hikes, swims, rowing and SkiErg, revolutions per minute (`rpm`) otherwise.
+ * @param sport Activity type (e.g., "Run", "VirtualRide", "Rowing")
+ */
+export function cadenceUnit(sport: string): 'spm' | 'rpm' {
+  return isStepLikeActivity(sport) || isErgActivity(sport) ? 'spm' : 'rpm';
+}
+
+/**
+ * Format cadence with sport-aware units. Running, swimming and rowing use steps/strokes
  * per minute (`spm`); cycling and other activities use revolutions per minute (`rpm`).
  * @param value Cadence value (rounded to whole number)
  * @param sport Activity type (e.g., "Running", "Cycling", "Swim")
  * @returns Formatted string like "88 rpm" or "180 spm"
  */
 export function formatCadence(value: number, sport: string): string {
-  const unit = isStepLikeActivity(sport) ? 'spm' : 'rpm';
-  return `${Math.round(value)} ${unit}`;
+  return `${Math.round(value)} ${cadenceUnit(sport)}`;
+}
+
+/**
+ * Whether an Intervals.icu activity type is rowing or a SkiErg session, which
+ * are measured by pace per 500 m and stroke rate. Intervals.icu imports a
+ * Concept2 rower as "Rowing" and a SkiErg as "VirtualSki".
+ * @param sport Intervals.icu activity type, not the broad sport: "Skiing" is also skiing on snow
+ */
+export function isErgActivity(sport: string): boolean {
+  return /^(rowing|virtualrow|virtualski)$/i.test(sport);
 }
 
 /**

@@ -116,7 +116,7 @@ const WorkoutIntervalZ = z.object({
   average_cadence: z.string().optional().describe('Average cadence during this interval'),
   stride_length: z.string().optional().describe('Average stride length during this interval (running)'),
   average_speed: z.string().optional().describe('Average speed during this interval'),
-  average_pace: z.string().optional().describe('Average pace during this interval (running, walking, hiking, swimming)'),
+  average_pace: z.string().optional().describe('Average pace during this interval (running, walking, hiking, swimming, rowing, SkiErg)'),
   by_third: z
     .looseObject({
       power: z.array(z.string()).optional(),
@@ -168,7 +168,7 @@ const IntervalGroupZ = z.object({
   average_hr: z.string().optional().describe('Average heart rate across all repetitions in this group'),
   average_cadence: z.string().optional().describe('Average cadence across all repetitions in this group'),
   average_speed: z.string().optional().describe('Average speed across all repetitions in this group'),
-  average_pace: z.string().optional().describe('Average pace across all repetitions in this group (running, walking, hiking, swimming)'),
+  average_pace: z.string().optional().describe('Average pace across all repetitions in this group (running, walking, hiking, swimming, rowing, SkiErg)'),
   distance: z.string().optional().describe('Total distance covered across all repetitions in this group'),
   duration: z.string().optional().describe('Total duration across all repetitions in this group'),
   elevation_gain: z.string().optional().describe('Total elevation gain across all repetitions in this group'),
@@ -279,7 +279,7 @@ const WorkoutSummaryZ = z.object({
   icu_strain_score: z.number().optional().describe("Intervals.icu strain score (XSS-like, power-based). Unrelated to Whoop's strain score"),
 
   normalized_power: z.string().optional().describe('Normalized Power (NP) across the entire activity'),
-  average_power: z.string().optional().describe('Average power across the entire activity'),
+  average_power: z.string().optional().describe('Average power across the entire activity. For rowing and SkiErg it includes rests the machine recorded, and only get_workout_details has it'),
   ftp: z.string().optional().describe('FTP used for this activity'),
   eftp: z.string().optional().describe('FTP estimated by Intervals.icu for the user'),
   activity_eftp: z.string().optional().describe('FTP estimated by Intervals.icu from this activity alone'),
@@ -298,6 +298,7 @@ const WorkoutSummaryZ = z.object({
 
   average_speed: z.string().optional().describe('Average speed during the activity'),
   max_speed: z.string().optional().describe('Maximum speed during the activity'),
+  average_pace: z.string().optional().describe('Average pace during the activity (rowing and SkiErg), including rests the machine recorded'),
 
   average_cadence: z.string().optional().describe('Average cadence across the entire activity'),
   max_cadence: z.string().optional().describe('Peak cadence reached during the activity'),

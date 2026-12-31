@@ -27,6 +27,8 @@ const ACTIVITY_TYPE_MAP: Record<string, ActivityType> = {
   'alpine skiing': 'Skiing',
   'backcountryski': 'Skiing',
   'nordicski': 'Skiing',
+  'rollerski': 'Skiing',
+  'virtualski': 'Skiing', // SkiErg
   'skiing': 'Skiing',
   'hike': 'Hiking',
   'hiking': 'Hiking',

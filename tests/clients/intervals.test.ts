@@ -1268,6 +1268,53 @@ describe('IntervalsClient', () => {
     });
   });
 
+  describe('rowing and SkiErg', () => {
+    // 200 W for 100 s, then 50 W for 100 s, with twice the samples in the first half.
+    const time = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 180, 200];
+    const watts = time.map((t) => (t < 100 ? 200 : 50));
+    const respond = (type: string) =>
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname } = new URL(url);
+        const interval = { type: 'WORK', group_id: 'g', start_time: 0, end_time: 100, moving_time: 100, distance: 400, average_speed: 4, average_cadence: 30, average_watts: null };
+        const body = pathname.endsWith('/streams')
+          ? [{ type: 'time', data: time }, { type: 'watts', data: watts }]
+          : pathname.endsWith('/interval-stats')
+            ? interval
+            : pathname.endsWith('/intervals')
+              ? { icu_intervals: [interval], icu_groups: [{ id: 'g', count: 1, average_speed: 4, average_cadence: 30, average_watts: null }] }
+              : pathname.endsWith('/activity/i1')
+                ? { id: 'i1', type, name: 'Erg', start_date_local: '2026-08-15T19:12:00', start_date: '2026-08-16T01:12:00Z', moving_time: 200, distance: 700, average_speed: 3.5, average_cadence: 28, stream_types: ['time', 'watts'] }
+                : pathname.endsWith('/athlete/0') || pathname.endsWith('/profile')
+                  ? { timezone: 'America/Denver' }
+                  : [];
+        return { ok: true, json: () => Promise.resolve(body) };
+      });
+
+    it.each(['Rowing', 'VirtualSki'])('gives a %s session pace per 500 m, stroke rate and average power', async (type) => {
+      respond(type);
+      const workout = await client.getActivity('i1');
+      expect(workout).toMatchObject({
+        activity_type: type === 'Rowing' ? 'Rowing' : 'Skiing',
+        average_power: '125 W',
+        average_pace: '2:23/500m',
+        average_cadence: '28 spm',
+      });
+      const stats = { average_power: '200 W', average_pace: '2:05/500m', average_cadence: '30 spm' };
+      expect(workout.intervals?.[0]).toMatchObject(stats);
+      expect(workout.interval_groups?.[0]).toMatchObject(stats);
+      expect(await client.getActivitySegment('i1', { to_minute: 100 / 60 })).toMatchObject(stats);
+    });
+
+    it('leaves the power of other sports as Intervals.icu gives it', async () => {
+      respond('Ride');
+      const workout = await client.getActivity('i1');
+      expect(workout.average_power).toBeUndefined();
+      expect(workout.average_pace).toBeUndefined();
+      expect(workout.intervals?.[0].average_power).toBeUndefined();
+      expect((await client.getActivitySegment('i1', { to_minute: 1 })).average_power).toBeUndefined();
+    });
+  });
+
   describe('getActivitySegment', () => {
     it('converts the window to sample indices and normalizes the stats', async () => {
       const time = Array.from({ length: 3601 }, (_, i) => i * 2); // 2 h at 0.5 Hz

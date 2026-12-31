@@ -69,4 +69,11 @@ describe('formatAveragePace', () => {
     expect(formatAveragePace(10, 'Ride')).toBeUndefined();
     expect(formatAveragePace(0, 'Run')).toBeUndefined();
   });
+
+  it('gives rowing and SkiErg a pace per 500 m, but not skiing on snow', () => {
+    expect(formatAveragePace(3.7260869, 'Rowing')).toBe('2:14/500m');
+    expect(formatAveragePace(3.294202, 'VirtualSki')).toBe('2:32/500m');
+    expect(formatAveragePace(500 / 119.6, 'VirtualRow')).toBe('2:00/500m');
+    expect(formatAveragePace(5, 'NordicSki')).toBeUndefined();
+  });
 });

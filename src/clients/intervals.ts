@@ -71,6 +71,7 @@ import {
   formatEnergy,
   formatEnergyKJ,
   isStepLikeActivity,
+  isErgActivity,
   roundTo,
   formatMass,
   formatHRV,
@@ -116,6 +117,7 @@ import { WHOOP_FIELD_CODES } from '../webhooks/whoop-fields.js';
 import { memoize } from '../utils/memo.js';
 import { nullNonFinite } from '../utils/non-finite.js';
 import { resolveStreamWindow, type RawActivityStream } from '../utils/streams.js';
+import { averageErgPower, withErgStats } from '../utils/erg-stats.js';
 import { formatRecordedCadence } from '../utils/recorded-cadence.js';
 import { formatAveragePace, intervalProgression } from '../utils/interval-progression.js';
 import { zwiftSegmentEfforts } from '../utils/zwift-segments.js';
@@ -2230,12 +2232,16 @@ export class IntervalsClient {
     const points = streams as StreamPoints;
     const heatStreamData = parseHeatStrainStreams(points);
     const tempStreamData = parseTemperatureStreams(points);
+    const recorded = { intervals: response.icu_intervals || [], groups: response.icu_groups || [] };
+    const { intervals, groups } = isErgActivity(activityType)
+      ? withErgStats(recorded.intervals, recorded.groups, streams)
+      : recorded;
     return {
-      intervals: (response.icu_intervals || []).map((i) => ({
+      intervals: intervals.map((i) => ({
         ...this.normalizeInterval(i, activityType, poolLengthM, heatStreamData, tempStreamData),
         ...intervalProgression(streams, i.start_time, i.end_time, activityType),
       })),
-      groups: (response.icu_groups || []).map((g) => this.normalizeIntervalGroup(g, activityType, poolLengthM)),
+      groups: groups.map((g) => this.normalizeIntervalGroup(g, activityType, poolLengthM)),
     };
   }
 
@@ -2255,6 +2261,8 @@ export class IntervalsClient {
     intervalGroups?: IntervalGroup[];
     zwiftSegments?: ZwiftSegmentEffort[];
     weatherDescription?: string | null;
+    /** Rowing and SkiErg only: average power, which Intervals.icu leaves out for them. */
+    ergWatts?: number | null;
     notesUnavailable: boolean;
     unavailable: ActivityDetail[];
   }> {
@@ -2313,6 +2321,7 @@ export class IntervalsClient {
       intervalGroups: built && built.groups.length > 0 ? built.groups : undefined,
       zwiftSegments: zwiftSegments.length > 0 ? zwiftSegments : undefined,
       weatherDescription: weather,
+      ergWatts: isErgActivity(activity.type ?? '') ? averageErgPower(streams) : undefined,
       notesUnavailable,
       unavailable,
     };
@@ -3276,7 +3285,7 @@ export class IntervalsClient {
 
     const activityType = activity.type ?? '';
     const normalizedPowerVal = activity.icu_weighted_avg_watts ?? activity.weighted_avg_watts;
-    const averagePowerVal = activity.icu_average_watts ?? activity.average_watts;
+    const averagePowerVal = activity.icu_average_watts ?? activity.average_watts ?? details?.ergWatts;
     const variabilityIndex = activity.icu_variability_index ?? activity.variability_index;
     const efficiencyFactor = activity.icu_efficiency_factor ?? activity.efficiency_factor;
     const ctlAtActivity = activity.icu_ctl ?? activity.ctl;
@@ -3377,6 +3386,11 @@ export class IntervalsClient {
       // Speed, pace, cadence, stride
       average_speed: avgSpeedKph != null ? formatSpeed(avgSpeedKph) : undefined,
       max_speed: maxSpeedKph != null ? formatSpeed(maxSpeedKph) : undefined,
+      // From the distance and moving time: `average_speed` counts pauses in the
+      // recording, such as the rest between intervals.
+      average_pace: isErgActivity(activityType) && activity.distance && activity.moving_time
+        ? formatAveragePace(activity.distance / activity.moving_time, activityType)
+        : undefined,
       gap: gapSecPerKm != null ? formatPace(gapSecPerKm, isSwim) : undefined,
       threshold_pace: thresholdPaceHuman,
       average_cadence:
@@ -4188,12 +4202,18 @@ export class IntervalsClient {
     if (endIndex <= startIndex) {
       throw new ToolInputError('That section is too short to analyze. Widen the window.');
     }
-    const raw = await this.fetchActivity<IntervalsRawInterval>(
-      activityId,
-      `/interval-stats?start_index=${startIndex}&end_index=${endIndex}`,
-      { operation: 'fetch activity segment stats' }
-    );
-    return this.normalizeInterval(raw, activity.type ?? '', activity.pool_length ?? undefined);
+    const [raw, ergStreams] = await Promise.all([
+      this.fetchActivity<IntervalsRawInterval>(
+        activityId,
+        `/interval-stats?start_index=${startIndex}&end_index=${endIndex}`,
+        { operation: 'fetch activity segment stats' }
+      ),
+      isErgActivity(activity.type ?? '')
+        ? this.getActivityStreams(activityId, ['watts']).catch(() => [] as RawActivityStream[])
+        : [],
+    ]);
+    const stats = ergStreams.length > 0 ? withErgStats([raw], [], ergStreams).intervals[0] : raw;
+    return this.normalizeInterval(stats, activity.type ?? '', activity.pool_length ?? undefined);
   }
 
   /**
