@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { App } from '@modelcontextprotocol/ext-apps';
 import type * as Leaflet from 'leaflet';
-import { chooseGround, nearestSample, routeLines, type Ground, type LatLng, type Route } from './route.js';
+import { chooseGround, nearestSample, placeRoute, routeLines, type Ground, type LatLng, type Route } from './route.js';
 
 /** Room around the route, in pixels, with more at the bottom for the credits. No closer than zoom 17, to keep its surroundings. */
 const FIT: Leaflet.FitBoundsOptions = { paddingTopLeft: [20, 20], paddingBottomRight: [20, 40], maxZoom: 17, animate: false };
@@ -42,12 +42,13 @@ export interface RouteMapProps {
  * put, so it never catches the conversation's scrolling; fullscreen it pans
  * and zooms.
  */
-export function RouteMap({ app, route, zwift, place, distance, theme, fullscreen, hover, onHover, section, segmentStarts }: RouteMapProps) {
+export function RouteMap({ app, route: recorded, zwift, place, distance, theme, fullscreen, hover, onHover, section, segmentStarts }: RouteMapProps) {
   const element = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [failed, setFailed] = useState(false);
   const scheme = theme ?? systemTheme();
-  const ground = useMemo<Ground>(() => (failed ? { kind: 'plain' } : chooseGround(route, zwift, mapboxToken())), [route, zwift, failed]);
+  const ground = useMemo<Ground>(() => (failed ? { kind: 'plain' } : chooseGround(recorded, zwift, mapboxToken())), [recorded, zwift, failed]);
+  const route = useMemo(() => placeRoute(recorded, ground), [recorded, ground]);
   // Zwift's maps don't follow the theme, so neither does the route on them.
   const tone = ground.kind === 'zwift' ? 'light' : scheme;
   // The map's own listeners outlive a render: they read the latest values here.

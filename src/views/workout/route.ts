@@ -47,6 +47,13 @@ const WORLD_COLORS: Record<string, string> = {
   yorkshire: '#7c9938',
 };
 
+/**
+ * The worlds whose image Zwift publishes a quarter turn clockwise from north.
+ * Their bounds are for the map with north at the top, and zwift-data doesn't
+ * say which ones are turned: compare a new world's routes with its roads.
+ */
+const TURNED_WORLDS = new Set(['makuri-islands', 'france', 'paris', 'scotland']);
+
 /** The route from the latitude and longitude channels, or null when there's none worth a map. */
 export function buildRoute(latitude: Array<number | null> | undefined, longitude: Array<number | null> | undefined): Route | null {
   if (!latitude || !longitude) return null;
@@ -58,14 +65,7 @@ export function buildRoute(latitude: Array<number | null> | undefined, longitude
   const recorded = points.filter((p): p is LatLng => p !== null);
   if (recorded.length < 2) return null;
 
-  let [south, west] = recorded[0];
-  let [north, east] = recorded[0];
-  for (const [lat, lng] of recorded) {
-    south = Math.min(south, lat);
-    north = Math.max(north, lat);
-    west = Math.min(west, lng);
-    east = Math.max(east, lng);
-  }
+  const [[south, west], [north, east]] = boundsOf(recorded);
   const height = (north - south) * METERS_PER_DEGREE;
   const width = (east - west) * METERS_PER_DEGREE * Math.cos((((north + south) / 2) * Math.PI) / 180);
   if (Math.hypot(width, height) < MIN_EXTENT_METERS) return null;
@@ -79,6 +79,21 @@ export function buildRoute(latitude: Array<number | null> | undefined, longitude
     start: recorded[0],
     finish: recorded[recorded.length - 1],
   };
+}
+
+function boundsOf(recorded: LatLng[]): Route['bounds'] {
+  let [south, west] = recorded[0];
+  let [north, east] = recorded[0];
+  for (const [lat, lng] of recorded) {
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+    west = Math.min(west, lng);
+    east = Math.max(east, lng);
+  }
+  return [
+    [south, west],
+    [north, east],
+  ];
 }
 
 /** The route as lines, from sample `from` to sample `to`, broken where the position is missing. */
@@ -113,6 +128,27 @@ export function chooseGround(route: Route, zwift: boolean, token: string | null)
     return world ? { kind: 'zwift', world, color: WORLD_COLORS[world.slug] ?? 'transparent' } : { kind: 'plain' };
   }
   return token ? { kind: 'mapbox', token } : { kind: 'plain' };
+}
+
+/**
+ * The route where it belongs on its ground: turned with the image in the
+ * worlds that Zwift turned, so the map stays the way up it is in Zwift.
+ */
+export function placeRoute(route: Route, ground: Ground): Route {
+  if (ground.kind !== 'zwift' || !TURNED_WORLDS.has(ground.world.slug)) return route;
+  const [[north, west], [south, east]] = ground.world.bounds;
+  const turn = ([lat, lng]: LatLng): LatLng => {
+    const right = (lng - west) / (east - west);
+    const down = (north - lat) / (north - south);
+    return [north - right * (north - south), east - down * (east - west)];
+  };
+  const points = route.points.map((p) => p && turn(p));
+  return {
+    points,
+    bounds: boundsOf(points.filter((p): p is LatLng => p !== null)),
+    start: turn(route.start),
+    finish: turn(route.finish),
+  };
 }
 
 /**

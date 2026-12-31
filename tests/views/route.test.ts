@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildRoute, chooseGround, nearestSample, routeLines } from '../../src/views/workout/route.js';
+import { worlds } from 'zwift-data';
+import { buildRoute, chooseGround, nearestSample, placeRoute, routeLines } from '../../src/views/workout/route.js';
 import { isZwift, zwiftWorld } from '../../src/utils/zwift-worlds.js';
 
 const london = buildRoute([51.5, 51.505, 51.51], [-0.12, -0.125, -0.13])!;
@@ -53,6 +54,38 @@ describe('chooseGround', () => {
     const elsewhere = buildRoute([10, 10.1], [20, 20.1])!;
     expect(chooseGround(elsewhere, true, 'pk.x')).toEqual({ kind: 'plain' });
     expect(chooseGround(london, false, null)).toEqual({ kind: 'plain' });
+  });
+});
+
+describe('placeRoute', () => {
+  const place = (route: NonNullable<ReturnType<typeof buildRoute>>) => placeRoute(route, chooseGround(route, true, null));
+
+  // Without this, a route in these worlds is drawn off its roads, often out at sea.
+  it('turns the route with the images Zwift turned, and no others', () => {
+    const turned = worlds.filter(({ bounds: [[north, west], [south, east]] }) => {
+      const inset = (east - west) / 1000;
+      const route = buildRoute([north, (north + south) / 2, south], [west + inset, west + inset, west + inset])!;
+      return place(route) !== route;
+    });
+    expect(turned.map((w) => w.name)).toEqual(['Makuri Islands', 'France', 'Paris', 'Scotland']);
+  });
+
+  it('puts north at the right of the image', () => {
+    const [[north, west], [south, east]] = worlds.find((w) => w.slug === 'makuri-islands')!.bounds;
+    const route = place(buildRoute([north, null, south], [west, null, west])!);
+    expect(route.start[0]).toBeCloseTo(north, 6);
+    expect(route.start[1]).toBeCloseTo(east, 6);
+    expect(route.finish[0]).toBeCloseTo(north, 6);
+    expect(route.finish[1]).toBeCloseTo(west, 6);
+    expect(route.points).toEqual([route.start, null, route.finish]);
+    expect(route.bounds).toEqual([route.finish, route.start]);
+  });
+
+  it('puts a run in Neokyo on the city', () => {
+    const [[north, west], [south, east]] = worlds.find((w) => w.slug === 'makuri-islands')!.bounds;
+    const [lat, lng] = place(buildRoute([-10.805142, -10.806142], [165.83943, 165.83943])!).start;
+    expect((lng - west) / (east - west)).toBeCloseTo(0.411, 2);
+    expect((north - lat) / (north - south)).toBeCloseTo(0.632, 2);
   });
 });
 
