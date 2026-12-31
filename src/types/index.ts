@@ -61,6 +61,7 @@ export interface NormalizedWorkout {
   // Speed metrics
   average_speed?: string; // e.g., "32.5 km/h"
   max_speed?: string;
+  average_pace?: string; // Rowing and SkiErg, e.g., "2:14/500m"
 
   // Coasting metrics
   coasting_time?: string; // e.g., "0:05:30"
@@ -1345,7 +1346,7 @@ export interface WorkoutInterval {
 
   // Speed
   average_speed?: string; // e.g., "32.5 km/h"
-  average_pace?: string; // Runs, walks, hikes and swims, e.g., "4:14/km"
+  average_pace?: string; // Runs, walks, hikes, swims, rowing and SkiErg, e.g., "4:14/km"
 
   // How the interval progressed (90 seconds or longer)
   by_third?: IntervalThirds;
@@ -1380,7 +1381,7 @@ export interface IntervalThirds {
   power?: string[]; // e.g., ["315 W", "311 W", "310 W"]
   heart_rate?: string[];
   cadence?: string[];
-  pace?: string[]; // Runs, walks, hikes and swims
+  pace?: string[]; // Runs, walks, hikes, swims, rowing and SkiErg
 }
 
 /** One pass of a timed Zwift segment. */
@@ -1408,7 +1409,7 @@ export interface IntervalGroup {
   average_hr?: string;
   average_cadence?: string;
   average_speed?: string; // e.g., "32.5 km/h"
-  average_pace?: string; // Runs, walks, hikes and swims, e.g., "4:14/km"
+  average_pace?: string; // Runs, walks, hikes, swims, rowing and SkiErg, e.g., "4:14/km"
   distance?: string; // e.g., "1.2 km"
   duration?: string; // e.g., "0:00:56"
   elevation_gain?: string; // e.g., "45 m"

@@ -46,6 +46,8 @@ describe('activity-matcher', () => {
       expect(normalizeActivityType('NordicSki')).toBe('Skiing');
       expect(normalizeActivityType('cross country skiing')).toBe('Skiing');
       expect(normalizeActivityType('downhill skiing')).toBe('Skiing');
+      expect(normalizeActivityType('RollerSki')).toBe('Skiing');
+      expect(normalizeActivityType('VirtualSki')).toBe('Skiing'); // SkiErg
     });
 
     it('should normalize hiking types', () => {
@@ -372,6 +374,18 @@ describe('activity-matcher', () => {
         ])
       ).toBeNull();
     });
+  });
+});
+
+describe('SkiErg matching', () => {
+  const start = '2026-08-15T19:12:00-06:00';
+  const skiErg = { id: 'i1', start_time: start, activity_type: normalizeActivityType('VirtualSki') } as NormalizedWorkout;
+
+  it('matches what Whoop calls skiing, and a type Domestique does not know', () => {
+    const whoop = { id: 'w1', start_time: start, activity_type: normalizeActivityType('skiing') } as StrainActivity;
+    expect(findMatchingWhoopActivity(skiErg, [whoop])?.id).toBe('w1');
+    const garmin = [{ id: 'g1', start_time: start, activity_type: normalizeActivityType('indoor_cardio') }];
+    expect(findMatchingGarminActivity(skiErg, garmin)?.id).toBe('g1');
   });
 });
 

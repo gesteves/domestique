@@ -58,6 +58,7 @@ const GARMIN_TYPE_MAP: Record<string, ActivityType> = {
   resort_skiing_snowboarding_ws: 'Skiing',
   backcountry_skiing: 'Skiing',
   cross_country_skiing_ws: 'Skiing',
+  cross_country_indoor_skiing: 'Skiing', // SkiErg
   skate_skiing_ws: 'Skiing',
 };
 

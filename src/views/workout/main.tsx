@@ -47,6 +47,7 @@ interface Workout extends ActivityKind {
   average_power?: string;
   average_heart_rate?: string;
   average_speed?: string;
+  average_pace?: string;
   average_cadence?: string;
   intervals?: Interval[];
   zwift_segments?: SegmentEffort[];
@@ -91,9 +92,11 @@ export function WorkoutView() {
     setStreamError(null);
     const run = /run|walk|hike/i.test(workout.activity_type ?? '');
     const swim = /swim/i.test(workout.activity_type ?? '');
+    // Rowing and SkiErg: a SkiErg's sport is "Skiing", like skiing on snow, so go by the pace.
+    const erg = /\/500m$/.test(workout.average_pace ?? '');
     callTool<Streams>(view.app, 'get_activity_streams', {
       activity_id: workout.id,
-      channels: ['power', 'heart_rate', run || swim ? 'pace' : 'speed', 'cadence', 'altitude', 'position'],
+      channels: ['power', 'heart_rate', run || swim || erg ? 'pace' : 'speed', 'cadence', 'altitude', 'position'],
       points: 1000,
     })
       .then(({ output }) => current && setStreams(output))
@@ -101,7 +104,7 @@ export function WorkoutView() {
     return () => {
       current = false;
     };
-  }, [view.app, workout?.id, workout?.unavailable, workout?.activity_type, attempt]);
+  }, [view.app, workout?.id, workout?.unavailable, workout?.activity_type, workout?.average_pace, attempt]);
 
   if (view.failure) {
     return (

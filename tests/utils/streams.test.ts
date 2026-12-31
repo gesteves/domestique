@@ -78,6 +78,18 @@ describe('streams utils', () => {
       ]);
     });
 
+    it('gives rowing and SkiErg pace per 500 m and stroke rate, in either unit system', () => {
+      const speed = { type: 'velocity_smooth', data: [4, 4, 0, 0] };
+      const expected = [{ name: 'pace', unit: 's/500m', values: [125, null] }];
+      expect(buildChannelOutputs('pace', speed, buckets, 'Rowing')).toEqual(expected);
+      runWithUnitPreferences(IMPERIAL, () => {
+        expect(buildChannelOutputs('pace', speed, buckets, 'VirtualSki')).toEqual(expected);
+      });
+      expect(buildChannelOutputs('cadence', { type: 'cadence', data: [36, 36, 38, 38] }, buckets, 'VirtualSki')).toEqual([
+        { name: 'cadence', unit: 'spm', values: [36, 38] },
+      ]);
+    });
+
     it('follows imperial preferences', () => {
       runWithUnitPreferences(IMPERIAL, () => {
         expect(buildChannelOutputs('altitude', { type: 'altitude', data: [100, 100, 200, 200] }, buckets, 'Ride')).toEqual([

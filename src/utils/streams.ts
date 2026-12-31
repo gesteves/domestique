@@ -7,7 +7,7 @@
  */
 import { ToolInputError } from '../errors/index.js';
 import { getCurrentUnitPreferences } from './unit-context.js';
-import { isStepLikeActivity, roundTo } from './format-units.js';
+import { cadenceUnit, isErgActivity, roundTo } from './format-units.js';
 import { recordedCadence } from './recorded-cadence.js';
 
 const KM_TO_MILES = 0.621371192;
@@ -222,7 +222,7 @@ export function buildChannelOutputs(
     case 'cadence':
       return [{
         name: 'cadence',
-        unit: isStepLikeActivity(activityType) ? 'spm' : 'rpm',
+        unit: cadenceUnit(activityType),
         values: mean().map((v) => round(v == null ? null : recordedCadence(v, activityType), 0)),
       }];
     case 'speed': {
@@ -230,9 +230,10 @@ export function buildChannelOutputs(
       return [{ name: 'speed', unit: imperial ? 'mph' : 'km/h', values: mean().map((v) => round(v == null ? null : v * factor, 1)) }];
     }
     case 'pace': {
-      // Seconds per km/mi, or per 100 m/yd for swims; null when (nearly) stopped.
-      const metersPerUnit = isSwim ? (imperial ? 100 / METERS_TO_YARDS : 100) : (imperial ? 1000 / KM_TO_MILES : 1000);
-      const unit = isSwim ? (imperial ? 's/100yd' : 's/100m') : (imperial ? 's/mi' : 's/km');
+      // Seconds per km/mi, per 100 m/yd for swims, or per 500 m for rowing and SkiErg; null when (nearly) stopped.
+      const isErg = isErgActivity(activityType);
+      const metersPerUnit = isErg ? 500 : isSwim ? (imperial ? 100 / METERS_TO_YARDS : 100) : (imperial ? 1000 / KM_TO_MILES : 1000);
+      const unit = isErg ? 's/500m' : isSwim ? (imperial ? 's/100yd' : 's/100m') : (imperial ? 's/mi' : 's/km');
       return [{
         name: 'pace',
         unit,

@@ -179,6 +179,17 @@ describe('GarminClient', () => {
       ]);
     });
 
+    it('counts Concept2 sessions as rowing and skiing', async () => {
+      route(() =>
+        json([
+          { activityId: 1, startTimeGMT: '2026-08-16 00:39:00', activityType: { typeKey: 'indoor_rowing' } },
+          { activityId: 2, startTimeGMT: '2026-08-16 01:12:00', activityType: { typeKey: 'cross_country_indoor_skiing' } },
+        ])
+      );
+      const activities = await client.getActivities('2026-08-15', '2026-08-15');
+      expect(activities.map((a) => a.activity_type)).toEqual(['Rowing', 'Skiing']);
+    });
+
     it('pages until a short page', async () => {
       const page = (n: number, from: number) =>
         Array.from({ length: n }, (_, i) => ({ activityId: from + i, startTimeGMT: '2026-11-21 10:00:00', activityType: { typeKey: 'running' } }));

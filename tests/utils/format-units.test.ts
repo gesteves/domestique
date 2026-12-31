@@ -6,6 +6,8 @@ import {
   formatHydration,
   roundTo,
   isStepLikeActivity,
+  isErgActivity,
+  cadenceUnit,
   formatDuration,
   formatLargeDuration,
   formatSignedDuration,
@@ -715,6 +717,20 @@ describe('isStepLikeActivity', () => {
     expect(isStepLikeActivity('Swim')).toBe(true);
     expect(isStepLikeActivity('VirtualRide')).toBe(false);
     expect(isStepLikeActivity('Ride')).toBe(false);
+  });
+});
+
+describe('isErgActivity and cadenceUnit', () => {
+  it('count strokes for rowing and SkiErg, and not for other skiing or rides', () => {
+    for (const type of ['Rowing', 'VirtualRow', 'VirtualSki']) {
+      expect(isErgActivity(type)).toBe(true);
+      expect(cadenceUnit(type)).toBe('spm');
+    }
+    for (const type of ['NordicSki', 'Skiing', 'VirtualRide', 'Kayaking', '']) {
+      expect(isErgActivity(type)).toBe(false);
+      expect(cadenceUnit(type)).toBe('rpm');
+    }
+    expect(cadenceUnit('Run')).toBe('spm');
   });
 });
 

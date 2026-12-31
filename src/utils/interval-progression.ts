@@ -1,5 +1,5 @@
 import type { IntervalThirds } from '../types/index.js';
-import { formatHR, formatPace, formatPower, isStepLikeActivity } from './format-units.js';
+import { formatHR, formatPace, formatPacePer500m, formatPower, isErgActivity, isStepLikeActivity } from './format-units.js';
 import { formatRecordedCadence } from './recorded-cadence.js';
 import { bucketMean, buildBuckets, sampleRange, type RawActivityStream } from './streams.js';
 
@@ -9,7 +9,9 @@ const END_HR_SECONDS = 10;
 
 /** Average pace for activities measured by pace, from a speed in m/s. */
 export function formatAveragePace(metersPerSecond: number | null | undefined, activityType: string): string | undefined {
-  if (!metersPerSecond || !isStepLikeActivity(activityType)) return undefined;
+  if (!metersPerSecond) return undefined;
+  if (isErgActivity(activityType)) return formatPacePer500m(metersPerSecond);
+  if (!isStepLikeActivity(activityType)) return undefined;
   return formatPace(1000 / metersPerSecond, activityType.toLowerCase().includes('swim'));
 }
 
